@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">UtsavBhasha Studio</string>
+    <string name="studio_tagline">Create posters &amp; cards in Indian languages</string>
+    <string name="label_language_selector">Choose Language</string>
+    <string name="label_templates">Templates</string>
+    <string name="label_studio">Studio</string>
+    <string name="label_info_pro">Info &amp; Pro</string>
+    <string name="label_download_png">Download PNG</string>
+    <string name="label_share_whatsapp">Share on WhatsApp</string>
+</resources>

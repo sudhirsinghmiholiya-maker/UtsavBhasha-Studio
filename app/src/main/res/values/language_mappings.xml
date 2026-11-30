@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Core supported language codes (Hindi, Marathi, Bengali, English) -->
+    <string-array name="core_language_codes">
+        <item>hi</item>
+        <item>mr</item>
+        <item>bn</item>
+        <item>en</item>
+    </string-array>
+
+    <string-array name="core_language_native_names">
+        <item>हिन्दी</item>
+        <item>मराठी</item>
+        <item>বাংলা</item>
+        <item>English</item>
+    </string-array>
+
+    <string-array name="core_language_scripts">
+        <item>Devanagari</item>
+        <item>Devanagari</item>
+        <item>Bengali</item>
+        <item>Latin</item>
+    </string-array>
+
+    <string-array name="core_language_font_keys">
+        <item>noto_sans_devanagari</item>
+        <item>noto_sans_devanagari</item>
+        <item>noto_sans_bengali</item>
+        <item>noto_sans</item>
+    </string-array>
+
+    <!-- Explicit string resource mapping keys -->
+    <string name="lang_name_hi" translatable="false">हिन्दी (Hindi)</string>
+    <string name="lang_name_mr" translatable="false">मराठी (Marathi)</string>
+    <string name="lang_name_bn" translatable="false">বাংলা (Bengali)</string>
+    <string name="lang_name_en" translatable="false">English</string>
+</resources>

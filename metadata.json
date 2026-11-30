@@ -1,0 +1,6 @@
+{
+  "name": "UtsavBhasha Studio",
+  "description": "Mobile-first poster and greeting card studio across 12 Indian languages with AI text suggestions, custom branding, and high-res export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

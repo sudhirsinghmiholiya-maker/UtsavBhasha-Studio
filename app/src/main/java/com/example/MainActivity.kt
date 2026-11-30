@@ -1,0 +1,406 @@
+package com.example
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.outlined.Brush
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.example.ai.configureAppCheck
+import com.example.model.uiStrings
+import com.example.ui.StudioViewModel
+import com.example.ui.components.LanguageSelectorSheet
+import com.example.ui.components.ProUnlockSheet
+import com.example.ui.screens.EditorScreen
+import com.example.ui.screens.InfoComplianceScreen
+import com.example.ui.screens.TemplateSelectionScreen
+import com.example.ui.theme.UtsavBhashaTheme
+
+private const val ROUTE_TEMPLATES = "templates"
+private const val ROUTE_STUDIO = "studio"
+private const val ROUTE_INFO = "info"
+
+private data class StudioDestination(
+    val route: String,
+    val label: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+    val testTag: String
+)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        // Configure Firebase App Check before Compose UI or ViewModels
+        configureAppCheck(this, intent)
+
+        enableEdgeToEdge()
+        setContent {
+            val studioViewModel: StudioViewModel = viewModel()
+            val state by studioViewModel.uiState.collectAsStateWithLifecycle()
+            UtsavBhashaTheme(language = state.selectedLanguage) {
+                UtsavBhashaApp(viewModel = studioViewModel)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun UtsavBhashaApp(
+    viewModel: StudioViewModel = viewModel()
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val navController = rememberNavController()
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = navBackStackEntry?.destination?.route ?: ROUTE_TEMPLATES
+    val snackbarHostState = remember { SnackbarHostState() }
+    val strings = state.selectedLanguage.uiStrings()
+
+    LaunchedEffect(state.snackbarMessage) {
+        val msg = state.snackbarMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearSnackbar()
+        }
+    }
+
+    val destinations = listOf(
+        StudioDestination(
+            route = ROUTE_TEMPLATES,
+            label = strings.navTemplates,
+            selectedIcon = Icons.Filled.GridView,
+            unselectedIcon = Icons.Outlined.GridView,
+            testTag = "nav_templates"
+        ),
+        StudioDestination(
+            route = ROUTE_STUDIO,
+            label = strings.navStudio,
+            selectedIcon = Icons.Filled.Brush,
+            unselectedIcon = Icons.Outlined.Brush,
+            testTag = "nav_studio"
+        ),
+        StudioDestination(
+            route = ROUTE_INFO,
+            label = strings.navInfo,
+            selectedIcon = Icons.Filled.Info,
+            unselectedIcon = Icons.Outlined.Info,
+            testTag = "nav_info"
+        )
+    )
+
+    val navigateTo: (String) -> Unit = { route ->
+        navController.navigate(route) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isWideScreen = maxWidth >= 720.dp
+
+        Scaffold(
+            contentWindowInsets = WindowInsets.safeDrawing,
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            topBar = {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        titleContentColor = MaterialTheme.colorScheme.onSurface
+                    ),
+                    title = {
+                        Text(
+                            text = strings.appTitle,
+                            fontFamily = state.selectedLanguage.fontFamily,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    actions = {
+                        Surface(
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier
+                                .padding(end = 6.dp)
+                                .testTag("topbar_language_button")
+                                .clickable { viewModel.setLanguageSheetVisible(true) }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Translate,
+                                    contentDescription = strings.chooseLanguage,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = state.selectedLanguage.nativeName,
+                                    fontFamily = state.selectedLanguage.fontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+                        }
+
+                        IconButton(
+                            onClick = { viewModel.setProUnlockSheetVisible(true) },
+                            modifier = Modifier.testTag("topbar_pro_button")
+                        ) {
+                            Icon(
+                                imageVector = if (state.preferences.isProUnlocked) {
+                                    Icons.Default.Verified
+                                } else {
+                                    Icons.Default.LockOpen
+                                },
+                                contentDescription = strings.unlockPro,
+                                tint = if (state.preferences.isProUnlocked) {
+                                    MaterialTheme.colorScheme.tertiary
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                }
+                            )
+                        }
+                    }
+                )
+            },
+            bottomBar = {
+                if (!isWideScreen) {
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    ) {
+                        destinations.forEach { dest ->
+                            val selected = currentRoute == dest.route
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = { navigateTo(dest.route) },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                        contentDescription = dest.label
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = dest.label,
+                                        fontFamily = state.selectedLanguage.fontFamily,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                modifier = Modifier.testTag(dest.testTag)
+                            )
+                        }
+                    }
+                }
+            }
+        ) { innerPadding ->
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                if (isWideScreen) {
+                    NavigationRail(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier.fillMaxHeight()
+                    ) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        destinations.forEach { dest ->
+                            val selected = currentRoute == dest.route
+                            NavigationRailItem(
+                                selected = selected,
+                                onClick = { navigateTo(dest.route) },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                        contentDescription = dest.label
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = dest.label,
+                                        fontFamily = state.selectedLanguage.fontFamily,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                modifier = Modifier.testTag(dest.testTag)
+                            )
+                        }
+                    }
+                }
+
+                Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+                    NavHost(
+                        navController = navController,
+                        startDestination = ROUTE_TEMPLATES
+                    ) {
+                        composable(ROUTE_TEMPLATES) {
+                            TemplateSelectionScreen(
+                                selectedLanguage = state.selectedLanguage,
+                                selectedCategory = state.selectedCategory,
+                                activeTemplateId = state.draft.templateId,
+                                isProUnlocked = state.preferences.isProUnlocked,
+                                isWideScreen = isWideScreen,
+                                onSelectLanguage = viewModel::selectLanguage,
+                                onOpenAllLanguages = { viewModel.setLanguageSheetVisible(true) },
+                                onSelectCategory = viewModel::selectCategory,
+                                onSelectTemplate = { template ->
+                                    viewModel.openTemplateInEditor(template)
+                                    navigateTo(ROUTE_STUDIO)
+                                },
+                                onOpenProSheet = { viewModel.setProUnlockSheetVisible(true) }
+                            )
+                        }
+
+                        composable(ROUTE_STUDIO) {
+                            EditorScreen(
+                                draft = state.draft,
+                                language = state.selectedLanguage,
+                                isProUnlocked = state.preferences.isProUnlocked,
+                                aiTopic = state.aiTopic,
+                                aiTone = state.aiTone,
+                                aiScenario = state.aiScenario,
+                                generatedBundle = state.generatedBundle,
+                                appliedToPoster = state.appliedToPoster,
+                                aiUiState = state.aiUiState,
+                                showAiSettingsDialog = state.showAiSettingsSheet,
+                                customApiKey = state.preferences.customGeminiApiKey,
+                                preferredModel = state.preferences.preferredGeminiModel,
+                                useFirebaseCloudAi = state.preferences.useFirebaseCloudAi,
+                                isExporting = state.isExporting,
+                                onUpdateTitle = viewModel::updateTitle,
+                                onUpdateMessage = viewModel::updateMessage,
+                                onUpdateBadge = viewModel::updateBadge,
+                                onUpdateOwnerName = viewModel::updateOwnerOrShopName,
+                                onUpdatePhone = viewModel::updatePhone,
+                                onUpdateAddress = viewModel::updateAddress,
+                                onUpdatePhotoUri = viewModel::updatePhotoUri,
+                                onUpdatePhotoCropMode = viewModel::updatePhotoCropMode,
+                                onUpdatePhotoShapeMode = viewModel::updatePhotoShapeMode,
+                                onUpdateTheme = viewModel::updateTheme,
+                                onUpdateFontStyle = viewModel::updateFontStyle,
+                                onUpdateBackdropStyle = viewModel::updateBackdropStyle,
+                                onUpdateAspectRatio = viewModel::updateAspectRatio,
+                                onToggleWatermark = viewModel::toggleWatermark,
+                                onUpdateAiTopic = viewModel::updateAiTopic,
+                                onSelectAiScenario = viewModel::selectAiScenario,
+                                onSelectAiTone = viewModel::selectAiTone,
+                                onGenerateAiBundle = { viewModel.generateAiBundle(incrementVariation = false) },
+                                onMoreAiIdeas = { viewModel.generateAiBundle(incrementVariation = true) },
+                                onUseAiBundleOnPoster = viewModel::applyGeneratedBundleToPoster,
+                                onCaptionCopied = { viewModel.showMessage("WhatsApp caption copied!") },
+                                onOpenAiSettings = { viewModel.setAiSettingsSheetVisible(true) },
+                                onSaveAiSettings = viewModel::saveAiSettings,
+                                onDismissAiSettings = { viewModel.setAiSettingsSheetVisible(false) },
+                                onSaveShopBranding = viewModel::saveCurrentShopBranding,
+                                onDownloadPng = { viewModel.exportPng(context) },
+                                onShareToTarget = { target -> viewModel.sharePoster(context, target) },
+                                onOpenProUnlock = { viewModel.setProUnlockSheetVisible(true) }
+                            )
+                        }
+
+                        composable(ROUTE_INFO) {
+                            InfoComplianceScreen(
+                                selectedLanguage = state.selectedLanguage,
+                                isProUnlocked = state.preferences.isProUnlocked,
+                                upiId = state.preferences.upiId,
+                                activeComplianceDoc = state.activeComplianceDoc,
+                                onOpenLanguageSheet = { viewModel.setLanguageSheetVisible(true) },
+                                onOpenProUnlockSheet = { viewModel.setProUnlockSheetVisible(true) },
+                                onOpenComplianceDoc = viewModel::openComplianceDoc
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (state.showLanguageSheet) {
+        LanguageSelectorSheet(
+            selectedLanguage = state.selectedLanguage,
+            onSelectLanguage = viewModel::selectLanguage,
+            onDismiss = { viewModel.setLanguageSheetVisible(false) }
+        )
+    }
+
+    if (state.showProUnlockSheet) {
+        ProUnlockSheet(
+            isProUnlocked = state.preferences.isProUnlocked,
+            upiId = state.preferences.upiId,
+            merchantName = state.preferences.upiMerchantName,
+            onSaveUpiDetails = viewModel::saveUpiDetails,
+            onUnlockWithPasscode = viewModel::unlockProWithPasscode,
+            onToggleProForTesting = viewModel::setProUnlocked,
+            onShowMessage = viewModel::showMessage,
+            onDismiss = { viewModel.setProUnlockSheetVisible(false) }
+        )
+    }
+}

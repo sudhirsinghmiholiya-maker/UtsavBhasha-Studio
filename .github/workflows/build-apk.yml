@@ -19,15 +19,13 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Run Gradle build
+      - name: Ensure Gradle Wrapper exists and build APK
         run: |
-          if [ -f "./gradlew" ]; then
-            chmod +x ./gradlew
-            ./gradlew assembleDebug
-          else
-            echo "gradlew file not found in root!"
-            exit 1
+          if [ ! -f "./gradlew" ]; then
+            gradle wrapper --gradle-version 8.9 --distribution-type bin
           fi
+          chmod +x ./gradlew
+          ./gradlew assembleDebug
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

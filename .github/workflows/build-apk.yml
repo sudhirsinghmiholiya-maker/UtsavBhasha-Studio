@@ -22,7 +22,7 @@ jobs:
       - name: Ensure Gradle Wrapper exists and build APK
         run: |
           if [ ! -f "./gradlew" ]; then
-            gradle wrapper --gradle-version 8.9 --distribution-type bin
+            gradle wrapper --gradle-version 9.3.1 --distribution-type bin
           fi
           chmod +x ./gradlew
           ./gradlew assembleDebug

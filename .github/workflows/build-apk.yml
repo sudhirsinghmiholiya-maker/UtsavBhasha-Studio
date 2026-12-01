@@ -19,12 +19,20 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Ensure Gradle Wrapper exists and build APK
+      - name: Ensure Gradle Wrapper and Debug Keystore exist and build APK
         run: |
           if [ ! -f "./gradlew" ]; then
             gradle wrapper --gradle-version 9.3.1 --distribution-type bin
           fi
           chmod +x ./gradlew
+
+          if [ ! -f "debug.keystore" ]; then
+            keytool -genkeypair -v -keystore debug.keystore \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
           ./gradlew assembleDebug
 
       - name: Upload APK artifact

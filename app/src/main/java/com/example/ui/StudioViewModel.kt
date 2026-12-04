@@ -12,6 +12,11 @@ import com.example.data.StudioPreferences
 import com.example.data.StudioPreferencesRepository
 import com.example.data.TemplateCatalog
 import com.example.export.PosterBitmapRenderer
+import com.example.model.BrandKitProfile
+import com.example.model.BrandLogoPlaceholderIcon
+import com.example.model.ExportImageFormat
+import com.example.model.GalleryFilterCategory
+import com.example.model.MoodPreset
 import com.example.model.PhotoCropMode
 import com.example.model.PhotoShapeMode
 import com.example.model.PosterAspectRatio
@@ -19,6 +24,8 @@ import com.example.model.PosterBackdropStyle
 import com.example.model.PosterDraft
 import com.example.model.PosterFontStyle
 import com.example.model.PosterTemplate
+import com.example.model.PosterThemes
+import com.example.model.SavedPosterDraft
 import com.example.model.StudioLanguage
 import com.example.model.TemplateCategory
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +35,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.UUID
 
 sealed interface AiUiState {
     data object Idle : AiUiState
@@ -42,9 +50,24 @@ enum class ComplianceDocType {
     HELP_SUPPORT
 }
 
+private data class PreBrandKitStyleSnapshot(
+    val themeId: String,
+    val fontStyle: PosterFontStyle,
+    val ownerOrShopName: String,
+    val phone: String,
+    val addressOrTagline: String,
+    val photoUri: String?,
+    val customPrimaryColorArgb: Long?,
+    val customSecondaryColorArgb: Long?,
+    val logoPlaceholderLabel: String?,
+    val logoPlaceholderIcon: BrandLogoPlaceholderIcon?
+)
+
 data class StudioUiState(
     val selectedLanguage: StudioLanguage = StudioLanguage.HINDI,
     val selectedCategory: TemplateCategory? = null,
+    val selectedGalleryFilter: GalleryFilterCategory = GalleryFilterCategory.ALL,
+    val searchQuery: String = "",
     val draft: PosterDraft = TemplateCatalog.createDraftFromTemplate(
         template = TemplateCatalog.findById("diwali"),
         language = StudioLanguage.HINDI,
@@ -56,6 +79,12 @@ data class StudioUiState(
     ),
     val hasManualTextEdits: Boolean = false,
     val preferences: StudioPreferences = StudioPreferences(),
+    val brandKit: BrandKitProfile = BrandKitProfile(),
+    val savedDrafts: List<SavedPosterDraft> = emptyList(),
+    val activeSavedDraftId: String? = null,
+    val showBrandKitSheet: Boolean = false,
+    val selectedExportFormat: ExportImageFormat = ExportImageFormat.PNG,
+    val remixCounter: Int = 0,
     val aiTopic: String = "",
     val aiTone: AiTone = AiTone.FESTIVE,
     val aiScenario: AiScenario? = null,
@@ -74,6 +103,7 @@ data class StudioUiState(
 class StudioViewModel(application: Application) : AndroidViewModel(application) {
     private val prefsRepo = StudioPreferencesRepository(application.applicationContext)
     private val aiService = AiSuggestionService()
+    private var preBrandKitSnapshot: PreBrandKitStyleSnapshot? = null
 
     private val _uiState = MutableStateFlow(StudioUiState())
     val uiState: StateFlow<StudioUiState> = _uiState.asStateFlow()
@@ -106,6 +136,20 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         preferences = prefs,
                         draft = updatedDraft
                     )
+                }
+            }
+        }
+        viewModelScope.launch {
+            prefsRepo.brandKit.collect { kit ->
+                _uiState.update { current ->
+                    current.copy(brandKit = kit)
+                }
+            }
+        }
+        viewModelScope.launch {
+            prefsRepo.savedDrafts.collect { drafts ->
+                _uiState.update { current ->
+                    current.copy(savedDrafts = drafts)
                 }
             }
         }
@@ -154,10 +198,43 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun selectCategory(category: TemplateCategory?) {
-        _uiState.update { it.copy(selectedCategory = category) }
+        val mapped = when (category) {
+            null -> GalleryFilterCategory.ALL
+            TemplateCategory.GREETINGS -> GalleryFilterCategory.GREETINGS
+            TemplateCategory.FESTIVALS -> GalleryFilterCategory.FESTIVALS
+            TemplateCategory.BUSINESS -> GalleryFilterCategory.BUSINESS
+            TemplateCategory.INVITATIONS -> GalleryFilterCategory.INVITATIONS
+        }
+        _uiState.update { it.copy(selectedCategory = category, selectedGalleryFilter = mapped) }
+    }
+
+    fun selectGalleryFilter(filter: GalleryFilterCategory) {
+        val mappedCat = when (filter) {
+            GalleryFilterCategory.GREETINGS -> TemplateCategory.GREETINGS
+            GalleryFilterCategory.FESTIVALS -> TemplateCategory.FESTIVALS
+            GalleryFilterCategory.BUSINESS -> TemplateCategory.BUSINESS
+            GalleryFilterCategory.INVITATIONS -> TemplateCategory.INVITATIONS
+            else -> null
+        }
+        _uiState.update { it.copy(selectedGalleryFilter = filter, selectedCategory = mappedCat) }
+    }
+
+    fun updateSearchQuery(query: String) {
+        _uiState.update { it.copy(searchQuery = query) }
+    }
+
+    fun resetGalleryFilters() {
+        _uiState.update {
+            it.copy(
+                searchQuery = "",
+                selectedCategory = null,
+                selectedGalleryFilter = GalleryFilterCategory.ALL
+            )
+        }
     }
 
     fun openTemplateInEditor(template: PosterTemplate) {
+        preBrandKitSnapshot = null
         _uiState.update { current ->
             val prefs = current.preferences
             val draft = TemplateCatalog.createDraftFromTemplate(
@@ -178,11 +255,67 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             current.copy(
                 draft = draft,
                 hasManualTextEdits = false,
+                activeSavedDraftId = null,
                 aiTone = defaultTone,
                 generatedBundle = null,
                 appliedToPoster = false,
                 aiUiState = AiUiState.Idle
             )
+        }
+    }
+
+    fun openSavedDraft(saved: SavedPosterDraft) {
+        preBrandKitSnapshot = null
+        val targetLang = StudioLanguage.fromCode(saved.languageCode)
+        viewModelScope.launch {
+            prefsRepo.setLanguageCode(targetLang.code)
+        }
+        _uiState.update { current ->
+            current.copy(
+                selectedLanguage = targetLang,
+                draft = saved.draft.copy(
+                    showWatermark = if (current.preferences.isProUnlocked) saved.draft.showWatermark else true
+                ),
+                hasManualTextEdits = true,
+                activeSavedDraftId = saved.draftId,
+                generatedBundle = null,
+                appliedToPoster = false,
+                aiUiState = AiUiState.Idle
+            )
+        }
+    }
+
+    fun saveCurrentDraft() {
+        val state = _uiState.value
+        val draftId = state.activeSavedDraftId ?: UUID.randomUUID().toString()
+        val label = state.draft.title.ifBlank { state.draft.badge }.ifBlank { "Untitled Poster" }
+        val entry = SavedPosterDraft(
+            draftId = draftId,
+            savedTitle = label,
+            languageCode = state.selectedLanguage.code,
+            updatedAtMillis = System.currentTimeMillis(),
+            draft = state.draft
+        )
+        viewModelScope.launch {
+            prefsRepo.upsertSavedDraft(entry)
+            _uiState.update {
+                it.copy(
+                    activeSavedDraftId = draftId,
+                    snackbarMessage = "Saved to My Creations: $label"
+                )
+            }
+        }
+    }
+
+    fun deleteSavedDraft(draftId: String) {
+        viewModelScope.launch {
+            prefsRepo.deleteSavedDraft(draftId)
+            _uiState.update { current ->
+                current.copy(
+                    activeSavedDraftId = if (current.activeSavedDraftId == draftId) null else current.activeSavedDraftId,
+                    snackbarMessage = "Draft removed from My Creations."
+                )
+            }
         }
     }
 
@@ -242,19 +375,29 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun updateTheme(themeId: String) {
         _uiState.update {
-            it.copy(draft = it.draft.copy(themeId = themeId))
+            it.copy(
+                draft = it.draft.copy(
+                    themeId = themeId,
+                    customPrimaryColorArgb = null,
+                    customSecondaryColorArgb = null,
+                    appliedMoodId = null,
+                    isBrandKitApplied = false,
+                    logoPlaceholderLabel = null,
+                    logoPlaceholderIcon = null
+                )
+            )
         }
     }
 
     fun updateFontStyle(fontStyle: PosterFontStyle) {
         _uiState.update {
-            it.copy(draft = it.draft.copy(fontStyle = fontStyle))
+            it.copy(draft = it.draft.copy(fontStyle = fontStyle, appliedMoodId = null))
         }
     }
 
     fun updateBackdropStyle(backdropStyle: PosterBackdropStyle) {
         _uiState.update {
-            it.copy(draft = it.draft.copy(backdropStyle = backdropStyle))
+            it.copy(draft = it.draft.copy(backdropStyle = backdropStyle, appliedMoodId = null))
         }
     }
 
@@ -262,6 +405,186 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update {
             it.copy(draft = it.draft.copy(aspectRatio = aspectRatio))
         }
+    }
+
+    fun updateCustomDimensions(widthPx: Int, heightPx: Int) {
+        _uiState.update {
+            it.copy(
+                draft = it.draft.copy(
+                    aspectRatio = PosterAspectRatio.CUSTOM,
+                    customWidthPx = widthPx.coerceIn(512, 2160),
+                    customHeightPx = heightPx.coerceIn(512, 2160)
+                )
+            )
+        }
+    }
+
+    fun selectExportFormat(format: ExportImageFormat) {
+        _uiState.update { it.copy(selectedExportFormat = format) }
+    }
+
+    fun applyMoodPreset(mood: MoodPreset) {
+        _uiState.update { current ->
+            current.copy(
+                draft = current.draft.copy(
+                    themeId = mood.themeId,
+                    fontStyle = mood.fontStyle,
+                    backdropStyle = mood.backdropStyle,
+                    photoShapeMode = mood.photoShapeMode,
+                    customPrimaryColorArgb = null,
+                    customSecondaryColorArgb = null,
+                    appliedMoodId = mood.id,
+                    isBrandKitApplied = false,
+                    logoPlaceholderLabel = null,
+                    logoPlaceholderIcon = null
+                ),
+                snackbarMessage = "${mood.emoji} ${mood.label} vibe applied!"
+            )
+        }
+    }
+
+    fun magicRemix() {
+        _uiState.update { current ->
+            val nextCount = current.remixCounter + 1
+            val themes = PosterThemes.all
+            val currentIdx = themes.indexOfFirst { it.id == current.draft.themeId }.coerceAtLeast(0)
+            val nextTheme = themes[(currentIdx + 1 + (nextCount % 2)) % themes.size]
+            val backdrops = PosterBackdropStyle.entries
+            val nextBackdrop = backdrops[(backdrops.indexOf(current.draft.backdropStyle) + 1) % backdrops.size]
+            val nextFont = if (current.draft.fontStyle == PosterFontStyle.CLASSIC) {
+                PosterFontStyle.MODERN_BOLD
+            } else {
+                PosterFontStyle.CLASSIC
+            }
+            val nextShape = if (current.draft.photoShapeMode == PhotoShapeMode.CIRCLE) {
+                PhotoShapeMode.ROUNDED
+            } else {
+                PhotoShapeMode.CIRCLE
+            }
+            current.copy(
+                remixCounter = nextCount,
+                draft = current.draft.copy(
+                    themeId = nextTheme.id,
+                    fontStyle = nextFont,
+                    backdropStyle = nextBackdrop,
+                    photoShapeMode = nextShape,
+                    customPrimaryColorArgb = null,
+                    customSecondaryColorArgb = null,
+                    appliedMoodId = null,
+                    isBrandKitApplied = false,
+                    logoPlaceholderLabel = null,
+                    logoPlaceholderIcon = null
+                ),
+                snackbarMessage = "✨ Magic Remix #${nextCount}: ${nextTheme.name} + ${nextBackdrop.label}"
+            )
+        }
+    }
+
+    fun setBrandKitSheetVisible(visible: Boolean) {
+        _uiState.update { it.copy(showBrandKitSheet = visible) }
+    }
+
+    fun saveBrandKit(profile: BrandKitProfile, applyNow: Boolean = false) {
+        viewModelScope.launch {
+            prefsRepo.saveBrandKit(profile)
+            _uiState.update { current ->
+                val nextDraft = if (applyNow || current.draft.isBrandKitApplied) {
+                    applyKitToDraft(current.draft, profile)
+                } else {
+                    current.draft
+                }
+                current.copy(
+                    brandKit = profile,
+                    draft = nextDraft,
+                    hasManualTextEdits = if (applyNow) true else current.hasManualTextEdits,
+                    showBrandKitSheet = false,
+                    snackbarMessage = if (applyNow) {
+                        "Brand Kit saved & applied to poster!"
+                    } else {
+                        "Brand Kit settings saved!"
+                    }
+                )
+            }
+        }
+    }
+
+    fun toggleApplyBrandKit(apply: Boolean) {
+        val current = _uiState.value
+        val kit = current.brandKit
+        if (apply) {
+            preBrandKitSnapshot = PreBrandKitStyleSnapshot(
+                themeId = current.draft.themeId,
+                fontStyle = current.draft.fontStyle,
+                ownerOrShopName = current.draft.ownerOrShopName,
+                phone = current.draft.phone,
+                addressOrTagline = current.draft.addressOrTagline,
+                photoUri = current.draft.photoUri,
+                customPrimaryColorArgb = current.draft.customPrimaryColorArgb,
+                customSecondaryColorArgb = current.draft.customSecondaryColorArgb,
+                logoPlaceholderLabel = current.draft.logoPlaceholderLabel,
+                logoPlaceholderIcon = current.draft.logoPlaceholderIcon
+            )
+            _uiState.update { state ->
+                state.copy(
+                    draft = applyKitToDraft(state.draft, kit),
+                    hasManualTextEdits = true,
+                    snackbarMessage = if (kit.isConfigured) {
+                        "Brand Kit applied to poster!"
+                    } else {
+                        "Brand colors & logo placeholder applied!"
+                    }
+                )
+            }
+        } else {
+            val snap = preBrandKitSnapshot
+            _uiState.update { state ->
+                val reverted = if (snap != null) {
+                    state.draft.copy(
+                        themeId = snap.themeId,
+                        fontStyle = snap.fontStyle,
+                        ownerOrShopName = snap.ownerOrShopName,
+                        phone = snap.phone,
+                        addressOrTagline = snap.addressOrTagline,
+                        photoUri = snap.photoUri,
+                        customPrimaryColorArgb = snap.customPrimaryColorArgb,
+                        customSecondaryColorArgb = snap.customSecondaryColorArgb,
+                        logoPlaceholderLabel = snap.logoPlaceholderLabel,
+                        logoPlaceholderIcon = snap.logoPlaceholderIcon,
+                        isBrandKitApplied = false
+                    )
+                } else {
+                    state.draft.copy(
+                        customPrimaryColorArgb = null,
+                        customSecondaryColorArgb = null,
+                        logoPlaceholderLabel = null,
+                        logoPlaceholderIcon = null,
+                        isBrandKitApplied = false
+                    )
+                }
+                state.copy(
+                    draft = reverted,
+                    snackbarMessage = "Template styling restored."
+                )
+            }
+        }
+    }
+
+    private fun applyKitToDraft(draft: PosterDraft, kit: BrandKitProfile): PosterDraft {
+        val resolvedPhotoUri = kit.logoUri ?: draft.photoUri
+        val showPlaceholder = resolvedPhotoUri.isNullOrBlank() && kit.useLogoPlaceholderWhenEmpty
+        return draft.copy(
+            ownerOrShopName = kit.brandName.ifBlank { draft.ownerOrShopName },
+            phone = kit.phone.ifBlank { draft.phone },
+            addressOrTagline = kit.addressOrTagline.ifBlank { draft.addressOrTagline },
+            photoUri = resolvedPhotoUri,
+            fontStyle = kit.preferredFontStyle,
+            customPrimaryColorArgb = kit.primaryColorArgb,
+            customSecondaryColorArgb = kit.secondaryColorArgb,
+            appliedMoodId = null,
+            isBrandKitApplied = true,
+            logoPlaceholderLabel = if (showPlaceholder) kit.resolvedPlaceholderMonogram() else null,
+            logoPlaceholderIcon = if (showPlaceholder) kit.logoPlaceholderIcon else null
+        )
     }
 
     fun toggleWatermark(desiredShow: Boolean) {
@@ -387,6 +710,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun exportPng(context: Context) {
+        exportPoster(context, ExportImageFormat.PNG)
+    }
+
+    fun exportPoster(
+        context: Context,
+        format: ExportImageFormat = _uiState.value.selectedExportFormat
+    ) {
         val state = _uiState.value
         if (state.isExporting) return
         viewModelScope.launch {
@@ -397,10 +727,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     draft = state.draft,
                     language = state.selectedLanguage
                 )
-                val saveRes = PosterBitmapRenderer.savePngToGallery(
+                val saveRes = PosterBitmapRenderer.saveImageToGallery(
                     context = context,
                     bitmap = bitmap,
-                    filenamePrefix = "UtsavBhasha_${state.draft.templateId}"
+                    filenamePrefix = "UtsavBhasha_${state.draft.templateId}",
+                    format = format
                 )
                 bitmap.recycle()
                 saveRes
@@ -409,7 +740,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 current.copy(
                     isExporting = false,
                     snackbarMessage = result.fold(
-                        onSuccess = { path -> "Saved PNG (${state.draft.aspectRatio.label}): $path" },
+                        onSuccess = { path ->
+                            "Saved ${format.label} (${state.draft.resolvedDimensionsLabel()}): $path"
+                        },
                         onFailure = { err -> "Save failed: ${err.localizedMessage ?: "Unknown error"}" }
                     )
                 )

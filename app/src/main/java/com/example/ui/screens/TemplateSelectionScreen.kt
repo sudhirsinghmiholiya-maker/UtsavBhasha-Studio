@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,10 +23,17 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Button
@@ -35,10 +43,14 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,31 +63,46 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.TemplateCatalog
+import com.example.model.BrandKitProfile
+import com.example.model.GalleryFilterCategory
+import com.example.model.PosterAspectRatio
 import com.example.model.PosterDraft
 import com.example.model.PosterTemplate
+import com.example.model.SavedPosterDraft
 import com.example.model.StudioLanguage
-import com.example.model.TemplateCategory
 import com.example.model.uiStrings
 import com.example.ui.components.PosterPreviewCanvas
 
 @Composable
 fun TemplateSelectionScreen(
     selectedLanguage: StudioLanguage,
-    selectedCategory: TemplateCategory?,
+    selectedGalleryFilter: GalleryFilterCategory,
+    searchQuery: String,
     activeTemplateId: String,
     isProUnlocked: Boolean,
     isWideScreen: Boolean,
+    brandKit: BrandKitProfile,
+    savedDrafts: List<SavedPosterDraft>,
     onSelectLanguage: (StudioLanguage) -> Unit,
     onOpenAllLanguages: () -> Unit,
-    onSelectCategory: (TemplateCategory?) -> Unit,
+    onSelectGalleryFilter: (GalleryFilterCategory) -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onResetFilters: () -> Unit,
     onSelectTemplate: (PosterTemplate) -> Unit,
+    onOpenBrandKitSheet: () -> Unit,
+    onSelectSavedDraft: (SavedPosterDraft) -> Unit,
+    onDeleteSavedDraft: (String) -> Unit,
     onOpenProSheet: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val strings = selectedLanguage.uiStrings()
-    val templates = TemplateCatalog.templatesFor(selectedCategory)
+    val templates = remember(searchQuery, selectedGalleryFilter, selectedLanguage) {
+        TemplateCatalog.searchAndFilter(searchQuery, selectedGalleryFilter, selectedLanguage)
+    }
+    val templateOfDay = remember { TemplateCatalog.templateOfTheDay() }
     val columns = if (isWideScreen) 3 else 2
 
     LazyVerticalGrid(
@@ -87,7 +114,7 @@ fun TemplateSelectionScreen(
             .fillMaxSize()
             .testTag("template_selection_grid")
     ) {
-        // Hero Banner
+        // 1. Hero Banner
         item(span = { GridItemSpan(columns) }) {
             TemplateSelectionHeroCard(
                 language = selectedLanguage,
@@ -97,7 +124,35 @@ fun TemplateSelectionScreen(
             )
         }
 
-        // Quick 12-Language Switcher Strip
+        // 2. Template of the Day Spotlight Card
+        item(span = { GridItemSpan(columns) }) {
+            TemplateOfTheDayCard(
+                template = templateOfDay,
+                language = selectedLanguage,
+                onSelect = { onSelectTemplate(templateOfDay) }
+            )
+        }
+
+        // 3. Brand Kit ("My Signature Style Card") Summary Card
+        item(span = { GridItemSpan(columns) }) {
+            BrandKitHomeCard(
+                brandKit = brandKit,
+                onOpenBrandKitSheet = onOpenBrandKitSheet
+            )
+        }
+
+        // 4. My Creations / Saved Drafts History Carousel
+        if (savedDrafts.isNotEmpty()) {
+            item(span = { GridItemSpan(columns) }) {
+                SavedDraftsSection(
+                    savedDrafts = savedDrafts,
+                    onSelectSavedDraft = onSelectSavedDraft,
+                    onDeleteSavedDraft = onDeleteSavedDraft
+                )
+            }
+        }
+
+        // 5. Quick 12-Language Switcher Strip
         item(span = { GridItemSpan(columns) }) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(
@@ -138,9 +193,7 @@ fun TemplateSelectionScreen(
                     }
                 }
 
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(StudioLanguage.entries) { lang ->
                         val active = lang == selectedLanguage
                         FilterChip(
@@ -164,36 +217,49 @@ fun TemplateSelectionScreen(
             }
         }
 
-        // 4 Category Filter Chips + Layout Count Header
+        // 6. Search Bar + CraftoArt Category Filter Chips
         item(span = { GridItemSpan(columns) }) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = onSearchQueryChange,
+                    placeholder = { Text("Search festivals, quotes, banners, offers...") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(
+                                onClick = { onSearchQueryChange("") },
+                                modifier = Modifier.testTag("clear_search_button")
+                            ) {
+                                Icon(Icons.Default.Clear, contentDescription = "Clear search")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("template_search_input")
+                )
+
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(GalleryFilterCategory.entries) { filter ->
+                        val active = selectedGalleryFilter == filter
                         FilterChip(
-                            selected = selectedCategory == null,
-                            onClick = { onSelectCategory(null) },
+                            selected = active,
+                            onClick = { onSelectGalleryFilter(filter) },
                             label = {
                                 Text(
-                                    text = strings.allCategories,
-                                    fontFamily = selectedLanguage.fontFamily
+                                    text = if (filter == GalleryFilterCategory.ALL) strings.allCategories else filter.label,
+                                    fontFamily = if (filter == GalleryFilterCategory.ALL) {
+                                        selectedLanguage.fontFamily
+                                    } else {
+                                        MaterialTheme.typography.labelLarge.fontFamily
+                                    },
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
                                 )
                             },
-                            modifier = Modifier.testTag("cat_all")
-                        )
-                    }
-                    items(TemplateCategory.entries) { cat ->
-                        FilterChip(
-                            selected = selectedCategory == cat,
-                            onClick = { onSelectCategory(cat) },
-                            label = {
-                                Text(
-                                    text = cat.label(strings),
-                                    fontFamily = selectedLanguage.fontFamily
-                                )
-                            },
-                            modifier = Modifier.testTag("cat_${cat.id}")
+                            modifier = Modifier.testTag("gallery_filter_${filter.id}")
                         )
                     }
                 }
@@ -204,7 +270,11 @@ fun TemplateSelectionScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = selectedCategory?.label(strings) ?: strings.navTemplates,
+                        text = if (selectedGalleryFilter == GalleryFilterCategory.ALL) {
+                            strings.navTemplates
+                        } else {
+                            selectedGalleryFilter.label
+                        },
                         style = MaterialTheme.typography.titleMedium,
                         fontFamily = selectedLanguage.fontFamily,
                         fontWeight = FontWeight.Bold
@@ -218,14 +288,339 @@ fun TemplateSelectionScreen(
             }
         }
 
-        // Pre-designed Greeting Card & Poster Layouts Grid
-        items(templates, key = { it.id }) { template ->
-            TemplateLayoutGridCard(
-                template = template,
-                language = selectedLanguage,
-                isActive = template.id == activeTemplateId,
-                onSelect = { onSelectTemplate(template) }
+        // 7. Empty Search State or Template Cards Grid
+        if (templates.isEmpty()) {
+            item(span = { GridItemSpan(columns) }) {
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "No matching templates found",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Try another keyword or reset your category filter.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedButton(
+                            onClick = onResetFilters,
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("reset_filters_button")
+                        ) {
+                            Text("Reset Filters")
+                        }
+                    }
+                }
+            }
+        } else {
+            items(templates, key = { it.id }) { template ->
+                TemplateLayoutGridCard(
+                    template = template,
+                    language = selectedLanguage,
+                    isActive = template.id == activeTemplateId,
+                    onSelect = { onSelectTemplate(template) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TemplateOfTheDayCard(
+    template: PosterTemplate,
+    language: StudioLanguage,
+    onSelect: () -> Unit
+) {
+    val copy = template.copyFor(language)
+    val previewDraft = PosterDraft(
+        templateId = template.id,
+        category = template.category,
+        badge = copy.badge,
+        title = copy.title,
+        message = copy.message,
+        ownerOrShopName = copy.defaultName,
+        phone = "",
+        addressOrTagline = copy.defaultAddress,
+        themeId = template.defaultThemeId,
+        backdropStyle = template.defaultBackdrop,
+        aspectRatio = PosterAspectRatio.SQUARE,
+        showWatermark = false
+    )
+
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.4f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onSelect() }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(modifier = Modifier.width(102.dp)) {
+                PosterPreviewCanvas(
+                    draft = previewDraft,
+                    language = language,
+                    isCompactThumbnail = true
+                )
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Surface(
+                    color = MaterialTheme.colorScheme.tertiary,
+                    shape = RoundedCornerShape(50)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.AutoAwesome,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onTertiary,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = "Template of the Day",
+                            color = MaterialTheme.colorScheme.onTertiary,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                Text(
+                    text = "${template.emoji} ${copy.title}",
+                    fontFamily = language.fontFamily,
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Text(
+                    text = copy.message,
+                    fontFamily = language.fontFamily,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Button(
+                    onClick = onSelect,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("template_of_day_button")
+                ) {
+                    Text(
+                        text = "Try Today's Design",
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BrandKitHomeCard(
+    brandKit: BrandKitProfile,
+    onOpenBrandKitSheet: () -> Unit
+) {
+    val primaryColor = Color(brandKit.primaryColorArgb.toInt())
+    val secondaryColor = Color(brandKit.secondaryColorArgb.toInt())
+
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (!brandKit.logoUri.isNullOrBlank()) {
+                AsyncImage(
+                    model = brandKit.logoUri,
+                    contentDescription = "Brand Kit logo",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .border(2.dp, secondaryColor, CircleShape)
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(Brush.linearGradient(listOf(primaryColor, secondaryColor))),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Palette,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "My Signature Style Card",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = if (brandKit.isConfigured) {
+                        "${brandKit.brandName.ifBlank { "Brand Kit Ready" }} • ${brandKit.preferredFontStyle.label}"
+                    } else {
+                        "Save logo, colors & font once for 1-tap apply"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            OutlinedButton(
+                onClick = onOpenBrandKitSheet,
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("open_brand_kit_home_button")
+            ) {
+                Text(
+                    text = if (brandKit.isConfigured) "Edit Kit" else "Setup Kit",
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SavedDraftsSection(
+    savedDrafts: List<SavedPosterDraft>,
+    onSelectSavedDraft: (SavedPosterDraft) -> Unit,
+    onDeleteSavedDraft: (String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.History,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "My Creations / Saved Drafts",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Text(
+                text = "${savedDrafts.size} saved",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(savedDrafts, key = { it.draftId }) { saved ->
+                val lang = StudioLanguage.fromCode(saved.languageCode)
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+                    modifier = Modifier
+                        .width(154.dp)
+                        .testTag("saved_draft_card_${saved.draftId}")
+                        .clickable { onSelectSavedDraft(saved) }
+                ) {
+                    Column(
+                        modifier = Modifier.padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        PosterPreviewCanvas(
+                            draft = saved.draft.copy(aspectRatio = PosterAspectRatio.SQUARE),
+                            language = lang,
+                            isCompactThumbnail = true
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = saved.savedTitle,
+                                    fontFamily = lang.fontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = saved.draft.resolvedDimensionsLabel(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 10.sp
+                                )
+                            }
+                            IconButton(
+                                onClick = { onDeleteSavedDraft(saved.draftId) },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("delete_draft_btn_${saved.draftId}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.DeleteOutline,
+                                    contentDescription = "Delete saved draft",
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -361,6 +756,7 @@ private fun TemplateLayoutGridCard(
         addressOrTagline = copy.defaultAddress,
         themeId = template.defaultThemeId,
         backdropStyle = template.defaultBackdrop,
+        aspectRatio = PosterAspectRatio.SQUARE,
         showWatermark = false
     )
 
@@ -391,6 +787,24 @@ private fun TemplateLayoutGridCard(
                     language = language,
                     isCompactThumbnail = true
                 )
+
+                if (template.defaultAspectRatio != PosterAspectRatio.SQUARE) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primary,
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(6.dp)
+                    ) {
+                        Text(
+                            text = template.defaultAspectRatio.label.substringBefore(" "),
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
 
                 Surface(
                     color = Color.Black.copy(alpha = 0.62f),

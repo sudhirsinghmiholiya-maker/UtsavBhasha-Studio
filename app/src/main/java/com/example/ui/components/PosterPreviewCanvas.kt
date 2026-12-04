@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.model.BrandLogoPlaceholderIcon
 import com.example.model.PhotoCropMode
 import com.example.model.PhotoShapeMode
 import com.example.model.PosterBackdropStyle
@@ -60,19 +61,20 @@ fun PosterPreviewCanvas(
     modifier: Modifier = Modifier,
     isCompactThumbnail: Boolean = false
 ) {
-    val theme = PosterThemes.findById(draft.themeId)
+    val theme = draft.effectiveTheme()
     val fontFamily = if (draft.fontStyle == PosterFontStyle.CLASSIC) {
         language.classicFontFamily
     } else {
         language.fontFamily
     }
     val shapeRadius = if (isCompactThumbnail) 16.dp else 20.dp
+    val canvasRatio = draft.resolvedRatio().coerceIn(0.45f, 2.2f)
 
     Surface(
         modifier = modifier
-            .widthIn(max = 460.dp)
+            .widthIn(max = if (canvasRatio > 1.3f) 540.dp else 460.dp)
             .fillMaxWidth()
-            .aspectRatio(draft.aspectRatio.ratio),
+            .aspectRatio(canvasRatio),
         shape = RoundedCornerShape(shapeRadius),
         shadowElevation = if (isCompactThumbnail) 4.dp else 10.dp
     ) {
@@ -85,7 +87,9 @@ fun PosterPreviewCanvas(
                     )
                 )
         ) {
-            val scale = maxWidth.value / 360f
+            val isWideBanner = canvasRatio > 1.28f
+            val minDim = minOf(maxWidth.value, maxHeight.value)
+            val scale = (minDim / 340f).coerceIn(0.42f, 1.35f)
 
             // Backdrop decoration
             when (draft.backdropStyle) {
@@ -93,7 +97,7 @@ fun PosterPreviewCanvas(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .fillMaxHeight(0.32f)
+                            .fillMaxHeight(if (isWideBanner) 0.42f else 0.32f)
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.img_festive_banner_1795856751934),
@@ -173,10 +177,12 @@ fun PosterPreviewCanvas(
             }
 
             // Main Poster Content
+            val vPad = if (isWideBanner) (14 * scale).dp else (22 * scale).dp
+            val hPad = if (isWideBanner) (24 * scale).dp else (22 * scale).dp
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = (22 * scale).dp, vertical = (22 * scale).dp),
+                    .padding(horizontal = hPad, vertical = vPad),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
@@ -184,7 +190,7 @@ fun PosterPreviewCanvas(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Spacer(modifier = Modifier.height((4 * scale).dp))
+                    Spacer(modifier = Modifier.height((if (isWideBanner) 2f else 4f * scale).dp))
 
                     if (draft.badge.isNotBlank()) {
                         Surface(
@@ -205,16 +211,22 @@ fun PosterPreviewCanvas(
                                 )
                             )
                         }
-                        Spacer(modifier = Modifier.height((10 * scale).dp))
+                        Spacer(modifier = Modifier.height(((if (isWideBanner) 6 else 10) * scale).dp))
                     }
 
+                    val hasVisualLogoSlot = !draft.photoUri.isNullOrBlank() || draft.logoPlaceholderIcon != null
                     if (!draft.photoUri.isNullOrBlank()) {
                         val photoShape = if (draft.photoShapeMode == PhotoShapeMode.CIRCLE) {
                             CircleShape
                         } else {
                             RoundedCornerShape((12 * scale).dp)
                         }
-                        val photoSize = (if (draft.aspectRatio.heightPx > draft.aspectRatio.widthPx) 78f else 68f) * scale
+                        val basePhoto = when {
+                            isWideBanner -> 50f
+                            draft.resolvedHeightPx() > draft.resolvedWidthPx() -> 78f
+                            else -> 68f
+                        }
+                        val photoSize = basePhoto * scale
                         Box(
                             modifier = Modifier
                                 .size(photoSize.dp)
@@ -234,12 +246,66 @@ fun PosterPreviewCanvas(
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
-                        Spacer(modifier = Modifier.height((10 * scale).dp))
+                        Spacer(modifier = Modifier.height(((if (isWideBanner) 6 else 10) * scale).dp))
+                    } else if (draft.logoPlaceholderIcon != null) {
+                        val placeholderIcon = draft.logoPlaceholderIcon
+                        val photoShape = if (draft.photoShapeMode == PhotoShapeMode.CIRCLE) {
+                            CircleShape
+                        } else {
+                            RoundedCornerShape((12 * scale).dp)
+                        }
+                        val basePhoto = when {
+                            isWideBanner -> 48f
+                            draft.resolvedHeightPx() > draft.resolvedWidthPx() -> 74f
+                            else -> 64f
+                        }
+                        val photoSize = basePhoto * scale
+                        val monogram = draft.logoPlaceholderLabel?.takeIf { it.isNotBlank() } ?: "LOGO"
+                        Box(
+                            modifier = Modifier
+                                .size(photoSize.dp)
+                                .clip(photoShape)
+                                .background(theme.footerBg.copy(alpha = 0.88f))
+                                .border((2 * scale).dp, theme.accentColor, photoShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (placeholderIcon == BrandLogoPlaceholderIcon.MONOGRAM) {
+                                Text(
+                                    text = monogram,
+                                    color = theme.accentColor,
+                                    fontFamily = fontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = (18f * scale).sp,
+                                    maxLines = 1
+                                )
+                            } else {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        text = placeholderIcon.symbol,
+                                        fontSize = (20f * scale).sp
+                                    )
+                                    Text(
+                                        text = monogram,
+                                        color = theme.footerTextColor,
+                                        fontSize = (8f * scale).sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(((if (isWideBanner) 6 else 10) * scale).dp))
                     } else {
-                        Spacer(modifier = Modifier.height((10 * scale).dp))
+                        Spacer(modifier = Modifier.height(((if (isWideBanner) 4 else 10) * scale).dp))
                     }
 
-                    val titleSizeSp = if (draft.photoUri.isNullOrBlank()) 21f * scale else 18f * scale
+                    val baseTitleSp = when {
+                        isWideBanner && hasVisualLogoSlot -> 15.5f
+                        isWideBanner -> 18f
+                        !hasVisualLogoSlot -> 21f
+                        else -> 18f
+                    }
+                    val titleSizeSp = baseTitleSp * scale
                     Text(
                         text = draft.title,
                         color = theme.titleColor,
@@ -248,28 +314,28 @@ fun PosterPreviewCanvas(
                         fontSize = titleSizeSp.sp,
                         lineHeight = (titleSizeSp * 1.25f).sp,
                         textAlign = TextAlign.Center,
-                        maxLines = 3,
+                        maxLines = if (isWideBanner) 2 else 3,
                         overflow = TextOverflow.Ellipsis
                     )
 
-                    Spacer(modifier = Modifier.height((8 * scale).dp))
+                    Spacer(modifier = Modifier.height(((if (isWideBanner) 4 else 8) * scale).dp))
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(0.32f)
                             .height((1.5f * scale).dp)
                             .background(theme.accentColor.copy(alpha = 0.7f))
                     )
-                    Spacer(modifier = Modifier.height((8 * scale).dp))
+                    Spacer(modifier = Modifier.height(((if (isWideBanner) 4 else 8) * scale).dp))
 
                     Text(
                         text = draft.message,
                         color = theme.bodyColor,
                         fontFamily = fontFamily,
                         fontWeight = FontWeight.Normal,
-                        fontSize = (12.5f * scale).sp,
-                        lineHeight = (18f * scale).sp,
+                        fontSize = ((if (isWideBanner) 11.5f else 12.5f) * scale).sp,
+                        lineHeight = ((if (isWideBanner) 16f else 18f) * scale).sp,
                         textAlign = TextAlign.Center,
-                        maxLines = 4,
+                        maxLines = if (isWideBanner) 2 else 4,
                         overflow = TextOverflow.Ellipsis
                     )
                 }

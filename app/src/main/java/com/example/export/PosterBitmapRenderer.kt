@@ -28,12 +28,13 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
 import com.example.R
+import com.example.model.BrandLogoPlaceholderIcon
+import com.example.model.ExportImageFormat
 import com.example.model.PhotoCropMode
 import com.example.model.PhotoShapeMode
 import com.example.model.PosterBackdropStyle
 import com.example.model.PosterDraft
 import com.example.model.PosterFontStyle
-import com.example.model.PosterThemes
 import com.example.model.StudioLanguage
 import com.example.model.uiStrings
 import java.io.File
@@ -50,11 +51,15 @@ object PosterBitmapRenderer {
         draft: PosterDraft,
         language: StudioLanguage
     ): Bitmap {
-        val width = draft.aspectRatio.widthPx
-        val height = draft.aspectRatio.heightPx
+        val width = draft.resolvedWidthPx()
+        val height = draft.resolvedHeightPx()
+        val minDim = min(width, height).toFloat()
+        val scale = (minDim / 1080f).coerceIn(0.55f, 1.5f)
+        val isWideBanner = width.toFloat() / height.toFloat() > 1.25f
+
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        val theme = PosterThemes.findById(draft.themeId)
+        val theme = draft.effectiveTheme()
 
         // 1. Background gradient
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -126,36 +131,42 @@ object PosterBitmapRenderer {
         val baseTypeface = loadLanguageTypeface(context, language, draft.fontStyle)
         val boldTypeface = Typeface.create(baseTypeface, Typeface.BOLD)
 
-        var cursorY = if (draft.backdropStyle == PosterBackdropStyle.FESTIVE_BANNER) 92f else 88f
+        var cursorY = (if (draft.backdropStyle == PosterBackdropStyle.FESTIVE_BANNER) 84f else 80f) * scale
 
         // 4. Top Badge Pill
         if (draft.badge.isNotBlank()) {
             val badgePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = theme.footerBg.toArgb()
-                textSize = 32f
+                textSize = 31f * scale
                 typeface = boldTypeface
             }
             val textWidth = badgePaint.measureText(draft.badge)
-            val pillW = min(width - 160f, textWidth + 76f)
-            val pillH = 62f
+            val pillW = min(width - 140f * scale, textWidth + 72f * scale)
+            val pillH = 58f * scale
             val pillLeft = (width - pillW) / 2f
             val pillRect = RectF(pillLeft, cursorY, pillLeft + pillW, cursorY + pillH)
             val pillBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = theme.accentColor.toArgb()
             }
-            canvas.drawRoundRect(pillRect, 31f, 31f, pillBg)
+            canvas.drawRoundRect(pillRect, pillH / 2f, pillH / 2f, pillBg)
 
             val fm = badgePaint.fontMetrics
             val textY = pillRect.centerY() - (fm.ascent + fm.descent) / 2f
-            val textX = pillRect.centerX() - min(textWidth, pillW - 40f) / 2f
+            val textX = pillRect.centerX() - min(textWidth, pillW - 36f * scale) / 2f
             canvas.drawText(draft.badge, textX, textY, badgePaint)
-            cursorY += pillH + 34f
+            cursorY += pillH + (if (isWideBanner) 18f else 30f) * scale
         }
 
-        // 5. Optional User Photo / Shop Logo
+        // 5. Optional User Photo / Shop Logo / Brand Kit Logo Placeholder
         val userPhoto = draft.photoUri?.let { loadScaledBitmap(context, it, 420) }
+        val hasVisualLogoSlot = userPhoto != null || draft.logoPlaceholderIcon != null
         if (userPhoto != null) {
-            val photoSize = if (draft.aspectRatio.heightPx > draft.aspectRatio.widthPx) 240f else 210f
+            val basePhoto = when {
+                isWideBanner -> 150f
+                height > width -> 240f
+                else -> 210f
+            }
+            val photoSize = basePhoto * scale
             val left = (width - photoSize) / 2f
             val targetRect = RectF(left, cursorY, left + photoSize, cursorY + photoSize)
 
@@ -163,20 +174,19 @@ object PosterBitmapRenderer {
             val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = theme.accentColor.toArgb()
                 style = Paint.Style.STROKE
-                strokeWidth = 6f
+                strokeWidth = 6f * scale
             }
 
             val clipPath = Path().apply {
                 if (draft.photoShapeMode == PhotoShapeMode.CIRCLE) {
                     addOval(targetRect, Path.Direction.CW)
                 } else {
-                    addRoundRect(targetRect, 28f, 28f, Path.Direction.CW)
+                    addRoundRect(targetRect, 28f * scale, 28f * scale, Path.Direction.CW)
                 }
             }
 
             canvas.save()
             canvas.clipPath(clipPath)
-            // Fill light backing if Fit mode has transparent/letterbox edges
             val backingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = 0xFFFFFFFF.toInt()
                 alpha = 230
@@ -188,21 +198,95 @@ object PosterBitmapRenderer {
             if (draft.photoShapeMode == PhotoShapeMode.CIRCLE) {
                 canvas.drawOval(targetRect, haloPaint)
             } else {
-                canvas.drawRoundRect(targetRect, 28f, 28f, haloPaint)
+                canvas.drawRoundRect(targetRect, 28f * scale, 28f * scale, haloPaint)
             }
             userPhoto.recycle()
-            cursorY += photoSize + 32f
+            cursorY += photoSize + (if (isWideBanner) 16f else 28f) * scale
+        } else if (draft.logoPlaceholderIcon != null) {
+            val placeholderIcon = draft.logoPlaceholderIcon
+            val basePhoto = when {
+                isWideBanner -> 144f
+                height > width -> 228f
+                else -> 196f
+            }
+            val photoSize = basePhoto * scale
+            val left = (width - photoSize) / 2f
+            val targetRect = RectF(left, cursorY, left + photoSize, cursorY + photoSize)
+
+            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = theme.footerBg.toArgb()
+                alpha = 228
+            }
+            val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = theme.accentColor.toArgb()
+                style = Paint.Style.STROKE
+                strokeWidth = 6f * scale
+            }
+            if (draft.photoShapeMode == PhotoShapeMode.CIRCLE) {
+                canvas.drawOval(targetRect, bgPaint)
+                canvas.drawOval(targetRect, haloPaint)
+            } else {
+                canvas.drawRoundRect(targetRect, 28f * scale, 28f * scale, bgPaint)
+                canvas.drawRoundRect(targetRect, 28f * scale, 28f * scale, haloPaint)
+            }
+
+            val monogram = draft.logoPlaceholderLabel?.takeIf { it.isNotBlank() } ?: "LOGO"
+            if (placeholderIcon == BrandLogoPlaceholderIcon.MONOGRAM) {
+                val monoPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = theme.accentColor.toArgb()
+                    textSize = 54f * scale
+                    typeface = boldTypeface
+                    textAlign = Paint.Align.CENTER
+                }
+                val fm = monoPaint.fontMetrics
+                canvas.drawText(
+                    monogram,
+                    targetRect.centerX(),
+                    targetRect.centerY() - (fm.ascent + fm.descent) / 2f,
+                    monoPaint
+                )
+            } else {
+                val iconPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                    textSize = 60f * scale
+                    textAlign = Paint.Align.CENTER
+                }
+                canvas.drawText(
+                    placeholderIcon.symbol,
+                    targetRect.centerX(),
+                    targetRect.centerY() + 6f * scale,
+                    iconPaint
+                )
+                val lblPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = theme.footerTextColor.toArgb()
+                    textSize = 24f * scale
+                    typeface = Typeface.DEFAULT_BOLD
+                    textAlign = Paint.Align.CENTER
+                }
+                canvas.drawText(
+                    monogram,
+                    targetRect.centerX(),
+                    targetRect.bottom - 26f * scale,
+                    lblPaint
+                )
+            }
+            cursorY += photoSize + (if (isWideBanner) 16f else 28f) * scale
         } else {
-            cursorY += 28f
+            cursorY += (if (isWideBanner) 14f else 26f) * scale
         }
 
         // Reserve bottom space for shop footer + optional watermark
-        val footerHeight = 205f
-        val footerBottomMargin = 62f
-        val maxContentBottom = height - footerHeight - footerBottomMargin - 24f
+        val footerHeight = (if (isWideBanner) 165f else 200f) * scale
+        val footerBottomMargin = 58f * scale
+        val maxContentBottom = height - footerHeight - footerBottomMargin - 20f * scale
 
         // 6. Main Title
-        val titleSize = if (userPhoto == null) 66f else 56f
+        val baseTitleSize = when {
+            isWideBanner && hasVisualLogoSlot -> 50f
+            isWideBanner -> 58f
+            !hasVisualLogoSlot -> 66f
+            else -> 56f
+        }
+        val titleSize = baseTitleSize * scale
         val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.titleColor.toArgb()
             textSize = titleSize
@@ -211,81 +295,84 @@ object PosterBitmapRenderer {
                 setShadowLayer(8f, 0f, 3f, 0x55000000)
             }
         }
-        val contentWidth = (width - 156)
+        val contentSideMargin = (78f * scale).toInt()
+        val contentWidth = max(200, width - contentSideMargin * 2)
         val titleLayout = StaticLayout.Builder
             .obtain(draft.title, 0, draft.title.length, titlePaint, contentWidth)
             .setAlignment(Layout.Alignment.ALIGN_CENTER)
-            .setLineSpacing(6f, 1.05f)
-            .setMaxLines(3)
+            .setLineSpacing(6f * scale, 1.05f)
+            .setMaxLines(if (isWideBanner) 2 else 3)
             .build()
 
         canvas.save()
-        canvas.translate(78f, cursorY)
+        canvas.translate(contentSideMargin.toFloat(), cursorY)
         titleLayout.draw(canvas)
         canvas.restore()
-        cursorY += titleLayout.height + 24f
+        cursorY += titleLayout.height + (if (isWideBanner) 14f else 22f) * scale
 
         // Decorative divider line
         val divPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.accentColor.toArgb()
-            strokeWidth = 3f
+            strokeWidth = 3f * scale
             alpha = 180
         }
         canvas.drawLine(width * 0.34f, cursorY, width * 0.66f, cursorY, divPaint)
-        cursorY += 26f
+        cursorY += (if (isWideBanner) 14f else 24f) * scale
 
         // 7. Subtitle / Message
-        val availableMsgHeight = max(120f, maxContentBottom - cursorY)
+        val availableMsgHeight = max(90f, maxContentBottom - cursorY)
         val messagePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.bodyColor.toArgb()
-            textSize = if (availableMsgHeight > 220f) 38f else 33f
+            textSize = (if (availableMsgHeight > 220f * scale && !isWideBanner) 38f else 33f) * scale
             typeface = baseTypeface
         }
         val msgLayout = StaticLayout.Builder
             .obtain(draft.message, 0, draft.message.length, messagePaint, contentWidth)
             .setAlignment(Layout.Alignment.ALIGN_CENTER)
-            .setLineSpacing(8f, 1.12f)
-            .setMaxLines(5)
+            .setLineSpacing(7f * scale, 1.1f)
+            .setMaxLines(if (isWideBanner) 2 else 5)
             .build()
 
         canvas.save()
-        canvas.translate(78f, cursorY)
+        canvas.translate(contentSideMargin.toFloat(), cursorY)
         msgLayout.draw(canvas)
         canvas.restore()
 
         // 8. Shop / Owner Footer Card
         val footerRect = RectF(
-            64f,
+            64f * scale,
             height - footerBottomMargin - footerHeight,
-            width - 64f,
+            width - 64f * scale,
             height - footerBottomMargin
         )
         val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.footerBg.toArgb()
             alpha = 238
         }
-        canvas.drawRoundRect(footerRect, 26f, 26f, footerPaint)
+        canvas.drawRoundRect(footerRect, 26f * scale, 26f * scale, footerPaint)
 
         val footerBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             color = theme.accentColor.toArgb()
             alpha = 150
-            strokeWidth = 2.5f
+            strokeWidth = 2.5f * scale
         }
-        canvas.drawRoundRect(footerRect, 26f, 26f, footerBorder)
+        canvas.drawRoundRect(footerRect, 26f * scale, 26f * scale, footerBorder)
 
         val namePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.footerTextColor.toArgb()
-            textSize = 36f
+            textSize = 36f * scale
             typeface = boldTypeface
         }
+        val footerTextWidth = max(120, (footerRect.width() - 60f * scale).toInt())
+        val nameText = draft.ownerOrShopName.ifBlank { "UtsavBhasha Studio" }
         val nameLayout = StaticLayout.Builder
-            .obtain(draft.ownerOrShopName.ifBlank { "UtsavBhasha Studio" }, 0, draft.ownerOrShopName.ifBlank { "UtsavBhasha Studio" }.length, namePaint, (footerRect.width() - 60f).toInt())
+            .obtain(nameText, 0, nameText.length, namePaint, footerTextWidth)
             .setAlignment(Layout.Alignment.ALIGN_CENTER)
             .setMaxLines(1)
             .build()
         canvas.save()
-        canvas.translate(footerRect.left + 30f, footerRect.top + 26f)
+        canvas.translate(footerRect.left + 30f * scale, footerRect.top + 22f * scale)
         nameLayout.draw(canvas)
         canvas.restore()
 
@@ -297,17 +384,17 @@ object PosterBitmapRenderer {
         if (contactLine.isNotBlank()) {
             val contactPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = theme.accentColor.toArgb()
-                textSize = 27f
+                textSize = 27f * scale
                 typeface = baseTypeface
             }
             val contactLayout = StaticLayout.Builder
-                .obtain(contactLine, 0, contactLine.length, contactPaint, (footerRect.width() - 60f).toInt())
+                .obtain(contactLine, 0, contactLine.length, contactPaint, footerTextWidth)
                 .setAlignment(Layout.Alignment.ALIGN_CENTER)
-                .setLineSpacing(4f, 1.05f)
+                .setLineSpacing(4f * scale, 1.05f)
                 .setMaxLines(2)
                 .build()
             canvas.save()
-            canvas.translate(footerRect.left + 30f, footerRect.top + 88f)
+            canvas.translate(footerRect.left + 30f * scale, footerRect.top + 78f * scale)
             contactLayout.draw(canvas)
             canvas.restore()
         }
@@ -317,19 +404,24 @@ object PosterBitmapRenderer {
             val wmText = language.uiStrings().watermarkText
             val wmPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = 0xFFFFFFFF.toInt()
-                textSize = 22f
+                textSize = 22f * scale
                 typeface = Typeface.DEFAULT_BOLD
             }
-            val wmWidth = wmPaint.measureText(wmText) + 34f
-            val wmRect = RectF(width - 68f - wmWidth, height - 50f, width - 68f, height - 16f)
+            val wmWidth = wmPaint.measureText(wmText) + 34f * scale
+            val wmRect = RectF(
+                width - 68f * scale - wmWidth,
+                height - 48f * scale,
+                width - 68f * scale,
+                height - 14f * scale
+            )
             val wmBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = 0xAA000000.toInt()
             }
-            canvas.drawRoundRect(wmRect, 14f, 14f, wmBg)
+            canvas.drawRoundRect(wmRect, 14f * scale, 14f * scale, wmBg)
             val fm = wmPaint.fontMetrics
             canvas.drawText(
                 wmText,
-                wmRect.left + 17f,
+                wmRect.left + 17f * scale,
                 wmRect.centerY() - (fm.ascent + fm.descent) / 2f,
                 wmPaint
             )
@@ -439,13 +531,28 @@ object PosterBitmapRenderer {
         }
     }
 
-    fun savePngToGallery(context: Context, bitmap: Bitmap, filenamePrefix: String): Result<String> {
+    fun savePngToGallery(context: Context, bitmap: Bitmap, filenamePrefix: String): Result<String> =
+        saveImageToGallery(context, bitmap, filenamePrefix, ExportImageFormat.PNG)
+
+    fun saveImageToGallery(
+        context: Context,
+        bitmap: Bitmap,
+        filenamePrefix: String,
+        format: ExportImageFormat
+    ): Result<String> {
         return runCatching {
-            val fileName = "${filenamePrefix}_${System.currentTimeMillis()}.png"
+            val fileName = "${filenamePrefix}_${System.currentTimeMillis()}.${format.extension}"
+            val compressFormat = if (format == ExportImageFormat.JPG) {
+                Bitmap.CompressFormat.JPEG
+            } else {
+                Bitmap.CompressFormat.PNG
+            }
+            val quality = if (format == ExportImageFormat.JPG) 95 else 100
+
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val values = ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
-                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                    put(MediaStore.Images.Media.MIME_TYPE, format.mimeType)
                     put(
                         MediaStore.Images.Media.RELATIVE_PATH,
                         "${Environment.DIRECTORY_PICTURES}/UtsavBhasha Studio"
@@ -456,7 +563,7 @@ object PosterBitmapRenderer {
                 val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
                     ?: error("Could not create MediaStore entry")
                 resolver.openOutputStream(uri)?.use { out ->
-                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                    bitmap.compress(compressFormat, quality, out)
                 } ?: error("Could not open MediaStore output stream")
                 values.clear()
                 values.put(MediaStore.Images.Media.IS_PENDING, 0)
@@ -469,7 +576,7 @@ object PosterBitmapRenderer {
                 ).apply { mkdirs() }
                 val file = File(dir, fileName)
                 FileOutputStream(file).use { out ->
-                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                    bitmap.compress(compressFormat, quality, out)
                 }
                 file.absolutePath
             }

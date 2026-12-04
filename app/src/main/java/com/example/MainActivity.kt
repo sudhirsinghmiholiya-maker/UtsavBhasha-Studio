@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -23,11 +24,13 @@ import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.Brush
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -65,8 +68,11 @@ import androidx.navigation.compose.rememberNavController
 import com.example.ai.configureAppCheck
 import com.example.model.uiStrings
 import com.example.ui.StudioViewModel
+import com.example.ui.components.BrandKitSetupSheet
 import com.example.ui.components.LanguageSelectorSheet
 import com.example.ui.components.ProUnlockSheet
+import com.example.ui.components.StudioBannerAd
+import com.example.ui.screens.BrandKitScreen
 import com.example.ui.screens.EditorScreen
 import com.example.ui.screens.InfoComplianceScreen
 import com.example.ui.screens.TemplateSelectionScreen
@@ -74,6 +80,7 @@ import com.example.ui.theme.UtsavBhashaTheme
 
 private const val ROUTE_TEMPLATES = "templates"
 private const val ROUTE_STUDIO = "studio"
+private const val ROUTE_BRAND_KIT = "brand_kit"
 private const val ROUTE_INFO = "info"
 
 private data class StudioDestination(
@@ -137,6 +144,13 @@ fun UtsavBhashaApp(
             selectedIcon = Icons.Filled.Brush,
             unselectedIcon = Icons.Outlined.Brush,
             testTag = "nav_studio"
+        ),
+        StudioDestination(
+            route = ROUTE_BRAND_KIT,
+            label = "Brand Kit",
+            selectedIcon = Icons.Filled.Palette,
+            unselectedIcon = Icons.Outlined.Palette,
+            testTag = "nav_brand_kit"
         ),
         StudioDestination(
             route = ROUTE_INFO,
@@ -231,30 +245,38 @@ fun UtsavBhashaApp(
             },
             bottomBar = {
                 if (!isWideScreen) {
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    ) {
-                        destinations.forEach { dest ->
-                            val selected = currentRoute == dest.route
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { navigateTo(dest.route) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                        contentDescription = dest.label
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = dest.label,
-                                        fontFamily = state.selectedLanguage.fontFamily,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                modifier = Modifier.testTag(dest.testTag)
+                    Column {
+                        // Strict Ad Rule: non-intrusive Banner Ad ONLY in Free mode, zero interstitials/pop-ups
+                        if (!state.preferences.isProUnlocked) {
+                            StudioBannerAd(
+                                onOpenPro = { viewModel.setProUnlockSheetVisible(true) }
                             )
+                        }
+                        NavigationBar(
+                            containerColor = MaterialTheme.colorScheme.surface
+                        ) {
+                            destinations.forEach { dest ->
+                                val selected = currentRoute == dest.route
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = { navigateTo(dest.route) },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                            contentDescription = dest.label
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = dest.label,
+                                            fontFamily = state.selectedLanguage.fontFamily,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    modifier = Modifier.testTag(dest.testTag)
+                                )
+                            }
                         }
                     }
                 }
@@ -296,87 +318,130 @@ fun UtsavBhashaApp(
                     }
                 }
 
-                Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-                    NavHost(
-                        navController = navController,
-                        startDestination = ROUTE_TEMPLATES
-                    ) {
-                        composable(ROUTE_TEMPLATES) {
-                            TemplateSelectionScreen(
-                                selectedLanguage = state.selectedLanguage,
-                                selectedCategory = state.selectedCategory,
-                                activeTemplateId = state.draft.templateId,
-                                isProUnlocked = state.preferences.isProUnlocked,
-                                isWideScreen = isWideScreen,
-                                onSelectLanguage = viewModel::selectLanguage,
-                                onOpenAllLanguages = { viewModel.setLanguageSheetVisible(true) },
-                                onSelectCategory = viewModel::selectCategory,
-                                onSelectTemplate = { template ->
-                                    viewModel.openTemplateInEditor(template)
-                                    navigateTo(ROUTE_STUDIO)
-                                },
-                                onOpenProSheet = { viewModel.setProUnlockSheetVisible(true) }
-                            )
-                        }
+                Column(modifier = Modifier.weight(1f).fillMaxSize()) {
+                    Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+                        NavHost(
+                            navController = navController,
+                            startDestination = ROUTE_TEMPLATES
+                        ) {
+                            composable(ROUTE_TEMPLATES) {
+                                TemplateSelectionScreen(
+                                    selectedLanguage = state.selectedLanguage,
+                                    selectedGalleryFilter = state.selectedGalleryFilter,
+                                    searchQuery = state.searchQuery,
+                                    activeTemplateId = state.draft.templateId,
+                                    isProUnlocked = state.preferences.isProUnlocked,
+                                    isWideScreen = isWideScreen,
+                                    brandKit = state.brandKit,
+                                    savedDrafts = state.savedDrafts,
+                                    onSelectLanguage = viewModel::selectLanguage,
+                                    onOpenAllLanguages = { viewModel.setLanguageSheetVisible(true) },
+                                    onSelectGalleryFilter = viewModel::selectGalleryFilter,
+                                    onSearchQueryChange = viewModel::updateSearchQuery,
+                                    onResetFilters = viewModel::resetGalleryFilters,
+                                    onSelectTemplate = { template ->
+                                        viewModel.openTemplateInEditor(template)
+                                        navigateTo(ROUTE_STUDIO)
+                                    },
+                                    onOpenBrandKitSheet = { navigateTo(ROUTE_BRAND_KIT) },
+                                    onSelectSavedDraft = { saved ->
+                                        viewModel.openSavedDraft(saved)
+                                        navigateTo(ROUTE_STUDIO)
+                                    },
+                                    onDeleteSavedDraft = viewModel::deleteSavedDraft,
+                                    onOpenProSheet = { viewModel.setProUnlockSheetVisible(true) }
+                                )
+                            }
 
-                        composable(ROUTE_STUDIO) {
-                            EditorScreen(
-                                draft = state.draft,
-                                language = state.selectedLanguage,
-                                isProUnlocked = state.preferences.isProUnlocked,
-                                aiTopic = state.aiTopic,
-                                aiTone = state.aiTone,
-                                aiScenario = state.aiScenario,
-                                generatedBundle = state.generatedBundle,
-                                appliedToPoster = state.appliedToPoster,
-                                aiUiState = state.aiUiState,
-                                showAiSettingsDialog = state.showAiSettingsSheet,
-                                customApiKey = state.preferences.customGeminiApiKey,
-                                preferredModel = state.preferences.preferredGeminiModel,
-                                useFirebaseCloudAi = state.preferences.useFirebaseCloudAi,
-                                isExporting = state.isExporting,
-                                onUpdateTitle = viewModel::updateTitle,
-                                onUpdateMessage = viewModel::updateMessage,
-                                onUpdateBadge = viewModel::updateBadge,
-                                onUpdateOwnerName = viewModel::updateOwnerOrShopName,
-                                onUpdatePhone = viewModel::updatePhone,
-                                onUpdateAddress = viewModel::updateAddress,
-                                onUpdatePhotoUri = viewModel::updatePhotoUri,
-                                onUpdatePhotoCropMode = viewModel::updatePhotoCropMode,
-                                onUpdatePhotoShapeMode = viewModel::updatePhotoShapeMode,
-                                onUpdateTheme = viewModel::updateTheme,
-                                onUpdateFontStyle = viewModel::updateFontStyle,
-                                onUpdateBackdropStyle = viewModel::updateBackdropStyle,
-                                onUpdateAspectRatio = viewModel::updateAspectRatio,
-                                onToggleWatermark = viewModel::toggleWatermark,
-                                onUpdateAiTopic = viewModel::updateAiTopic,
-                                onSelectAiScenario = viewModel::selectAiScenario,
-                                onSelectAiTone = viewModel::selectAiTone,
-                                onGenerateAiBundle = { viewModel.generateAiBundle(incrementVariation = false) },
-                                onMoreAiIdeas = { viewModel.generateAiBundle(incrementVariation = true) },
-                                onUseAiBundleOnPoster = viewModel::applyGeneratedBundleToPoster,
-                                onCaptionCopied = { viewModel.showMessage("WhatsApp caption copied!") },
-                                onOpenAiSettings = { viewModel.setAiSettingsSheetVisible(true) },
-                                onSaveAiSettings = viewModel::saveAiSettings,
-                                onDismissAiSettings = { viewModel.setAiSettingsSheetVisible(false) },
-                                onSaveShopBranding = viewModel::saveCurrentShopBranding,
-                                onDownloadPng = { viewModel.exportPng(context) },
-                                onShareToTarget = { target -> viewModel.sharePoster(context, target) },
-                                onOpenProUnlock = { viewModel.setProUnlockSheetVisible(true) }
-                            )
-                        }
+                            composable(ROUTE_STUDIO) {
+                                EditorScreen(
+                                    draft = state.draft,
+                                    language = state.selectedLanguage,
+                                    isProUnlocked = state.preferences.isProUnlocked,
+                                    brandKit = state.brandKit,
+                                    selectedExportFormat = state.selectedExportFormat,
+                                    aiTopic = state.aiTopic,
+                                    aiTone = state.aiTone,
+                                    aiScenario = state.aiScenario,
+                                    generatedBundle = state.generatedBundle,
+                                    appliedToPoster = state.appliedToPoster,
+                                    aiUiState = state.aiUiState,
+                                    showAiSettingsDialog = state.showAiSettingsSheet,
+                                    customApiKey = state.preferences.customGeminiApiKey,
+                                    preferredModel = state.preferences.preferredGeminiModel,
+                                    useFirebaseCloudAi = state.preferences.useFirebaseCloudAi,
+                                    isExporting = state.isExporting,
+                                    onUpdateTitle = viewModel::updateTitle,
+                                    onUpdateMessage = viewModel::updateMessage,
+                                    onUpdateBadge = viewModel::updateBadge,
+                                    onUpdateOwnerName = viewModel::updateOwnerOrShopName,
+                                    onUpdatePhone = viewModel::updatePhone,
+                                    onUpdateAddress = viewModel::updateAddress,
+                                    onUpdatePhotoUri = viewModel::updatePhotoUri,
+                                    onUpdatePhotoCropMode = viewModel::updatePhotoCropMode,
+                                    onUpdatePhotoShapeMode = viewModel::updatePhotoShapeMode,
+                                    onUpdateTheme = viewModel::updateTheme,
+                                    onUpdateFontStyle = viewModel::updateFontStyle,
+                                    onUpdateBackdropStyle = viewModel::updateBackdropStyle,
+                                    onUpdateAspectRatio = viewModel::updateAspectRatio,
+                                    onUpdateCustomDimensions = viewModel::updateCustomDimensions,
+                                    onApplyMoodPreset = viewModel::applyMoodPreset,
+                                    onMagicRemix = viewModel::magicRemix,
+                                    onToggleApplyBrandKit = viewModel::toggleApplyBrandKit,
+                                    onOpenBrandKitSetup = { navigateTo(ROUTE_BRAND_KIT) },
+                                    onSelectExportFormat = viewModel::selectExportFormat,
+                                    onSaveDraft = viewModel::saveCurrentDraft,
+                                    onToggleWatermark = viewModel::toggleWatermark,
+                                    onUpdateAiTopic = viewModel::updateAiTopic,
+                                    onSelectAiScenario = viewModel::selectAiScenario,
+                                    onSelectAiTone = viewModel::selectAiTone,
+                                    onGenerateAiBundle = { viewModel.generateAiBundle(incrementVariation = false) },
+                                    onMoreAiIdeas = { viewModel.generateAiBundle(incrementVariation = true) },
+                                    onUseAiBundleOnPoster = viewModel::applyGeneratedBundleToPoster,
+                                    onCaptionCopied = { viewModel.showMessage("WhatsApp caption copied!") },
+                                    onOpenAiSettings = { viewModel.setAiSettingsSheetVisible(true) },
+                                    onSaveAiSettings = viewModel::saveAiSettings,
+                                    onDismissAiSettings = { viewModel.setAiSettingsSheetVisible(false) },
+                                    onSaveShopBranding = viewModel::saveCurrentShopBranding,
+                                    onDownloadPoster = { format -> viewModel.exportPoster(context, format) },
+                                    onShareToTarget = { target -> viewModel.sharePoster(context, target) },
+                                    onOpenProUnlock = { viewModel.setProUnlockSheetVisible(true) }
+                                )
+                            }
 
-                        composable(ROUTE_INFO) {
-                            InfoComplianceScreen(
-                                selectedLanguage = state.selectedLanguage,
-                                isProUnlocked = state.preferences.isProUnlocked,
-                                upiId = state.preferences.upiId,
-                                activeComplianceDoc = state.activeComplianceDoc,
-                                onOpenLanguageSheet = { viewModel.setLanguageSheetVisible(true) },
-                                onOpenProUnlockSheet = { viewModel.setProUnlockSheetVisible(true) },
-                                onOpenComplianceDoc = viewModel::openComplianceDoc
-                            )
+                            composable(ROUTE_BRAND_KIT) {
+                                BrandKitScreen(
+                                    initialProfile = state.brandKit,
+                                    isBrandKitAppliedInEditor = state.draft.isBrandKitApplied,
+                                    onSaveBrandKit = { profile ->
+                                        viewModel.saveBrandKit(profile, applyNow = false)
+                                    },
+                                    onSaveAndApplyToEditor = { profile ->
+                                        viewModel.saveBrandKit(profile, applyNow = true)
+                                        navigateTo(ROUTE_STUDIO)
+                                    }
+                                )
+                            }
+
+                            composable(ROUTE_INFO) {
+                                InfoComplianceScreen(
+                                    selectedLanguage = state.selectedLanguage,
+                                    isProUnlocked = state.preferences.isProUnlocked,
+                                    upiId = state.preferences.upiId,
+                                    activeComplianceDoc = state.activeComplianceDoc,
+                                    onOpenLanguageSheet = { viewModel.setLanguageSheetVisible(true) },
+                                    onOpenBrandKitScreen = { navigateTo(ROUTE_BRAND_KIT) },
+                                    onOpenProUnlockSheet = { viewModel.setProUnlockSheetVisible(true) },
+                                    onOpenComplianceDoc = viewModel::openComplianceDoc
+                                )
+                            }
                         }
+                    }
+
+                    if (isWideScreen && !state.preferences.isProUnlocked) {
+                        StudioBannerAd(
+                            onOpenPro = { viewModel.setProUnlockSheetVisible(true) }
+                        )
                     }
                 }
             }
@@ -388,6 +453,14 @@ fun UtsavBhashaApp(
             selectedLanguage = state.selectedLanguage,
             onSelectLanguage = viewModel::selectLanguage,
             onDismiss = { viewModel.setLanguageSheetVisible(false) }
+        )
+    }
+
+    if (state.showBrandKitSheet) {
+        BrandKitSetupSheet(
+            initialProfile = state.brandKit,
+            onSave = viewModel::saveBrandKit,
+            onDismiss = { viewModel.setBrandKitSheetVisible(false) }
         )
     }
 

@@ -25,31 +25,42 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,6 +70,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -66,6 +79,10 @@ import com.example.ai.AiScenario
 import com.example.ai.AiTone
 import com.example.ai.GeneratedPosterBundle
 import com.example.export.PosterBitmapRenderer.ShareTarget
+import com.example.model.BrandKitProfile
+import com.example.model.BrandLogoPlaceholderIcon
+import com.example.model.ExportImageFormat
+import com.example.model.MoodPreset
 import com.example.model.PhotoCropMode
 import com.example.model.PhotoShapeMode
 import com.example.model.PosterAspectRatio
@@ -87,6 +104,8 @@ fun EditorScreen(
     draft: PosterDraft,
     language: StudioLanguage,
     isProUnlocked: Boolean,
+    brandKit: BrandKitProfile,
+    selectedExportFormat: ExportImageFormat,
     aiTopic: String,
     aiTone: AiTone,
     aiScenario: AiScenario?,
@@ -111,6 +130,13 @@ fun EditorScreen(
     onUpdateFontStyle: (PosterFontStyle) -> Unit,
     onUpdateBackdropStyle: (PosterBackdropStyle) -> Unit,
     onUpdateAspectRatio: (PosterAspectRatio) -> Unit,
+    onUpdateCustomDimensions: (Int, Int) -> Unit,
+    onApplyMoodPreset: (MoodPreset) -> Unit,
+    onMagicRemix: () -> Unit,
+    onToggleApplyBrandKit: (Boolean) -> Unit,
+    onOpenBrandKitSetup: () -> Unit,
+    onSelectExportFormat: (ExportImageFormat) -> Unit,
+    onSaveDraft: () -> Unit,
     onToggleWatermark: (Boolean) -> Unit,
     onUpdateAiTopic: (String) -> Unit,
     onSelectAiScenario: (AiScenario) -> Unit,
@@ -123,7 +149,7 @@ fun EditorScreen(
     onSaveAiSettings: (apiKey: String, modelName: String, useFirebaseCloudAi: Boolean) -> Unit,
     onDismissAiSettings: () -> Unit,
     onSaveShopBranding: () -> Unit,
-    onDownloadPng: () -> Unit,
+    onDownloadPoster: (ExportImageFormat) -> Unit,
     onShareToTarget: (ShareTarget) -> Unit,
     onOpenProUnlock: () -> Unit,
     modifier: Modifier = Modifier
@@ -172,9 +198,12 @@ fun EditorScreen(
                         draft = draft,
                         language = language,
                         isProUnlocked = isProUnlocked,
+                        selectedExportFormat = selectedExportFormat,
                         isExporting = isExporting,
+                        onSelectExportFormat = onSelectExportFormat,
+                        onSaveDraft = onSaveDraft,
                         onToggleWatermark = onToggleWatermark,
-                        onDownloadPng = onDownloadPng,
+                        onDownloadPoster = onDownloadPoster,
                         onShareToTarget = onShareToTarget,
                         onOpenProUnlock = onOpenProUnlock
                     )
@@ -188,6 +217,7 @@ fun EditorScreen(
                     EditorControlsSection(
                         draft = draft,
                         language = language,
+                        brandKit = brandKit,
                         aiTopic = aiTopic,
                         aiTone = aiTone,
                         aiScenario = aiScenario,
@@ -196,6 +226,10 @@ fun EditorScreen(
                         aiUiState = aiUiState,
                         hasCustomApiKey = customApiKey.isNotBlank(),
                         useFirebaseCloudAi = useFirebaseCloudAi,
+                        onToggleApplyBrandKit = onToggleApplyBrandKit,
+                        onOpenBrandKitSetup = onOpenBrandKitSetup,
+                        onApplyMoodPreset = onApplyMoodPreset,
+                        onMagicRemix = onMagicRemix,
                         onUpdateTitle = onUpdateTitle,
                         onUpdateMessage = onUpdateMessage,
                         onUpdateBadge = onUpdateBadge,
@@ -210,6 +244,7 @@ fun EditorScreen(
                         onUpdateFontStyle = onUpdateFontStyle,
                         onUpdateBackdropStyle = onUpdateBackdropStyle,
                         onUpdateAspectRatio = onUpdateAspectRatio,
+                        onUpdateCustomDimensions = onUpdateCustomDimensions,
                         onUpdateAiTopic = onUpdateAiTopic,
                         onSelectAiScenario = onSelectAiScenario,
                         onSelectAiTone = onSelectAiTone,
@@ -235,9 +270,12 @@ fun EditorScreen(
                     draft = draft,
                     language = language,
                     isProUnlocked = isProUnlocked,
+                    selectedExportFormat = selectedExportFormat,
                     isExporting = isExporting,
+                    onSelectExportFormat = onSelectExportFormat,
+                    onSaveDraft = onSaveDraft,
                     onToggleWatermark = onToggleWatermark,
-                    onDownloadPng = onDownloadPng,
+                    onDownloadPoster = onDownloadPoster,
                     onShareToTarget = onShareToTarget,
                     onOpenProUnlock = onOpenProUnlock
                 )
@@ -245,6 +283,7 @@ fun EditorScreen(
                 EditorControlsSection(
                     draft = draft,
                     language = language,
+                    brandKit = brandKit,
                     aiTopic = aiTopic,
                     aiTone = aiTone,
                     aiScenario = aiScenario,
@@ -253,6 +292,10 @@ fun EditorScreen(
                     aiUiState = aiUiState,
                     hasCustomApiKey = customApiKey.isNotBlank(),
                     useFirebaseCloudAi = useFirebaseCloudAi,
+                    onToggleApplyBrandKit = onToggleApplyBrandKit,
+                    onOpenBrandKitSetup = onOpenBrandKitSetup,
+                    onApplyMoodPreset = onApplyMoodPreset,
+                    onMagicRemix = onMagicRemix,
                     onUpdateTitle = onUpdateTitle,
                     onUpdateMessage = onUpdateMessage,
                     onUpdateBadge = onUpdateBadge,
@@ -267,6 +310,7 @@ fun EditorScreen(
                     onUpdateFontStyle = onUpdateFontStyle,
                     onUpdateBackdropStyle = onUpdateBackdropStyle,
                     onUpdateAspectRatio = onUpdateAspectRatio,
+                    onUpdateCustomDimensions = onUpdateCustomDimensions,
                     onUpdateAiTopic = onUpdateAiTopic,
                     onSelectAiScenario = onSelectAiScenario,
                     onSelectAiTone = onSelectAiTone,
@@ -297,9 +341,12 @@ private fun CanvasPreviewAndExportSection(
     draft: PosterDraft,
     language: StudioLanguage,
     isProUnlocked: Boolean,
+    selectedExportFormat: ExportImageFormat,
     isExporting: Boolean,
+    onSelectExportFormat: (ExportImageFormat) -> Unit,
+    onSaveDraft: () -> Unit,
     onToggleWatermark: (Boolean) -> Unit,
-    onDownloadPng: () -> Unit,
+    onDownloadPoster: (ExportImageFormat) -> Unit,
     onShareToTarget: (ShareTarget) -> Unit,
     onOpenProUnlock: () -> Unit
 ) {
@@ -311,7 +358,7 @@ private fun CanvasPreviewAndExportSection(
         modifier = Modifier.testTag("poster_canvas_preview")
     )
 
-    // Watermark + Export + Direct Share card
+    // Watermark + Format + Export + Save Draft + Direct Share card
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -322,6 +369,37 @@ private fun CanvasPreviewAndExportSection(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            // Dimensions & Format Selector Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = RoundedCornerShape(50)
+                ) {
+                    Text(
+                        text = "${draft.aspectRatio.label} • ${draft.resolvedDimensionsLabel()}px",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ExportImageFormat.entries.forEach { format ->
+                        FilterChip(
+                            selected = selectedExportFormat == format,
+                            onClick = { onSelectExportFormat(format) },
+                            label = { Text(format.label, fontWeight = FontWeight.SemiBold) },
+                            modifier = Modifier.testTag("export_format_${format.id}")
+                        )
+                    }
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -361,7 +439,7 @@ private fun CanvasPreviewAndExportSection(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 OutlinedButton(
-                    onClick = onDownloadPng,
+                    onClick = { onDownloadPoster(selectedExportFormat) },
                     enabled = !isExporting,
                     modifier = Modifier
                         .weight(1f)
@@ -375,27 +453,44 @@ private fun CanvasPreviewAndExportSection(
                     }
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = strings.downloadPng,
+                        text = if (selectedExportFormat == ExportImageFormat.PNG) {
+                            strings.downloadPng
+                        } else {
+                            "Save JPG"
+                        },
                         fontFamily = language.fontFamily,
                         maxLines = 1
                     )
                 }
 
-                Button(
-                    onClick = { onShareToTarget(ShareTarget.SYSTEM_CHOOSER) },
+                FilledTonalButton(
+                    onClick = onSaveDraft,
                     enabled = !isExporting,
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
-                        .testTag("share_chooser_button")
+                        .testTag("save_draft_button")
                 ) {
-                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Share Poster",
+                        text = "Save Draft",
                         maxLines = 1
                     )
                 }
+            }
+
+            Button(
+                onClick = { onShareToTarget(ShareTarget.SYSTEM_CHOOSER) },
+                enabled = !isExporting,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("share_chooser_button")
+            ) {
+                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(text = "Share Poster", maxLines = 1)
             }
 
             Row(
@@ -476,6 +571,7 @@ private fun CanvasPreviewAndExportSection(
 private fun EditorControlsSection(
     draft: PosterDraft,
     language: StudioLanguage,
+    brandKit: BrandKitProfile,
     aiTopic: String,
     aiTone: AiTone,
     aiScenario: AiScenario?,
@@ -484,6 +580,10 @@ private fun EditorControlsSection(
     aiUiState: AiUiState,
     hasCustomApiKey: Boolean,
     useFirebaseCloudAi: Boolean,
+    onToggleApplyBrandKit: (Boolean) -> Unit,
+    onOpenBrandKitSetup: () -> Unit,
+    onApplyMoodPreset: (MoodPreset) -> Unit,
+    onMagicRemix: () -> Unit,
     onUpdateTitle: (String) -> Unit,
     onUpdateMessage: (String) -> Unit,
     onUpdateBadge: (String) -> Unit,
@@ -498,6 +598,7 @@ private fun EditorControlsSection(
     onUpdateFontStyle: (PosterFontStyle) -> Unit,
     onUpdateBackdropStyle: (PosterBackdropStyle) -> Unit,
     onUpdateAspectRatio: (PosterAspectRatio) -> Unit,
+    onUpdateCustomDimensions: (Int, Int) -> Unit,
     onUpdateAiTopic: (String) -> Unit,
     onSelectAiScenario: (AiScenario) -> Unit,
     onSelectAiTone: (AiTone) -> Unit,
@@ -509,6 +610,120 @@ private fun EditorControlsSection(
     onSaveShopBranding: () -> Unit
 ) {
     val strings = language.uiStrings()
+
+    // 0. 1-Tap Apply My Brand Kit Card
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (draft.isBrandKitApplied) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+            } else {
+                MaterialTheme.colorScheme.surface
+            }
+        ),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (draft.isBrandKitApplied) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+            }
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (!brandKit.logoUri.isNullOrBlank()) {
+                AsyncImage(
+                    model = brandKit.logoUri,
+                    contentDescription = "Brand Kit logo",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .border(2.dp, Color(brandKit.secondaryColorArgb.toInt()), CircleShape)
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    Color(brandKit.primaryColorArgb.toInt()),
+                                    Color(brandKit.secondaryColorArgb.toInt())
+                                )
+                            )
+                        )
+                        .border(1.5.dp, Color(brandKit.secondaryColorArgb.toInt()), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (brandKit.useLogoPlaceholderWhenEmpty) {
+                        if (brandKit.logoPlaceholderIcon == BrandLogoPlaceholderIcon.MONOGRAM) {
+                            Text(
+                                text = brandKit.resolvedPlaceholderMonogram().take(2),
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
+                            )
+                        } else {
+                            Text(
+                                text = brandKit.logoPlaceholderIcon.symbol,
+                                fontSize = 18.sp
+                            )
+                        }
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.Palette,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Apply My Brand Kit",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = if (brandKit.isConfigured) {
+                        val name = brandKit.brandName.ifBlank { "Saved Colors" }
+                        val logoTag = if (!brandKit.logoUri.isNullOrBlank()) "Logo" else "Logo Placeholder"
+                        "$name • $logoTag"
+                    } else {
+                        "Set primary, secondary & logo placeholder"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            TextButton(
+                onClick = onOpenBrandKitSetup,
+                modifier = Modifier.testTag("edit_brand_kit_editor_button")
+            ) {
+                Text(if (brandKit.isConfigured) "Edit Kit" else "Setup")
+            }
+
+            Switch(
+                checked = draft.isBrandKitApplied,
+                onCheckedChange = onToggleApplyBrandKit,
+                modifier = Modifier.testTag("apply_brand_kit_switch")
+            )
+        }
+    }
 
     // 1. AI Poster & Caption Generator Module
     AiGeneratorPanel(
@@ -724,7 +939,7 @@ private fun EditorControlsSection(
         }
     }
 
-    // 4. Theme, Font Style, Backdrop & Aspect Ratio Card
+    // 4. Moods, Magic Remix, Theme, Font Style, Backdrop & Aspect Ratio Card
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -735,12 +950,48 @@ private fun EditorControlsSection(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = strings.styleSection,
+                    fontFamily = language.fontFamily,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                FilledTonalButton(
+                    onClick = onMagicRemix,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("magic_remix_button")
+                ) {
+                    Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Surprise Me!", fontWeight = FontWeight.SemiBold)
+                }
+            }
+
+            // One-Tap Mood / Vibe Presets
             Text(
-                text = strings.styleSection,
-                fontFamily = language.fontFamily,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
+                text = "Mood & Vibe Presets",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                MoodPreset.entries.forEach { mood ->
+                    FilterChip(
+                        selected = draft.appliedMoodId == mood.id,
+                        onClick = { onApplyMoodPreset(mood) },
+                        label = { Text("${mood.emoji} ${mood.label}") },
+                        modifier = Modifier.testTag("mood_${mood.id}")
+                    )
+                }
+            }
 
             // Color Theme Swatches
             FlowRow(
@@ -748,7 +999,7 @@ private fun EditorControlsSection(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 PosterThemes.all.forEach { theme ->
-                    val selected = theme.id == draft.themeId
+                    val selected = theme.id == draft.themeId && !draft.isBrandKitApplied
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
@@ -813,8 +1064,16 @@ private fun EditorControlsSection(
                 }
             }
 
-            // Aspect ratio (1080x1080 or 1080x1350)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Canvas Size Presets (1:1, 4:5, 9:16 Story, 16:9 Banner, Custom)
+            Text(
+                text = "Canvas Size & Aspect Ratio",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 PosterAspectRatio.entries.forEach { ratio ->
                     FilterChip(
                         selected = draft.aspectRatio == ratio,
@@ -822,6 +1081,72 @@ private fun EditorControlsSection(
                         label = { Text(ratio.label) },
                         modifier = Modifier.testTag("ratio_${ratio.id}")
                     )
+                }
+            }
+
+            if (draft.aspectRatio == PosterAspectRatio.CUSTOM) {
+                var widthText by remember { mutableStateOf(draft.customWidthPx.toString()) }
+                var heightText by remember { mutableStateOf(draft.customHeightPx.toString()) }
+
+                LaunchedEffect(draft.customWidthPx, draft.customHeightPx) {
+                    widthText = draft.customWidthPx.toString()
+                    heightText = draft.customHeightPx.toString()
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = widthText,
+                            onValueChange = { input ->
+                                widthText = input.filter { it.isDigit() }.take(4)
+                            },
+                            label = { Text("Width (px)") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("custom_width_input")
+                        )
+                        OutlinedTextField(
+                            value = heightText,
+                            onValueChange = { input ->
+                                heightText = input.filter { it.isDigit() }.take(4)
+                            },
+                            label = { Text("Height (px)") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("custom_height_input")
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Supported range: 512 – 2160 px",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                val w = widthText.toIntOrNull() ?: draft.customWidthPx
+                                val h = heightText.toIntOrNull() ?: draft.customHeightPx
+                                onUpdateCustomDimensions(w, h)
+                            },
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("apply_custom_size_button")
+                        ) {
+                            Text("Apply Size")
+                        }
+                    }
                 }
             }
         }

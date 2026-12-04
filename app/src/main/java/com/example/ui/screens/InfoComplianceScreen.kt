@@ -18,8 +18,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Verified
@@ -50,6 +52,7 @@ fun InfoComplianceScreen(
     upiId: String,
     activeComplianceDoc: ComplianceDocType?,
     onOpenLanguageSheet: () -> Unit,
+    onOpenBrandKitScreen: () -> Unit,
     onOpenProUnlockSheet: () -> Unit,
     onOpenComplianceDoc: (ComplianceDocType?) -> Unit,
     modifier: Modifier = Modifier
@@ -125,6 +128,15 @@ fun InfoComplianceScreen(
             }
         }
 
+        // Brand Kit Settings Quick Access
+        ComplianceRowCard(
+            icon = Icons.Default.Palette,
+            title = "Brand Kit Settings",
+            subtitle = "Define primary color, secondary color & logo placeholder",
+            tag = "info_brand_kit_row",
+            onClick = onOpenBrandKitScreen
+        )
+
         // Language Quick Access
         ComplianceRowCard(
             icon = Icons.Default.Translate,
@@ -165,6 +177,65 @@ fun InfoComplianceScreen(
             tag = "help_support_row",
             onClick = { onOpenComplianceDoc(ComplianceDocType.HELP_SUPPORT) }
         )
+
+        Card(
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("sync_status_build_card")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.CloudDone,
+                    contentDescription = "Sync status",
+                    tint = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.size(22.dp)
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Sync Status & Build Note",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Surface(
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            shape = RoundedCornerShape(50)
+                        ) {
+                            Text(
+                                text = "v1.2-sync-ready",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                                    .testTag("sync_version_tag")
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Ready for GitHub sync & APK build",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
 
         Surface(
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),

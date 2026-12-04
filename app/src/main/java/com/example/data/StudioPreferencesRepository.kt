@@ -5,8 +5,20 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.BrandLogoPlaceholderIcon
+import com.example.model.BrandKitProfile
+import com.example.model.PhotoCropMode
+import com.example.model.PhotoShapeMode
+import com.example.model.PosterAspectRatio
+import com.example.model.PosterBackdropStyle
+import com.example.model.PosterDraft
+import com.example.model.PosterFontStyle
+import com.example.model.SavedPosterDraft
+import com.example.model.TemplateCategory
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONObject
 
 private val Context.studioDataStore by preferencesDataStore(name = "utsav_bhasha_prefs")
 
@@ -37,6 +49,8 @@ class StudioPreferencesRepository(private val context: Context) {
         val GEMINI_API_KEY = stringPreferencesKey("custom_gemini_api_key")
         val GEMINI_MODEL = stringPreferencesKey("preferred_gemini_model")
         val USE_FIREBASE_AI = booleanPreferencesKey("use_firebase_cloud_ai")
+        val BRAND_KIT_JSON = stringPreferencesKey("brand_kit_profile_json")
+        val SAVED_DRAFTS_JSON = stringPreferencesKey("saved_poster_drafts_json")
     }
 
     val preferences: Flow<StudioPreferences> = context.studioDataStore.data.map { prefs ->
@@ -53,6 +67,24 @@ class StudioPreferencesRepository(private val context: Context) {
             preferredGeminiModel = prefs[Keys.GEMINI_MODEL]?.takeIf { it.isNotBlank() } ?: "gemini-3.8-flash",
             useFirebaseCloudAi = prefs[Keys.USE_FIREBASE_AI] ?: false
         )
+    }
+
+    val brandKit: Flow<BrandKitProfile> = context.studioDataStore.data.map { prefs ->
+        val raw = prefs[Keys.BRAND_KIT_JSON]
+        if (raw.isNullOrBlank()) {
+            BrandKitProfile(
+                brandName = prefs[Keys.SHOP_NAME] ?: "",
+                phone = prefs[Keys.PHONE] ?: "",
+                addressOrTagline = prefs[Keys.ADDRESS] ?: "",
+                logoUri = prefs[Keys.LOGO_URI]?.takeIf { it.isNotBlank() }
+            )
+        } else {
+            decodeBrandKit(raw)
+        }
+    }
+
+    val savedDrafts: Flow<List<SavedPosterDraft>> = context.studioDataStore.data.map { prefs ->
+        decodeSavedDrafts(prefs[Keys.SAVED_DRAFTS_JSON])
     }
 
     suspend fun setLanguageCode(code: String) {
@@ -93,6 +125,178 @@ class StudioPreferencesRepository(private val context: Context) {
             prefs[Keys.GEMINI_API_KEY] = apiKey.trim()
             prefs[Keys.GEMINI_MODEL] = modelName.trim().ifEmpty { "gemini-3.8-flash" }
             prefs[Keys.USE_FIREBASE_AI] = useFirebaseCloudAi
+        }
+    }
+
+    suspend fun saveBrandKit(profile: BrandKitProfile) {
+        context.studioDataStore.edit { prefs ->
+            prefs[Keys.BRAND_KIT_JSON] = encodeBrandKit(profile)
+            prefs[Keys.SHOP_NAME] = profile.brandName.trim()
+            prefs[Keys.PHONE] = profile.phone.trim()
+            prefs[Keys.ADDRESS] = profile.addressOrTagline.trim()
+            prefs[Keys.LOGO_URI] = profile.logoUri.orEmpty()
+        }
+    }
+
+    suspend fun upsertSavedDraft(savedDraft: SavedPosterDraft) {
+        context.studioDataStore.edit { prefs ->
+            val current = decodeSavedDrafts(prefs[Keys.SAVED_DRAFTS_JSON]).toMutableList()
+            current.removeAll { it.draftId == savedDraft.draftId }
+            current.add(0, savedDraft)
+            val trimmed = current.sortedByDescending { it.updatedAtMillis }.take(25)
+            prefs[Keys.SAVED_DRAFTS_JSON] = encodeSavedDrafts(trimmed)
+        }
+    }
+
+    suspend fun deleteSavedDraft(draftId: String) {
+        context.studioDataStore.edit { prefs ->
+            val current = decodeSavedDrafts(prefs[Keys.SAVED_DRAFTS_JSON])
+                .filterNot { it.draftId == draftId }
+            prefs[Keys.SAVED_DRAFTS_JSON] = encodeSavedDrafts(current)
+        }
+    }
+
+    companion object {
+        fun encodeBrandKit(profile: BrandKitProfile): String = JSONObject().apply {
+            put("brandName", profile.brandName)
+            put("phone", profile.phone)
+            put("addressOrTagline", profile.addressOrTagline)
+            put("logoUri", profile.logoUri ?: "")
+            put("primaryColorArgb", profile.primaryColorArgb)
+            put("secondaryColorArgb", profile.secondaryColorArgb)
+            put("preferredFontStyle", profile.preferredFontStyle.id)
+            put("logoPlaceholderLabel", profile.logoPlaceholderLabel)
+            put("logoPlaceholderIcon", profile.logoPlaceholderIcon.id)
+            put("useLogoPlaceholderWhenEmpty", profile.useLogoPlaceholderWhenEmpty)
+        }.toString()
+
+        fun decodeBrandKit(raw: String): BrandKitProfile = runCatching {
+            val obj = JSONObject(raw)
+            val fontId = obj.optString("preferredFontStyle", PosterFontStyle.CLASSIC.id)
+            val placeholderIconId = obj.optString(
+                "logoPlaceholderIcon",
+                BrandLogoPlaceholderIcon.STOREFRONT.id
+            )
+            BrandKitProfile(
+                brandName = obj.optString("brandName", ""),
+                phone = obj.optString("phone", ""),
+                addressOrTagline = obj.optString("addressOrTagline", ""),
+                logoUri = obj.optString("logoUri", "").takeIf { it.isNotBlank() },
+                primaryColorArgb = obj.optLong("primaryColorArgb", 0xFF8E1C1AL),
+                secondaryColorArgb = obj.optLong("secondaryColorArgb", 0xFFFBBF24L),
+                preferredFontStyle = PosterFontStyle.entries.firstOrNull { it.id == fontId }
+                    ?: PosterFontStyle.CLASSIC,
+                logoPlaceholderLabel = obj.optString("logoPlaceholderLabel", ""),
+                logoPlaceholderIcon = BrandLogoPlaceholderIcon.entries.firstOrNull {
+                    it.id == placeholderIconId
+                } ?: BrandLogoPlaceholderIcon.STOREFRONT,
+                useLogoPlaceholderWhenEmpty = obj.optBoolean("useLogoPlaceholderWhenEmpty", true)
+            )
+        }.getOrDefault(BrandKitProfile())
+
+        fun encodeSavedDrafts(drafts: List<SavedPosterDraft>): String {
+            val array = JSONArray()
+            drafts.forEach { item ->
+                val d = item.draft
+                val draftJson = JSONObject().apply {
+                    put("templateId", d.templateId)
+                    put("category", d.category.id)
+                    put("badge", d.badge)
+                    put("title", d.title)
+                    put("message", d.message)
+                    put("ownerOrShopName", d.ownerOrShopName)
+                    put("phone", d.phone)
+                    put("addressOrTagline", d.addressOrTagline)
+                    put("photoUri", d.photoUri ?: "")
+                    put("photoCropMode", d.photoCropMode.id)
+                    put("photoShapeMode", d.photoShapeMode.id)
+                    put("themeId", d.themeId)
+                    put("fontStyle", d.fontStyle.id)
+                    put("backdropStyle", d.backdropStyle.id)
+                    put("aspectRatio", d.aspectRatio.id)
+                    put("showWatermark", d.showWatermark)
+                    put("customWidthPx", d.customWidthPx)
+                    put("customHeightPx", d.customHeightPx)
+                    if (d.customPrimaryColorArgb != null) put("customPrimaryColorArgb", d.customPrimaryColorArgb)
+                    if (d.customSecondaryColorArgb != null) put("customSecondaryColorArgb", d.customSecondaryColorArgb)
+                    put("appliedMoodId", d.appliedMoodId ?: "")
+                    put("isBrandKitApplied", d.isBrandKitApplied)
+                    put("logoPlaceholderLabel", d.logoPlaceholderLabel ?: "")
+                    put("logoPlaceholderIcon", d.logoPlaceholderIcon?.id ?: "")
+                }
+                array.put(
+                    JSONObject().apply {
+                        put("draftId", item.draftId)
+                        put("savedTitle", item.savedTitle)
+                        put("languageCode", item.languageCode)
+                        put("updatedAtMillis", item.updatedAtMillis)
+                        put("draft", draftJson)
+                    }
+                )
+            }
+            return array.toString()
+        }
+
+        fun decodeSavedDrafts(raw: String?): List<SavedPosterDraft> {
+            if (raw.isNullOrBlank()) return emptyList()
+            return runCatching {
+                val array = JSONArray(raw)
+                buildList {
+                    for (i in 0 until array.length()) {
+                        val obj = array.optJSONObject(i) ?: continue
+                        val d = obj.optJSONObject("draft") ?: continue
+                        val categoryId = d.optString("category", TemplateCategory.FESTIVALS.id)
+                        val cropId = d.optString("photoCropMode", PhotoCropMode.CENTER_CROP.id)
+                        val shapeId = d.optString("photoShapeMode", PhotoShapeMode.CIRCLE.id)
+                        val fontId = d.optString("fontStyle", PosterFontStyle.CLASSIC.id)
+                        val backdropId = d.optString("backdropStyle", PosterBackdropStyle.MANDALA_FRAME.id)
+                        val ratioId = d.optString("aspectRatio", PosterAspectRatio.SQUARE.id)
+                        val placeholderIconId = d.optString("logoPlaceholderIcon", "")
+
+                        val posterDraft = PosterDraft(
+                            templateId = d.optString("templateId", "diwali"),
+                            category = TemplateCategory.entries.firstOrNull { it.id == categoryId }
+                                ?: TemplateCategory.FESTIVALS,
+                            badge = d.optString("badge", ""),
+                            title = d.optString("title", ""),
+                            message = d.optString("message", ""),
+                            ownerOrShopName = d.optString("ownerOrShopName", ""),
+                            phone = d.optString("phone", ""),
+                            addressOrTagline = d.optString("addressOrTagline", ""),
+                            photoUri = d.optString("photoUri", "").takeIf { it.isNotBlank() },
+                            photoCropMode = PhotoCropMode.entries.firstOrNull { it.id == cropId }
+                                ?: PhotoCropMode.CENTER_CROP,
+                            photoShapeMode = PhotoShapeMode.entries.firstOrNull { it.id == shapeId }
+                                ?: PhotoShapeMode.CIRCLE,
+                            themeId = d.optString("themeId", "kumkum_gold"),
+                            fontStyle = PosterFontStyle.entries.firstOrNull { it.id == fontId }
+                                ?: PosterFontStyle.CLASSIC,
+                            backdropStyle = PosterBackdropStyle.entries.firstOrNull { it.id == backdropId }
+                                ?: PosterBackdropStyle.MANDALA_FRAME,
+                            aspectRatio = PosterAspectRatio.entries.firstOrNull { it.id == ratioId }
+                                ?: PosterAspectRatio.SQUARE,
+                            showWatermark = d.optBoolean("showWatermark", true),
+                            customWidthPx = d.optInt("customWidthPx", 1200).coerceIn(512, 2160),
+                            customHeightPx = d.optInt("customHeightPx", 1200).coerceIn(512, 2160),
+                            customPrimaryColorArgb = if (d.has("customPrimaryColorArgb")) d.optLong("customPrimaryColorArgb") else null,
+                            customSecondaryColorArgb = if (d.has("customSecondaryColorArgb")) d.optLong("customSecondaryColorArgb") else null,
+                            appliedMoodId = d.optString("appliedMoodId", "").takeIf { it.isNotBlank() },
+                            isBrandKitApplied = d.optBoolean("isBrandKitApplied", false),
+                            logoPlaceholderLabel = d.optString("logoPlaceholderLabel", "").takeIf { it.isNotBlank() },
+                            logoPlaceholderIcon = BrandLogoPlaceholderIcon.entries.firstOrNull { it.id == placeholderIconId }
+                        )
+                        add(
+                            SavedPosterDraft(
+                                draftId = obj.optString("draftId"),
+                                savedTitle = obj.optString("savedTitle"),
+                                languageCode = obj.optString("languageCode", "hi"),
+                                updatedAtMillis = obj.optLong("updatedAtMillis", 0L),
+                                draft = posterDraft
+                            )
+                        )
+                    }
+                }
+            }.getOrDefault(emptyList())
         }
     }
 }

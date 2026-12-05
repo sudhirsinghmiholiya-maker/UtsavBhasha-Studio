@@ -11,6 +11,8 @@ import com.example.ai.BuiltInAiEngine
 import com.example.ai.GeneratedPosterBundle
 import com.example.ai.IndianQuickPreset
 import com.example.ai.IndianQuickPresets
+import com.example.billing.RecurringMandateRecord
+import com.example.billing.SubscriptionManager
 import com.example.data.StudioPreferences
 import com.example.data.StudioPreferencesRepository
 import com.example.data.TemplateCatalog
@@ -21,6 +23,7 @@ import com.example.model.BrandKitProfile
 import com.example.model.BrandLogoPlaceholderIcon
 import com.example.model.ExportImageFormat
 import com.example.model.GalleryFilterCategory
+import com.example.model.MerchantUpiConfig
 import com.example.model.MoodPreset
 import com.example.model.PhotoCropMode
 import com.example.model.PhotoShapeMode
@@ -55,6 +58,8 @@ sealed interface AiUiState {
 enum class ComplianceDocType {
     PRIVACY_POLICY,
     TERMS_OF_USE,
+    REFUND_CANCELLATION,
+    DIGITAL_DELIVERY,
     HELP_SUPPORT
 }
 
@@ -108,10 +113,11 @@ data class StudioUiState(
     val showLanguageSheet: Boolean = false,
     val showProUnlockSheet: Boolean = false,
     val showBulkCreateDialog: Boolean = false,
-    val selectedBillingCycle: BillingCycle = BillingCycle.ONE_MONTH,
+    val selectedBillingCycle: BillingCycle = BillingCycle.THREE_MONTHS,
     val showCancelAutoPayDialog: Boolean = false,
     val pendingPlanMandate: PendingPlanMandate? = null,
-    val activeComplianceDoc: ComplianceDocType? = null
+    val activeComplianceDoc: ComplianceDocType? = null,
+    val mandateLedger: List<RecurringMandateRecord> = emptyList()
 )
 
 data class PendingPlanMandate(
@@ -140,6 +146,7 @@ internal val curatedRemixRecipes = listOf(
 
 class StudioViewModel(application: Application) : AndroidViewModel(application) {
     private val prefsRepo = StudioPreferencesRepository(application.applicationContext)
+    private val subscriptionManager = SubscriptionManager(prefsRepo)
     private val aiService = AiSuggestionService()
     private var preBrandKitSnapshot: PreBrandKitStyleSnapshot? = null
 
@@ -147,6 +154,16 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     val uiState: StateFlow<StudioUiState> = _uiState.asStateFlow()
 
     init {
+        viewModelScope.launch {
+            subscriptionManager.syncDueMandates()
+        }
+        viewModelScope.launch {
+            subscriptionManager.mandateLedger.collect { ledger ->
+                _uiState.update { current ->
+                    current.copy(mandateLedger = ledger)
+                }
+            }
+        }
         viewModelScope.launch {
             prefsRepo.preferences.collect { prefs ->
                 val lang = StudioLanguage.fromCode(prefs.languageCode)
@@ -1079,7 +1096,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun saveUpiDetails(upiId: String, merchantName: String) {
         viewModelScope.launch {
             prefsRepo.updateUpiDetails(upiId, merchantName)
-            _uiState.update { it.copy(snackbarMessage = "UPI details updated.") }
+            _uiState.update {
+                it.copy(snackbarMessage = "UPI ID लॉक है: ${MerchantUpiConfig.LOCKED_UPI_ID}")
+            }
         }
     }
 
@@ -1118,10 +1137,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         tier: SubscriptionPlanTier,
         cycle: BillingCycle = _uiState.value.selectedBillingCycle
     ) {
-        if (tier.isRecurring) {
-            _uiState.update { it.copy(pendingPlanMandate = PendingPlanMandate(tier, cycle)) }
-        } else {
+        if (tier == SubscriptionPlanTier.FREE) {
             activateSubscriptionPlan(tier = tier, cycle = cycle, isDemoSwitch = false)
+        } else {
+            _uiState.update { it.copy(pendingPlanMandate = PendingPlanMandate(tier, cycle)) }
         }
     }
 
@@ -1129,7 +1148,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(pendingPlanMandate = null) }
     }
 
-    fun confirmPendingPlanMandate(mandateProvider: String = "PhonePe / UPI Auto-Pay") {
+    fun confirmPendingPlanMandate(mandateProvider: String = "UPI / PhonePe") {
         val pending = _uiState.value.pendingPlanMandate ?: return
         _uiState.update { it.copy(pendingPlanMandate = null) }
         activateSubscriptionPlan(
@@ -1144,30 +1163,29 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         tier: SubscriptionPlanTier,
         cycle: BillingCycle = _uiState.value.selectedBillingCycle,
         isDemoSwitch: Boolean = false,
-        mandateProvider: String = "PhonePe / UPI Auto-Pay"
+        mandateProvider: String = "UPI / PhonePe"
     ) {
         viewModelScope.launch {
-            val newState: ActiveSubscriptionState = SubscriptionCatalog.activateSubscription(
+            val newState: ActiveSubscriptionState = subscriptionManager.activatePlanAndInitiateMandate(
                 tier = tier,
                 selectedCycle = cycle,
                 mandateProvider = mandateProvider
             )
-            prefsRepo.saveSubscription(newState)
             val unlocked = newState.isProAccessActive()
+            val endStr = SubscriptionCatalog.formatDate(newState.currentPeriodEndMillis)
+            val renewalAmtStr = SubscriptionCatalog.formatInr(newState.renewalAmountInr)
             val message = when {
                 tier == SubscriptionPlanTier.FREE ->
                     "Switched to Free Mode (banner ad & watermark active)."
                 tier == SubscriptionPlanTier.MICRO_PACK ->
-                    "${if (isDemoSwitch) "Demo: " else ""}Micro-Pack (₹9) active • 5 posters for 24h, no Auto-Pay."
+                    "${if (isDemoSwitch) "Demo: " else ""}Micro-Pack (₹9) चालू • 5 पोस्टर 24 घंटे वैध (आगे 3 महीने Starter $renewalAmtStr)।"
                 tier == SubscriptionPlanTier.TRIAL_297 -> {
                     val startStr = SubscriptionCatalog.formatDate(newState.activatedAtMillis)
-                    val endStr = SubscriptionCatalog.formatDate(newState.autoPayStartOrNextDateMillis)
-                    "${if (isDemoSwitch) "Demo: " else ""}5-Day Trial Auto-Verified ($startStr – $endStr)! ₹99/mo (₹297/3m) Auto-Pay starts $endStr unless deleted."
+                    "${if (isDemoSwitch) "Demo: " else ""}5-Day Trial चालू ($startStr – $endStr)! आगे 3 महीने Standard $renewalAmtStr।"
                 }
                 else -> {
                     val quote = SubscriptionCatalog.quoteFor(tier, newState.billingCycle)
-                    val dateStr = SubscriptionCatalog.formatDate(newState.autoPayStartOrNextDateMillis)
-                    "${if (isDemoSwitch) "Demo: " else ""}${tier.title} (${quote.effectiveCycle.label}) Auto-Verified! Next Auto-Pay: $dateStr."
+                    "${if (isDemoSwitch) "Demo: " else ""}${tier.title} (${quote.effectiveCycle.label}) सक्रिय! वैधता: $endStr तक।"
                 }
             }
             _uiState.update { current ->
@@ -1185,12 +1203,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun confirmCancelAutoPay() {
         viewModelScope.launch {
-            val updated = prefsRepo.cancelAutoPay()
+            val updated = subscriptionManager.cancelMandateKeepAccess()
             val untilStr = SubscriptionCatalog.formatDate(updated.currentPeriodEndMillis)
             _uiState.update { current ->
                 current.copy(
                     showCancelAutoPayDialog = false,
-                    snackbarMessage = "Auto-Pay बंद/डिलीट हो गया। कोई नया शुल्क नहीं कटेगा — वर्तमान एक्सेस $untilStr तक सक्रिय रहेगा।"
+                    snackbarMessage = "रिन्यूअल बंद हो गया। कोई आगामी शुल्क नहीं कटेगा — वर्तमान एक्सेस $untilStr तक सक्रिय रहेगा।"
                 )
             }
         }

@@ -5,10 +5,14 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.billing.MandateStatus
+import com.example.billing.RecurringMandateRecord
+import com.example.billing.SubscriptionManager
 import com.example.model.ActiveSubscriptionState
 import com.example.model.BillingCycle
 import com.example.model.BrandLogoPlaceholderIcon
 import com.example.model.BrandKitProfile
+import com.example.model.MerchantUpiConfig
 import com.example.model.PhotoCropMode
 import com.example.model.PhotoShapeMode
 import com.example.model.PosterAspectRatio
@@ -29,8 +33,8 @@ private val Context.studioDataStore by preferencesDataStore(name = "utsav_bhasha
 data class StudioPreferences(
     val languageCode: String = "hi",
     val isProUnlocked: Boolean = false,
-    val upiId: String = "utsavbhasha@upi",
-    val upiMerchantName: String = "UtsavBhasha Studio",
+    val upiId: String = MerchantUpiConfig.LOCKED_UPI_ID,
+    val upiMerchantName: String = MerchantUpiConfig.LOCKED_MERCHANT_NAME,
     val savedShopName: String = "",
     val savedPhone: String = "",
     val savedAddress: String = "",
@@ -57,21 +61,23 @@ class StudioPreferencesRepository(private val context: Context) {
         val BRAND_KIT_JSON = stringPreferencesKey("brand_kit_profile_json")
         val SAVED_DRAFTS_JSON = stringPreferencesKey("saved_poster_drafts_json")
         val SUBSCRIPTION_JSON = stringPreferencesKey("active_subscription_json")
+        val MANDATE_LEDGER_JSON = stringPreferencesKey("recurring_mandate_ledger_json")
     }
 
     val preferences: Flow<StudioPreferences> = context.studioDataStore.data.map { prefs ->
         val rawSub = prefs[Keys.SUBSCRIPTION_JSON]
         val legacyPro = prefs[Keys.PRO_UNLOCKED] ?: false
-        val decodedSub = if (!rawSub.isNullOrBlank()) {
+        val rawDecodedSub = if (!rawSub.isNullOrBlank()) {
             decodeSubscription(rawSub)
         } else if (legacyPro) {
-            SubscriptionCatalog.activateSubscription(
+            SubscriptionManager.initiateSubscription(
                 tier = SubscriptionPlanTier.PRO_BUNDLE,
-                selectedCycle = BillingCycle.ONE_MONTH
+                selectedCycle = SubscriptionManager.DEFAULT_BILLING_CYCLE
             )
         } else {
             ActiveSubscriptionState()
         }
+        val decodedSub = SubscriptionManager.evaluateAndAdvanceCycle(rawDecodedSub).state
         val effectivePro = when (decodedSub.activeTier) {
             SubscriptionPlanTier.FREE -> legacyPro
             SubscriptionPlanTier.MICRO_PACK ->
@@ -81,8 +87,8 @@ class StudioPreferencesRepository(private val context: Context) {
         StudioPreferences(
             languageCode = prefs[Keys.LANGUAGE] ?: "hi",
             isProUnlocked = effectivePro,
-            upiId = prefs[Keys.UPI_ID] ?: "utsavbhasha@upi",
-            upiMerchantName = prefs[Keys.UPI_MERCHANT] ?: "UtsavBhasha Studio",
+            upiId = MerchantUpiConfig.LOCKED_UPI_ID,
+            upiMerchantName = MerchantUpiConfig.LOCKED_MERCHANT_NAME,
             savedShopName = prefs[Keys.SHOP_NAME] ?: "",
             savedPhone = prefs[Keys.PHONE] ?: "",
             savedAddress = prefs[Keys.ADDRESS] ?: "",
@@ -112,6 +118,10 @@ class StudioPreferencesRepository(private val context: Context) {
         decodeSavedDrafts(prefs[Keys.SAVED_DRAFTS_JSON])
     }
 
+    val mandateLedger: Flow<List<RecurringMandateRecord>> = context.studioDataStore.data.map { prefs ->
+        decodeMandateLedger(prefs[Keys.MANDATE_LEDGER_JSON])
+    }
+
     suspend fun setLanguageCode(code: String) {
         context.studioDataStore.edit { it[Keys.LANGUAGE] = code }
     }
@@ -122,22 +132,85 @@ class StudioPreferencesRepository(private val context: Context) {
             if (unlocked) {
                 val current = decodeSubscription(prefs[Keys.SUBSCRIPTION_JSON])
                 if (current.activeTier == SubscriptionPlanTier.FREE) {
-                    val proSub = SubscriptionCatalog.activateSubscription(
+                    val proSub = SubscriptionManager.initiateSubscription(
                         tier = SubscriptionPlanTier.PRO_BUNDLE,
-                        selectedCycle = BillingCycle.ONE_MONTH
+                        selectedCycle = SubscriptionManager.DEFAULT_BILLING_CYCLE
                     )
                     prefs[Keys.SUBSCRIPTION_JSON] = encodeSubscription(proSub)
+                    val ledger = upsertLedgerForActivation(
+                        existing = decodeMandateLedger(prefs[Keys.MANDATE_LEDGER_JSON]),
+                        activatedState = proSub
+                    )
+                    prefs[Keys.MANDATE_LEDGER_JSON] = encodeMandateLedger(ledger)
                 }
             } else {
                 prefs[Keys.SUBSCRIPTION_JSON] = encodeSubscription(ActiveSubscriptionState())
+                val ledger = markActiveMandatesCancelled(decodeMandateLedger(prefs[Keys.MANDATE_LEDGER_JSON]))
+                prefs[Keys.MANDATE_LEDGER_JSON] = encodeMandateLedger(ledger)
             }
         }
+    }
+
+    suspend fun initiatePlan(
+        tier: SubscriptionPlanTier,
+        cycle: BillingCycle = SubscriptionManager.DEFAULT_BILLING_CYCLE,
+        nowMillis: Long = System.currentTimeMillis(),
+        mandateProvider: String = "UPI / PhonePe"
+    ): ActiveSubscriptionState {
+        val newState = SubscriptionManager.initiateSubscription(
+            tier = tier,
+            selectedCycle = cycle,
+            nowMillis = nowMillis,
+            mandateProvider = mandateProvider
+        )
+        context.studioDataStore.edit { prefs ->
+            prefs[Keys.SUBSCRIPTION_JSON] = encodeSubscription(newState)
+            prefs[Keys.PRO_UNLOCKED] = newState.isProAccessActive(nowMillis)
+            val existingLedger = decodeMandateLedger(prefs[Keys.MANDATE_LEDGER_JSON])
+            val updatedLedger = if (tier == SubscriptionPlanTier.FREE) {
+                markActiveMandatesCancelled(existingLedger)
+            } else {
+                upsertLedgerForActivation(existingLedger, newState)
+            }
+            prefs[Keys.MANDATE_LEDGER_JSON] = encodeMandateLedger(updatedLedger)
+        }
+        return newState
+    }
+
+    suspend fun syncRecurringMandateIfDue(
+        nowMillis: Long = System.currentTimeMillis()
+    ): ActiveSubscriptionState? {
+        var rolledState: ActiveSubscriptionState? = null
+        context.studioDataStore.edit { prefs ->
+            val current = decodeSubscription(prefs[Keys.SUBSCRIPTION_JSON])
+            val result = SubscriptionManager.evaluateAndAdvanceCycle(current, nowMillis)
+            if (result.didRollover) {
+                prefs[Keys.SUBSCRIPTION_JSON] = encodeSubscription(result.state)
+                prefs[Keys.PRO_UNLOCKED] = result.state.isProAccessActive(nowMillis)
+                val existingLedger = decodeMandateLedger(prefs[Keys.MANDATE_LEDGER_JSON])
+                val updatedLedger = updateLedgerForRollover(
+                    existing = existingLedger,
+                    rolledState = result.state,
+                    rolledAtMillis = nowMillis
+                )
+                prefs[Keys.MANDATE_LEDGER_JSON] = encodeMandateLedger(updatedLedger)
+                rolledState = result.state
+            }
+        }
+        return rolledState
     }
 
     suspend fun saveSubscription(state: ActiveSubscriptionState) {
         context.studioDataStore.edit { prefs ->
             prefs[Keys.SUBSCRIPTION_JSON] = encodeSubscription(state)
             prefs[Keys.PRO_UNLOCKED] = state.isProAccessActive()
+            val existingLedger = decodeMandateLedger(prefs[Keys.MANDATE_LEDGER_JSON])
+            val updatedLedger = if (state.activeTier == SubscriptionPlanTier.FREE) {
+                markActiveMandatesCancelled(existingLedger)
+            } else {
+                upsertLedgerForActivation(existingLedger, state)
+            }
+            prefs[Keys.MANDATE_LEDGER_JSON] = encodeMandateLedger(updatedLedger)
         }
     }
 
@@ -145,9 +218,34 @@ class StudioPreferencesRepository(private val context: Context) {
         var updated = ActiveSubscriptionState()
         context.studioDataStore.edit { prefs ->
             val current = decodeSubscription(prefs[Keys.SUBSCRIPTION_JSON])
-            updated = SubscriptionCatalog.cancelAutoPayKeepPeriod(current)
+            updated = SubscriptionManager.cancelRecurringMandate(current)
             prefs[Keys.SUBSCRIPTION_JSON] = encodeSubscription(updated)
             prefs[Keys.PRO_UNLOCKED] = updated.isProAccessActive()
+            val updatedLedger = markMandateStatus(
+                existing = decodeMandateLedger(prefs[Keys.MANDATE_LEDGER_JSON]),
+                mandateId = updated.mandateReference,
+                status = MandateStatus.CANCELLED,
+                nextBillingAtMillis = 0L
+            )
+            prefs[Keys.MANDATE_LEDGER_JSON] = encodeMandateLedger(updatedLedger)
+        }
+        return updated
+    }
+
+    suspend fun resumeMandate(nowMillis: Long = System.currentTimeMillis()): ActiveSubscriptionState {
+        var updated = ActiveSubscriptionState()
+        context.studioDataStore.edit { prefs ->
+            val current = decodeSubscription(prefs[Keys.SUBSCRIPTION_JSON])
+            updated = SubscriptionManager.resumeRecurringMandate(current, nowMillis)
+            prefs[Keys.SUBSCRIPTION_JSON] = encodeSubscription(updated)
+            prefs[Keys.PRO_UNLOCKED] = updated.isProAccessActive(nowMillis)
+            val updatedLedger = markMandateStatus(
+                existing = decodeMandateLedger(prefs[Keys.MANDATE_LEDGER_JSON]),
+                mandateId = updated.mandateReference,
+                status = SubscriptionManager.mandateStatusOf(updated),
+                nextBillingAtMillis = updated.autoPayStartOrNextDateMillis
+            )
+            prefs[Keys.MANDATE_LEDGER_JSON] = encodeMandateLedger(updatedLedger)
         }
         return updated
     }
@@ -166,9 +264,10 @@ class StudioPreferencesRepository(private val context: Context) {
     }
 
     suspend fun updateUpiDetails(upiId: String, merchantName: String) {
+        // Merchant UPI details are permanently locked to prevent tampering.
         context.studioDataStore.edit { prefs ->
-            prefs[Keys.UPI_ID] = upiId.trim().ifEmpty { "utsavbhasha@upi" }
-            prefs[Keys.UPI_MERCHANT] = merchantName.trim().ifEmpty { "UtsavBhasha Studio" }
+            prefs[Keys.UPI_ID] = MerchantUpiConfig.LOCKED_UPI_ID
+            prefs[Keys.UPI_MERCHANT] = MerchantUpiConfig.LOCKED_MERCHANT_NAME
         }
     }
 
@@ -239,6 +338,9 @@ class StudioPreferencesRepository(private val context: Context) {
             put("mandateReference", state.mandateReference)
             put("mandateProvider", state.mandateProvider)
             put("autoVerified", state.autoVerified)
+            put("renewalTier", state.renewalTier.id)
+            put("renewalCycle", state.renewalCycle.id)
+            put("renewalAmountInr", state.renewalAmountInr)
         }.toString()
 
         fun decodeSubscription(raw: String?): ActiveSubscriptionState {
@@ -248,9 +350,26 @@ class StudioPreferencesRepository(private val context: Context) {
                 val tier = SubscriptionPlanTier.fromId(obj.optString("activeTier", SubscriptionPlanTier.FREE.id))
                 val periodEnd = obj.optLong("currentPeriodEndMillis", 0L)
                 val defaultTrialEnd = if (tier == SubscriptionPlanTier.TRIAL_297) periodEnd else 0L
+                val defaultRenewalTier = SubscriptionCatalog.defaultRenewalTierFor(tier)
+                val defaultRenewalAmt = SubscriptionCatalog.defaultRenewalAmountFor(tier)
+                val renewalTier = if (obj.has("renewalTier")) {
+                    SubscriptionPlanTier.fromId(obj.optString("renewalTier", defaultRenewalTier.id))
+                } else {
+                    defaultRenewalTier
+                }
+                val renewalCycle = if (obj.has("renewalCycle")) {
+                    BillingCycle.fromId(obj.optString("renewalCycle", BillingCycle.THREE_MONTHS.id))
+                } else {
+                    BillingCycle.THREE_MONTHS
+                }
+                val renewalAmount = if (obj.has("renewalAmountInr")) {
+                    obj.optInt("renewalAmountInr", defaultRenewalAmt)
+                } else {
+                    defaultRenewalAmt
+                }
                 ActiveSubscriptionState(
                     activeTier = tier,
-                    billingCycle = BillingCycle.fromId(obj.optString("billingCycle", BillingCycle.ONE_MONTH.id)),
+                    billingCycle = BillingCycle.fromId(obj.optString("billingCycle", BillingCycle.THREE_MONTHS.id)),
                     activatedAtMillis = obj.optLong("activatedAtMillis", 0L),
                     currentPeriodEndMillis = periodEnd,
                     autoPayEnabled = obj.optBoolean("autoPayEnabled", false),
@@ -258,8 +377,11 @@ class StudioPreferencesRepository(private val context: Context) {
                     microPackRemainingExports = obj.optInt("microPackRemainingExports", 5).coerceIn(0, 5),
                     trialEndMillis = obj.optLong("trialEndMillis", defaultTrialEnd),
                     mandateReference = obj.optString("mandateReference", ""),
-                    mandateProvider = obj.optString("mandateProvider", "PhonePe / UPI Auto-Pay"),
-                    autoVerified = obj.optBoolean("autoVerified", tier != SubscriptionPlanTier.FREE)
+                    mandateProvider = obj.optString("mandateProvider", "UPI / PhonePe"),
+                    autoVerified = obj.optBoolean("autoVerified", tier != SubscriptionPlanTier.FREE),
+                    renewalTier = renewalTier,
+                    renewalCycle = renewalCycle,
+                    renewalAmountInr = renewalAmount
                 )
             }.getOrDefault(ActiveSubscriptionState())
         }
@@ -404,6 +526,129 @@ class StudioPreferencesRepository(private val context: Context) {
                     }
                 }
             }.getOrDefault(emptyList())
+        }
+        fun encodeMandateLedger(records: List<RecurringMandateRecord>): String {
+            val array = JSONArray()
+            records.forEach { rec ->
+                array.put(
+                    JSONObject().apply {
+                        put("mandateId", rec.mandateId)
+                        put("activatedTier", rec.activatedTier.id)
+                        put("activatedCycle", rec.activatedCycle.id)
+                        put("renewalTier", rec.renewalTier.id)
+                        put("baseMonthlyRateInr", rec.baseMonthlyRateInr)
+                        put("renewalCycle", rec.renewalCycle.id)
+                        put("renewalAmountInr", rec.renewalAmountInr)
+                        put("status", rec.status.name)
+                        put("initiatedAtMillis", rec.initiatedAtMillis)
+                        put("nextBillingAtMillis", rec.nextBillingAtMillis)
+                        put("lastRolledOverAtMillis", rec.lastRolledOverAtMillis)
+                        put("cycleCount", rec.cycleCount)
+                        put("provider", rec.provider)
+                    }
+                )
+            }
+            return array.toString()
+        }
+
+        fun decodeMandateLedger(raw: String?): List<RecurringMandateRecord> {
+            if (raw.isNullOrBlank()) return emptyList()
+            return runCatching {
+                val array = JSONArray(raw)
+                buildList {
+                    for (i in 0 until array.length()) {
+                        val obj = array.optJSONObject(i) ?: continue
+                        val statusStr = obj.optString("status", MandateStatus.ACTIVE.name)
+                        val status = MandateStatus.entries.firstOrNull { it.name == statusStr }
+                            ?: MandateStatus.ACTIVE
+                        val activatedTier = SubscriptionPlanTier.fromId(obj.optString("activatedTier"))
+                        val renewalTier = SubscriptionPlanTier.fromId(obj.optString("renewalTier"))
+                        add(
+                            RecurringMandateRecord(
+                                mandateId = obj.optString("mandateId", ""),
+                                activatedTier = activatedTier,
+                                activatedCycle = BillingCycle.fromId(obj.optString("activatedCycle")),
+                                renewalTier = renewalTier,
+                                baseMonthlyRateInr = obj.optInt("baseMonthlyRateInr", 0),
+                                renewalCycle = BillingCycle.fromId(obj.optString("renewalCycle")),
+                                renewalAmountInr = obj.optInt("renewalAmountInr", 0),
+                                status = status,
+                                initiatedAtMillis = obj.optLong("initiatedAtMillis", 0L),
+                                nextBillingAtMillis = obj.optLong("nextBillingAtMillis", 0L),
+                                lastRolledOverAtMillis = obj.optLong("lastRolledOverAtMillis", 0L),
+                                cycleCount = obj.optInt("cycleCount", 1).coerceAtLeast(1),
+                                provider = obj.optString("provider", "UPI / PhonePe")
+                            )
+                        )
+                    }
+                }
+            }.getOrDefault(emptyList())
+        }
+
+        private fun markActiveMandatesCancelled(
+            existing: List<RecurringMandateRecord>
+        ): List<RecurringMandateRecord> = existing.map { rec ->
+            if (rec.status == MandateStatus.ACTIVE) {
+                rec.copy(status = MandateStatus.CANCELLED, nextBillingAtMillis = 0L)
+            } else {
+                rec
+            }
+        }
+
+        private fun upsertLedgerForActivation(
+            existing: List<RecurringMandateRecord>,
+            activatedState: ActiveSubscriptionState
+        ): List<RecurringMandateRecord> {
+            val newRecord = SubscriptionManager.buildMandateRecord(activatedState) ?: return existing
+            val deactivatedOld = markActiveMandatesCancelled(existing)
+                .filterNot { it.mandateId == newRecord.mandateId }
+            return (listOf(newRecord) + deactivatedOld).take(30)
+        }
+
+        private fun updateLedgerForRollover(
+            existing: List<RecurringMandateRecord>,
+            rolledState: ActiveSubscriptionState,
+            rolledAtMillis: Long
+        ): List<RecurringMandateRecord> {
+            val idx = existing.indexOfFirst { it.mandateId == rolledState.mandateReference }
+            if (idx < 0) {
+                val created = SubscriptionManager.buildMandateRecord(rolledState)?.copy(
+                    lastRolledOverAtMillis = rolledAtMillis,
+                    cycleCount = 2
+                ) ?: return existing
+                return (listOf(created) + existing).take(30)
+            }
+            return existing.mapIndexed { index, rec ->
+                if (index == idx) {
+                    rec.copy(
+                        renewalTier = rolledState.renewalTier,
+                        renewalCycle = rolledState.renewalCycle,
+                        renewalAmountInr = rolledState.renewalAmountInr,
+                        status = MandateStatus.ACTIVE,
+                        nextBillingAtMillis = rolledState.autoPayStartOrNextDateMillis,
+                        lastRolledOverAtMillis = rolledAtMillis,
+                        cycleCount = rec.cycleCount + 1
+                    )
+                } else {
+                    rec
+                }
+            }
+        }
+
+        private fun markMandateStatus(
+            existing: List<RecurringMandateRecord>,
+            mandateId: String,
+            status: MandateStatus,
+            nextBillingAtMillis: Long
+        ): List<RecurringMandateRecord> {
+            if (mandateId.isBlank()) return markActiveMandatesCancelled(existing)
+            return existing.map { rec ->
+                if (rec.mandateId == mandateId) {
+                    rec.copy(status = status, nextBillingAtMillis = nextBillingAtMillis)
+                } else {
+                    rec
+                }
+            }
         }
     }
 }

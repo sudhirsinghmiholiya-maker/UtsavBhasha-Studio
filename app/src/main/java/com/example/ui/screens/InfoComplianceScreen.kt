@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,7 +22,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.CurrencyRupee
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Translate
@@ -35,11 +41,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.model.ActiveSubscriptionState
 import com.example.model.BillingCycle
+import com.example.model.CompliancePolicies
 import com.example.model.StudioLanguage
 import com.example.model.SubscriptionPlanTier
 import com.example.model.uiStrings
@@ -133,23 +141,39 @@ fun InfoComplianceScreen(
         ComplianceRowCard(
             icon = Icons.Default.PrivacyTip,
             title = "Privacy Policy",
-            subtitle = "On-device poster rendering, Photo Picker privacy & AI usage",
+            subtitle = "On-device rendering, Photo Picker privacy, UPI security & grievance contact",
             tag = "privacy_policy_row",
             onClick = { onOpenComplianceDoc(ComplianceDocType.PRIVACY_POLICY) }
         )
 
         ComplianceRowCard(
             icon = Icons.Default.Description,
-            title = "Terms of Use",
-            subtitle = "Personal & small-business poster rights, UPI plans & Auto-Pay rules",
+            title = "Terms & Conditions",
+            subtitle = "INR plan pricing, permitted poster rights & merchant terms",
             tag = "terms_of_use_row",
             onClick = { onOpenComplianceDoc(ComplianceDocType.TERMS_OF_USE) }
         )
 
         ComplianceRowCard(
+            icon = Icons.Default.CurrencyRupee,
+            title = "Refund & Cancellation Policy",
+            subtitle = "Renewal cancellation, duplicate payment 5–7 day refund & SLA",
+            tag = "refund_cancellation_row",
+            onClick = { onOpenComplianceDoc(ComplianceDocType.REFUND_CANCELLATION) }
+        )
+
+        ComplianceRowCard(
+            icon = Icons.Default.LocalShipping,
+            title = "Digital Delivery Policy",
+            subtitle = "Instant in-app unlock & on-device poster delivery (no physical shipping)",
+            tag = "digital_delivery_row",
+            onClick = { onOpenComplianceDoc(ComplianceDocType.DIGITAL_DELIVERY) }
+        )
+
+        ComplianceRowCard(
             icon = Icons.AutoMirrored.Filled.HelpOutline,
-            title = "Help & Support",
-            subtitle = "12-language guide, WhatsApp sharing, Bulk Create & Auto-Pay FAQ",
+            title = "Contact Us & Help Guide",
+            subtitle = "${CompliancePolicies.SUPPORT_EMAIL} • Grievance officer & quick guide",
             tag = "help_support_row",
             onClick = { onOpenComplianceDoc(ComplianceDocType.HELP_SUPPORT) }
         )
@@ -246,6 +270,9 @@ fun InfoComplianceScreen(
         ComplianceDocDialog(
             docType = activeComplianceDoc,
             upiId = upiId,
+            onCopyPolicy = { label ->
+                onShowMessage("$label copied to clipboard.")
+            },
             onDismiss = { onOpenComplianceDoc(null) }
         )
     }
@@ -306,55 +333,42 @@ private fun ComplianceRowCard(
 private fun ComplianceDocDialog(
     docType: ComplianceDocType,
     upiId: String,
+    onCopyPolicy: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val (title, body) = when (docType) {
-        ComplianceDocType.PRIVACY_POLICY -> "Privacy Policy" to """
-            Effective Date: November 2026
-            
-            1. On-Device Poster Creation
-            UtsavBhasha Studio renders all poster graphics, shop details, and custom photos locally on your device. Your saved shop name, phone number, address, and subscription status are stored privately in local app preferences (DataStore).
-            
-            2. Zero-Permission Photo Selection
-            When you upload a photo or shop logo, the app uses the official Android Photo Picker. We never request broad access to your device photo library or external storage.
-            
-            3. AI Text Suggestions
-            When you tap "Generate Lines with AI", only the short topic prompt, selected language, and optional shop name you provide are sent securely via Firebase AI Logic to generate poster text suggestions. Offline Smart Suggestions work 100% locally without network calls.
-            
-            4. Sharing & Downloads
-            Downloaded PNGs and JPGs are saved to your Pictures/UtsavBhasha Studio folder. Sharing on WhatsApp only transmits the final rendered poster when you tap Share.
-        """.trimIndent()
-
-        ComplianceDocType.TERMS_OF_USE -> "Terms of Use" to """
-            1. Permitted Use
-            You may create and share unlimited personal greetings, festival wishes, local shop offers, and event invitations for personal or small-business marketing.
-            
-            2. User Content Responsibility
-            You are responsible for ensuring that uploaded photos, logos, phone numbers, and offer claims belong to you or have permission for commercial promotion.
-            
-            3. Free & Paid Plans
-            Free exports include a small "Made with UtsavBhasha Studio" badge and a non-intrusive bottom banner ad. Paid tiers (Micro-Pack ₹9, 5-Day Trial ₹297, Starter, Standard, Pro Bundle) unlock watermark-free exports, Ad-Free studio (Standard & Pro Bundle), Brand Kit auto-apply, and Bulk Create tools.
-            
-            4. 5-Day Trial & PhonePe / UPI Auto-Pay Cancellation
-            The 5-day trial displays exact start and end dates upfront. If Auto-Pay is not deleted within 5 days, the 3-month plan at ₹99/month (₹297 / 3 months) activates automatically after 5 days. You can cancel Auto-Pay in one tap inside the app or inside PhonePe / your UPI app's Autopay (Mandates) section before the trigger date without any charge. UPI details: $upiId.
-        """.trimIndent()
-
-        ComplianceDocType.HELP_SUPPORT -> "Help & Support" to """
-            Quick Start Guide:
-            • Switch Languages: Tap any of the 12 Indian languages at the top of the Templates screen (Hindi, English, Marathi, Bengali, Tamil, Telugu, Gujarati, Kannada, Malayalam, Punjabi, Odia, Assamese).
-            • Bulk Create: Tap "Bulk Create (एक साथ कई पोस्टर)" on the Templates screen to select 3–10 festivals/occasions, auto-apply your Brand Kit, and download or share all ready-made posters.
-            • Save Brand Kit: Define your primary & secondary colors, font style, shop info, and logo in the Brand Kit tab for 1-tap branding everywhere.
-            • AI Text & Fun Shayari: Choose a tone (including Fun & Shayari) or tap one of 27+ festival Quick Presets in Studio.
-            • Plans & Auto-Pay: Pick 1 महीना, 3 महीने, or 1 साल in Info & Pro, tap "पेमेंट करें / प्लान चालू करें" for instant Auto-Verify, or use "Auto-Pay डिलीट / बंद करें" anytime.
-        """.trimIndent()
+    val context = LocalContext.current
+    val policy = when (docType) {
+        ComplianceDocType.PRIVACY_POLICY -> CompliancePolicies.privacyPolicy(upiId)
+        ComplianceDocType.TERMS_OF_USE -> CompliancePolicies.termsOfUse(upiId)
+        ComplianceDocType.REFUND_CANCELLATION -> CompliancePolicies.refundAndCancellation(upiId)
+        ComplianceDocType.DIGITAL_DELIVERY -> CompliancePolicies.digitalDeliveryPolicy()
+        ComplianceDocType.HELP_SUPPORT -> CompliancePolicies.contactAndSupport(upiId)
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(text = title, fontWeight = FontWeight.Bold) },
+        title = { Text(text = policy.title, fontWeight = FontWeight.Bold) },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                Text(text = body, style = MaterialTheme.typography.bodyMedium)
+                Text(text = policy.body, style = MaterialTheme.typography.bodyMedium)
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    cm?.setPrimaryClip(ClipData.newPlainText(policy.title, policy.body))
+                    onCopyPolicy(policy.title)
+                },
+                modifier = Modifier.testTag("copy_compliance_policy")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.ContentCopy,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Copy")
             }
         },
         confirmButton = {

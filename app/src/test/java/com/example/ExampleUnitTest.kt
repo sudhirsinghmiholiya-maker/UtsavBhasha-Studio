@@ -298,16 +298,36 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun `SubscriptionCatalog quotes all 5 paid tiers across 1m 3m 1y and computes Auto-Pay start and cancel`() {
-        // 1. Micro-Pack (₹9 one-time, 24h / 5 posters, no Auto-Pay)
+    fun `SubscriptionCatalog quotes all 5 paid tiers across 1m 3m 1y and attaches 3-month renewal rules`() {
+        val fixedCal = Calendar.getInstance().apply {
+            set(2026, Calendar.NOVEMBER, 1, 10, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val fixedNow = fixedCal.timeInMillis
+        val dayMs = 24L * 60L * 60L * 1000L
+
+        // 1. Micro-Pack (₹9 for 24h / 5 posters -> renews into 3M Starter ₹129)
         val micro = SubscriptionCatalog.quoteFor(SubscriptionPlanTier.MICRO_PACK, BillingCycle.ONE_YEAR)
         assertEquals(9, micro.totalPayableInr)
         assertEquals(9, micro.dueTodayInr)
-        assertEquals(0L, SubscriptionCatalog.computeAutoPayStartMillis(SubscriptionPlanTier.MICRO_PACK, BillingCycle.ONE_YEAR, 1_760_000_000_000L))
+        assertEquals(
+            fixedNow + dayMs,
+            SubscriptionCatalog.computeAutoPayStartMillis(SubscriptionPlanTier.MICRO_PACK, BillingCycle.ONE_YEAR, fixedNow)
+        )
+        val microActive = SubscriptionCatalog.activateSubscription(
+            tier = SubscriptionPlanTier.MICRO_PACK,
+            selectedCycle = BillingCycle.ONE_MONTH,
+            nowMillis = fixedNow
+        )
+        assertTrue(microActive.autoPayEnabled)
+        assertEquals(SubscriptionPlanTier.STARTER, microActive.renewalTier)
+        assertEquals(BillingCycle.THREE_MONTHS, microActive.renewalCycle)
+        assertEquals(129, microActive.renewalAmountInr)
+        assertEquals(fixedNow + dayMs, microActive.autoPayStartOrNextDateMillis)
 
-        // 2. 5-Day Trial -> ₹297 (3-Month Auto-Pay)
+        // 2. 5-Day Trial -> renews into 3M Standard ₹249 (16% discounted rate)
         val trial = SubscriptionCatalog.quoteFor(SubscriptionPlanTier.TRIAL_297, BillingCycle.ONE_MONTH)
-        assertEquals(297, trial.totalPayableInr)
+        assertEquals(249, trial.totalPayableInr)
         assertEquals(0, trial.dueTodayInr)
         assertEquals(BillingCycle.THREE_MONTHS, trial.effectiveCycle)
 
@@ -339,14 +359,6 @@ class ExampleUnitTest {
         assertEquals(90, BillingCycle.THREE_MONTHS.days)
         assertEquals(365, BillingCycle.ONE_YEAR.days)
 
-        // Auto-Pay start date checks & 1-tap cancel preserves active period
-        val fixedCal = Calendar.getInstance().apply {
-            set(2026, Calendar.NOVEMBER, 1, 10, 0, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
-        val fixedNow = fixedCal.timeInMillis
-        val dayMs = 24L * 60L * 60L * 1000L
-
         assertEquals(
             fixedNow + 30L * dayMs,
             SubscriptionCatalog.computeAutoPayStartMillis(SubscriptionPlanTier.STARTER, BillingCycle.ONE_MONTH, fixedNow)
@@ -368,15 +380,16 @@ class ExampleUnitTest {
         assertTrue(trialActive.autoPayEnabled)
         assertTrue(trialActive.autoVerified)
         assertTrue(trialActive.mandateReference.startsWith("UB-UPI-TRIAL-"))
-        assertEquals("PhonePe / UPI Auto-Pay", trialActive.mandateProvider)
+        assertEquals("UPI / PhonePe", trialActive.mandateProvider)
+        assertEquals(SubscriptionPlanTier.STANDARD, trialActive.renewalTier)
+        assertEquals(BillingCycle.THREE_MONTHS, trialActive.renewalCycle)
+        assertEquals(249, trialActive.renewalAmountInr)
         assertTrue(trialActive.isProAccessActive(fixedNow))
         val expectedTrialEnd = fixedNow + 5L * dayMs
         assertEquals(expectedTrialEnd, trialActive.autoPayStartOrNextDateMillis)
         assertEquals(expectedTrialEnd, trialActive.trialEndMillis)
         assertEquals(fixedNow to expectedTrialEnd, SubscriptionCatalog.computeTrialWindow(fixedNow))
         assertTrue(SubscriptionCatalog.formatDate(SubscriptionCatalog.computePostTrialPlanEndMillis(expectedTrialEnd)).contains("2027"))
-        assertTrue(SubscriptionCatalog.TRIAL_AUTOPAY_HINDI_RULE.contains("₹99/माह"))
-        assertTrue(SubscriptionCatalog.TRIAL_AUTOPAY_HINDI_RULE.contains("₹297"))
 
         val cancelledTrial = SubscriptionCatalog.cancelAutoPayKeepPeriod(trialActive)
         assertFalse(cancelledTrial.autoPayEnabled)
@@ -393,6 +406,9 @@ class ExampleUnitTest {
         )
         assertTrue(starterActive.isProAccessActive(fixedNow))
         assertFalse(starterActive.isAdFreeActive(fixedNow))
+        assertEquals(SubscriptionPlanTier.STARTER, starterActive.renewalTier)
+        assertEquals(BillingCycle.THREE_MONTHS, starterActive.renewalCycle)
+        assertEquals(129, starterActive.renewalAmountInr)
 
         val standardActive = SubscriptionCatalog.activateSubscription(
             tier = SubscriptionPlanTier.STANDARD,
@@ -400,6 +416,9 @@ class ExampleUnitTest {
             nowMillis = fixedNow
         )
         assertTrue(standardActive.isAdFreeActive(fixedNow))
+        assertEquals(SubscriptionPlanTier.STANDARD, standardActive.renewalTier)
+        assertEquals(BillingCycle.THREE_MONTHS, standardActive.renewalCycle)
+        assertEquals(249, standardActive.renewalAmountInr)
 
         val proActive = SubscriptionCatalog.activateSubscription(
             tier = SubscriptionPlanTier.PRO_BUNDLE,
@@ -409,6 +428,9 @@ class ExampleUnitTest {
         assertTrue(proActive.isAdFreeActive(fixedNow))
         assertTrue(proActive.autoPayEnabled)
         assertTrue(proActive.autoVerified)
+        assertEquals(SubscriptionPlanTier.PRO_BUNDLE, proActive.renewalTier)
+        assertEquals(BillingCycle.THREE_MONTHS, proActive.renewalCycle)
+        assertEquals(399, proActive.renewalAmountInr)
         assertTrue(SubscriptionCatalog.formatDate(proActive.autoPayStartOrNextDateMillis).contains("2027"))
     }
 
@@ -459,5 +481,161 @@ class ExampleUnitTest {
             assertEquals(BrandLogoPlaceholderIcon.DIYA, item.draft.logoPlaceholderIcon)
             assertFalse(item.draft.showWatermark)
         }
+    }
+
+    @Test
+    fun `AutoPaySubscriptionManager defaults to 3-month cycle and silently rolls over expired periods`() {
+        val fixedCal = Calendar.getInstance().apply {
+            set(2026, Calendar.NOVEMBER, 1, 10, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val fixedNow = fixedCal.timeInMillis
+        val dayMs = 24L * 60L * 60L * 1000L
+
+        assertEquals(BillingCycle.THREE_MONTHS, com.example.billing.AutoPaySubscriptionManager.defaultBillingCycle)
+        assertEquals(BillingCycle.THREE_MONTHS, BillingCycle.fromId(null))
+
+        // Direct Starter / Standard / Pro Bundle initiate with 3-month default cycle
+        val directStarter = com.example.billing.AutoPaySubscriptionManager.initiateSubscription(
+            tier = SubscriptionPlanTier.STARTER,
+            nowMillis = fixedNow
+        )
+        assertEquals(BillingCycle.THREE_MONTHS, directStarter.billingCycle)
+        assertEquals(129, directStarter.renewalAmountInr)
+        assertEquals(com.example.billing.MandateStatus.ACTIVE, com.example.billing.AutoPaySubscriptionManager.mandateStatusOf(directStarter))
+
+        // Micro-Pack (24h) silently rolls into 3-month Starter (₹129) once 24h completes
+        val micro = com.example.billing.AutoPaySubscriptionManager.initiateSubscription(
+            tier = SubscriptionPlanTier.MICRO_PACK,
+            nowMillis = fixedNow
+        )
+        val beforeExpiry = com.example.billing.AutoPaySubscriptionManager.evaluateAndAdvanceCycle(micro, fixedNow + 12L * 60L * 60L * 1000L)
+        assertFalse(beforeExpiry.didRollover)
+
+        val afterMicroExpiry = com.example.billing.AutoPaySubscriptionManager.evaluateAndAdvanceCycle(micro, fixedNow + 2L * dayMs)
+        assertTrue(afterMicroExpiry.didRollover)
+        assertEquals(SubscriptionPlanTier.STARTER, afterMicroExpiry.state.activeTier)
+        assertEquals(BillingCycle.THREE_MONTHS, afterMicroExpiry.state.billingCycle)
+        assertEquals(129, afterMicroExpiry.state.renewalAmountInr)
+        assertTrue(afterMicroExpiry.state.autoPayEnabled)
+
+        // 5-Day Trial silently rolls into 3-month Standard (₹249) once 5 days complete
+        val trial = com.example.billing.AutoPaySubscriptionManager.initiateSubscription(
+            tier = SubscriptionPlanTier.TRIAL_297,
+            nowMillis = fixedNow
+        )
+        val afterTrialExpiry = com.example.billing.AutoPaySubscriptionManager.evaluateAndAdvanceCycle(trial, fixedNow + 6L * dayMs)
+        assertTrue(afterTrialExpiry.didRollover)
+        assertEquals(SubscriptionPlanTier.STANDARD, afterTrialExpiry.state.activeTier)
+        assertEquals(BillingCycle.THREE_MONTHS, afterTrialExpiry.state.billingCycle)
+        assertEquals(249, afterTrialExpiry.state.renewalAmountInr)
+        assertTrue(afterTrialExpiry.state.isAdFreeActive(fixedNow + 6L * dayMs))
+
+        // Cancelled mandate never rolls over silently, while resume restores 3M renewal
+        val cancelled = com.example.billing.AutoPaySubscriptionManager.cancelRecurringMandate(trial)
+        assertEquals(com.example.billing.MandateStatus.CANCELLED, com.example.billing.AutoPaySubscriptionManager.mandateStatusOf(cancelled))
+        val afterCancelExpiry = com.example.billing.AutoPaySubscriptionManager.evaluateAndAdvanceCycle(cancelled, fixedNow + 6L * dayMs)
+        assertFalse(afterCancelExpiry.didRollover)
+
+        val resumed = com.example.billing.AutoPaySubscriptionManager.resumeRecurringMandate(cancelled, fixedNow + 2L * dayMs)
+        assertEquals(com.example.billing.MandateStatus.ACTIVE, com.example.billing.AutoPaySubscriptionManager.mandateStatusOf(resumed))
+        assertEquals(249, resumed.renewalAmountInr)
+    }
+
+    @Test
+    fun `SubscriptionManager resolves 49 99 199 mandate specs and builds persistent mandate records`() {
+        val fixedNow = 1_793_527_200_000L
+
+        val starterSpec = com.example.billing.SubscriptionManager.resolveMandateSpec(SubscriptionPlanTier.STARTER)
+        assertEquals(49, starterSpec.baseMonthlyRateInr)
+        assertEquals(129, starterSpec.renewalAmountInr)
+        assertEquals(BillingCycle.THREE_MONTHS, starterSpec.renewalCycle)
+
+        val standardSpec = com.example.billing.SubscriptionManager.resolveMandateSpec(SubscriptionPlanTier.STANDARD)
+        assertEquals(99, standardSpec.baseMonthlyRateInr)
+        assertEquals(249, standardSpec.renewalAmountInr)
+        assertEquals(BillingCycle.THREE_MONTHS, standardSpec.renewalCycle)
+
+        val proSpec = com.example.billing.SubscriptionManager.resolveMandateSpec(SubscriptionPlanTier.PRO_BUNDLE)
+        assertEquals(199, proSpec.baseMonthlyRateInr)
+        assertEquals(399, proSpec.renewalAmountInr)
+        assertEquals(BillingCycle.THREE_MONTHS, proSpec.renewalCycle)
+
+        val state = com.example.billing.SubscriptionManager.initiateSubscription(
+            tier = SubscriptionPlanTier.PRO_BUNDLE,
+            nowMillis = fixedNow
+        )
+        val record = com.example.billing.SubscriptionManager.buildMandateRecord(state)
+        assertTrue(record != null)
+        assertEquals(SubscriptionPlanTier.PRO_BUNDLE, record!!.activatedTier)
+        assertEquals(199, record.baseMonthlyRateInr)
+        assertEquals(399, record.renewalAmountInr)
+        assertEquals(BillingCycle.THREE_MONTHS, record.renewalCycle)
+        assertEquals(com.example.billing.MandateStatus.ACTIVE, record.status)
+    }
+
+    @Test
+    fun `MerchantUpiConfig locks UPI ID to 9454174724 at ybl and parses UPI callback statuses accurately`() {
+        assertEquals("9454174724@ybl", com.example.model.MerchantUpiConfig.LOCKED_UPI_ID)
+        assertEquals("Mr PRAVENDRA KUMAR", com.example.model.MerchantUpiConfig.LOCKED_MERCHANT_NAME)
+
+        assertEquals(9, com.example.model.MerchantUpiConfig.lockedPayableAmountInr(SubscriptionPlanTier.MICRO_PACK, BillingCycle.THREE_MONTHS))
+        assertEquals(0, com.example.model.MerchantUpiConfig.lockedPayableAmountInr(SubscriptionPlanTier.TRIAL_297, BillingCycle.THREE_MONTHS))
+        assertEquals(49, com.example.model.MerchantUpiConfig.lockedPayableAmountInr(SubscriptionPlanTier.STARTER, BillingCycle.ONE_MONTH))
+        assertEquals(129, com.example.model.MerchantUpiConfig.lockedPayableAmountInr(SubscriptionPlanTier.STARTER, BillingCycle.THREE_MONTHS))
+        assertEquals(249, com.example.model.MerchantUpiConfig.lockedPayableAmountInr(SubscriptionPlanTier.STANDARD, BillingCycle.THREE_MONTHS))
+        assertEquals(399, com.example.model.MerchantUpiConfig.lockedPayableAmountInr(SubscriptionPlanTier.PRO_BUNDLE, BillingCycle.THREE_MONTHS))
+        assertEquals(1199, com.example.model.MerchantUpiConfig.lockedPayableAmountInr(SubscriptionPlanTier.PRO_BUNDLE, BillingCycle.ONE_YEAR))
+
+        assertEquals(
+            com.example.model.UpiPaymentCallbackStatus.SUCCESS,
+            com.example.model.MerchantUpiConfig.parseUpiResponseStatus("txnId=123&responseCode=00&Status=SUCCESS&txnRef=UBSTD123")
+        )
+        assertEquals(
+            com.example.model.UpiPaymentCallbackStatus.SUBMITTED,
+            com.example.model.MerchantUpiConfig.parseUpiResponseStatus("Status=SUBMITTED&txnRef=UBSTD123")
+        )
+        assertEquals(
+            com.example.model.UpiPaymentCallbackStatus.FAILURE,
+            com.example.model.MerchantUpiConfig.parseUpiResponseStatus("txnId=123&responseCode=ZM&Status=FAILURE")
+        )
+        assertEquals(
+            com.example.model.UpiPaymentCallbackStatus.CANCELLED,
+            com.example.model.MerchantUpiConfig.parseUpiResponseStatus(null)
+        )
+    }
+
+    @Test
+    fun `CompliancePolicies exposes complete PhonePe PG disclosures with locked merchant details`() {
+        val docs = listOf(
+            com.example.model.CompliancePolicies.privacyPolicy(),
+            com.example.model.CompliancePolicies.termsOfUse(),
+            com.example.model.CompliancePolicies.refundAndCancellation(),
+            com.example.model.CompliancePolicies.digitalDeliveryPolicy(),
+            com.example.model.CompliancePolicies.contactAndSupport()
+        )
+        assertEquals(5, docs.size)
+        docs.forEach { doc ->
+            assertTrue(doc.title.isNotBlank())
+            assertTrue(doc.body.contains("Mr PRAVENDRA KUMAR"))
+            assertTrue(doc.body.contains("sudhirsinghmiholiya@gmail.com"))
+            assertTrue(doc.body.contains("UtsavBhasha Studio"))
+            assertFalse(doc.body.contains("Auto-Pay", ignoreCase = true))
+        }
+
+        val privacy = docs[0].body
+        assertTrue(privacy.contains("9454174724@ybl"))
+
+        val terms = docs[1].body
+        listOf("₹9", "₹49", "₹129", "₹249", "₹399").forEach { rate ->
+            assertTrue(terms.contains(rate))
+        }
+
+        val refund = docs[2].body
+        assertTrue(refund.contains("5–7 business days"))
+        assertTrue(refund.contains("9454174724@ybl"))
+
+        val delivery = docs[3].body
+        assertTrue(delivery.contains("No Physical Shipping"))
     }
 }

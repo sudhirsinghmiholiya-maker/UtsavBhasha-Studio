@@ -17,7 +17,7 @@ enum class BillingCycle(
 
     companion object {
         fun fromId(id: String?): BillingCycle =
-            entries.firstOrNull { it.id == id } ?: ONE_MONTH
+            entries.firstOrNull { it.id == id } ?: THREE_MONTHS
     }
 }
 
@@ -38,14 +38,14 @@ enum class SubscriptionPlanTier(
     MICRO_PACK(
         id = "micro_pack",
         title = "Micro-Pack (₹9)",
-        subtitle = "24 घंटे / 5 पोस्टर • बिना Auto-Pay",
-        isRecurring = false,
+        subtitle = "24 घंटे • 5 पोस्टर वॉटरमार्क-फ्री",
+        isRecurring = true,
         supportsCycleSelector = false
     ),
     TRIAL_297(
         id = "trial_297",
-        title = "5-Day Trial → ₹297",
-        subtitle = "5 दिन फ्री ट्रायल, फिर ₹99/माह × 3 महीने (₹297) Auto-Pay",
+        title = "5-Day Trial",
+        subtitle = "5 दिन फ्री ट्रायल • पूरा Pro + Bulk Create",
         isRecurring = true,
         supportsCycleSelector = false
     ),
@@ -110,8 +110,11 @@ data class ActiveSubscriptionState(
     val microPackRemainingExports: Int = 5,
     val trialEndMillis: Long = 0L,
     val mandateReference: String = "",
-    val mandateProvider: String = "PhonePe / UPI Auto-Pay",
-    val autoVerified: Boolean = false
+    val mandateProvider: String = "UPI / PhonePe",
+    val autoVerified: Boolean = false,
+    val renewalTier: SubscriptionPlanTier = SubscriptionCatalog.defaultRenewalTierFor(activeTier),
+    val renewalCycle: BillingCycle = BillingCycle.THREE_MONTHS,
+    val renewalAmountInr: Int = SubscriptionCatalog.defaultRenewalAmountFor(activeTier)
 ) {
     fun isProAccessActive(nowMillis: Long = System.currentTimeMillis()): Boolean {
         if (activeTier == SubscriptionPlanTier.FREE) return false
@@ -129,8 +132,22 @@ object SubscriptionCatalog {
 
     private const val DAY_MILLIS = 24L * 60L * 60L * 1000L
 
-    const val TRIAL_AUTOPAY_HINDI_RULE =
-        "यदि 5 दिन के भीतर Auto-Pay डिलीट नहीं किया जाता है, तो 5 दिन पूरे होने के बाद ₹99/माह के हिसाब से 3 महीने का प्लान (₹297 / 3 महीने) Auto-Pay के माध्यम से शुरू और एक्टिवेट हो जाएगा।"
+    fun defaultRenewalTierFor(tier: SubscriptionPlanTier): SubscriptionPlanTier = when (tier) {
+        SubscriptionPlanTier.FREE -> SubscriptionPlanTier.FREE
+        SubscriptionPlanTier.MICRO_PACK,
+        SubscriptionPlanTier.STARTER -> SubscriptionPlanTier.STARTER
+        SubscriptionPlanTier.TRIAL_297,
+        SubscriptionPlanTier.STANDARD -> SubscriptionPlanTier.STANDARD
+        SubscriptionPlanTier.PRO_BUNDLE -> SubscriptionPlanTier.PRO_BUNDLE
+    }
+
+    fun defaultRenewalAmountFor(tier: SubscriptionPlanTier): Int = when (defaultRenewalTierFor(tier)) {
+        SubscriptionPlanTier.FREE -> 0
+        SubscriptionPlanTier.STARTER -> 129
+        SubscriptionPlanTier.STANDARD -> 249
+        SubscriptionPlanTier.PRO_BUNDLE -> 399
+        else -> 0
+    }
 
     fun quoteFor(tier: SubscriptionPlanTier, selectedCycle: BillingCycle): PlanPricingQuote {
         return when (tier) {
@@ -142,7 +159,7 @@ object SubscriptionCatalog {
                 effectiveMonthlyInr = 0,
                 effectiveMonthlyLabel = "₹0 / हमेशा फ्री",
                 discountBadge = "Free Starter",
-                autoPayTypeLabel = "बिना Auto-Pay",
+                autoPayTypeLabel = "हमेशा फ्री",
                 includedFeatures = listOf(
                     "सभी 12 भारतीय भाषाएँ व 27+ त्योहार प्रीसेट",
                     "पोस्टर प्रीव्यू व शेयर (छोटा वॉटरमार्क सहित)",
@@ -156,33 +173,33 @@ object SubscriptionCatalog {
                 totalPayableInr = 9,
                 dueTodayInr = 9,
                 effectiveMonthlyInr = 9,
-                effectiveMonthlyLabel = "₹9 एक बार • 24 घंटे / 5 पोस्टर",
-                discountBadge = "24 घंटे • बिना Auto-Pay",
-                autoPayTypeLabel = "One-time ₹9 • बिना Auto-Pay",
+                effectiveMonthlyLabel = "₹9 • 24 घंटे / 5 पोस्टर",
+                discountBadge = "24 घंटे • 5 पोस्टर",
+                autoPayTypeLabel = "आगे 3 महीने Starter (₹129)",
                 includedFeatures = listOf(
                     "24 घंटे के लिए 5 पोस्टर वॉटरमार्क-फ्री डाउनलोड",
                     "सभी 12 भाषाएँ, त्योहार प्रीसेट व Magic Remix",
-                    "कोई Auto-Pay नहीं — सिर्फ एक बार ₹9"
+                    "तुरंत HD PNG और JPG एक्सपोर्ट"
                 )
             )
 
             SubscriptionPlanTier.TRIAL_297 -> PlanPricingQuote(
                 tier = tier,
                 effectiveCycle = BillingCycle.THREE_MONTHS,
-                totalPayableInr = 297,
+                totalPayableInr = 249,
                 dueTodayInr = 0,
-                effectiveMonthlyInr = 99,
-                effectiveMonthlyLabel = "₹99/माह × 3 महीने (₹297)",
+                effectiveMonthlyInr = 83,
+                effectiveMonthlyLabel = "₹83/माह (3 महीने ₹249)",
                 discountBadge = "5-Day Trial • आज ₹0",
-                autoPayTypeLabel = "5 दिन बाद ₹99/माह × 3 महीने (₹297) Auto-Pay",
+                autoPayTypeLabel = "5 दिन बाद 3 महीने Standard (₹249)",
                 includedFeatures = listOf(
-                    "आज ट्रायल शुल्क ₹0 • 5 दिन पूरा Pro + Bulk Create एक्सेस",
-                    "5 दिन बाद ₹99/माह × 3 महीने (₹297 / 3 महीने) Auto-Pay से चालू",
-                    "5 दिन से पहले ऐप या PhonePe/UPI से 1-Tap Auto-Pay डिलीट करें"
+                    "आज ₹0 • 5 दिन पूरा Pro + Bulk Create एक्सेस",
+                    "5 दिन बाद Standard 3-महीने प्लान ₹249 (16% छूट सहित)",
+                    "Ad-Free स्टूडियो + पूरा Brand Kit ऑटो-अप्लाई"
                 ),
                 trialDays = 5,
                 trialFeeLabel = "₹0 (5 दिन ट्रायल)",
-                postTrialBreakdownLabel = "₹99/माह × 3 महीने (₹297)"
+                postTrialBreakdownLabel = "3 महीने Standard (₹249 • 16% छूट)"
             )
 
             SubscriptionPlanTier.STARTER -> {
@@ -205,7 +222,7 @@ object SubscriptionCatalog {
                     effectiveMonthlyInr = effectiveMo,
                     effectiveMonthlyLabel = "₹$effectiveMo/माह",
                     discountBadge = badge,
-                    autoPayTypeLabel = "${selectedCycle.label} (+${selectedCycle.days} दिन) Auto-Pay",
+                    autoPayTypeLabel = "${selectedCycle.label} (+${selectedCycle.days} दिन)",
                     includedFeatures = listOf(
                         "वॉटरमार्क फ्री HD PNG और JPG एक्सपोर्ट",
                         "सभी 12 भाषाएँ और 27+ भारतीय त्योहार प्रीसेट",
@@ -234,7 +251,7 @@ object SubscriptionCatalog {
                     effectiveMonthlyInr = effectiveMo,
                     effectiveMonthlyLabel = "₹$effectiveMo/माह",
                     discountBadge = badge,
-                    autoPayTypeLabel = "${selectedCycle.label} (+${selectedCycle.days} दिन) Auto-Pay",
+                    autoPayTypeLabel = "${selectedCycle.label} (+${selectedCycle.days} दिन)",
                     includedFeatures = listOf(
                         "Starter के सभी फीचर्स + Ad-Free (कोई बैनर ऐड नहीं)",
                         "पूरा Brand Kit ऑटो-अप्लाई (लोगो, रंग, नाम व फ़ोन)",
@@ -263,7 +280,7 @@ object SubscriptionCatalog {
                     effectiveMonthlyInr = effectiveMo,
                     effectiveMonthlyLabel = "₹$effectiveMo/माह",
                     discountBadge = badge,
-                    autoPayTypeLabel = "${selectedCycle.label} (+${selectedCycle.days} दिन) Auto-Pay",
+                    autoPayTypeLabel = "${selectedCycle.label} (+${selectedCycle.days} दिन)",
                     includedFeatures = listOf(
                         "Standard के सभी फीचर्स (Ad-Free + पूरा Brand Kit)",
                         "Bulk Create (एक साथ 3-10 त्योहार पोस्टर तैयार करें)",
@@ -280,13 +297,7 @@ object SubscriptionCatalog {
         nowMillis: Long
     ): Long {
         if (!tier.isRecurring) return 0L
-        return when (tier) {
-            SubscriptionPlanTier.TRIAL_297 -> nowMillis + 5L * DAY_MILLIS
-            SubscriptionPlanTier.STARTER,
-            SubscriptionPlanTier.STANDARD,
-            SubscriptionPlanTier.PRO_BUNDLE -> nowMillis + selectedCycle.days.toLong() * DAY_MILLIS
-            else -> 0L
-        }
+        return computePeriodEndMillis(tier, selectedCycle, nowMillis)
     }
 
     fun computePeriodEndMillis(
@@ -312,6 +323,7 @@ object SubscriptionCatalog {
 
     fun generateMandateReference(tier: SubscriptionPlanTier, nowMillis: Long): String {
         val code = when (tier) {
+            SubscriptionPlanTier.MICRO_PACK -> "MICR"
             SubscriptionPlanTier.TRIAL_297 -> "TRIAL"
             SubscriptionPlanTier.STARTER -> "STRT"
             SubscriptionPlanTier.STANDARD -> "STND"
@@ -326,28 +338,33 @@ object SubscriptionCatalog {
         tier: SubscriptionPlanTier,
         selectedCycle: BillingCycle,
         nowMillis: Long = System.currentTimeMillis(),
-        mandateProvider: String = "PhonePe / UPI Auto-Pay"
+        mandateProvider: String = "UPI / PhonePe"
     ): ActiveSubscriptionState {
         if (tier == SubscriptionPlanTier.FREE) {
             return ActiveSubscriptionState()
         }
         val quote = quoteFor(tier, selectedCycle)
-        val autoPayDate = computeAutoPayStartMillis(tier, quote.effectiveCycle, nowMillis)
         val periodEnd = computePeriodEndMillis(tier, quote.effectiveCycle, nowMillis)
+        val nextRenewalDate = computeAutoPayStartMillis(tier, quote.effectiveCycle, nowMillis)
         val trialEnd = if (tier == SubscriptionPlanTier.TRIAL_297) periodEnd else 0L
         val mandateRef = if (tier.isRecurring) generateMandateReference(tier, nowMillis) else ""
+        val renewalTier = defaultRenewalTierFor(tier)
+        val renewalAmount = defaultRenewalAmountFor(tier)
         return ActiveSubscriptionState(
             activeTier = tier,
             billingCycle = quote.effectiveCycle,
             activatedAtMillis = nowMillis,
             currentPeriodEndMillis = periodEnd,
             autoPayEnabled = tier.isRecurring,
-            autoPayStartOrNextDateMillis = autoPayDate,
+            autoPayStartOrNextDateMillis = nextRenewalDate,
             microPackRemainingExports = if (tier == SubscriptionPlanTier.MICRO_PACK) 5 else 0,
             trialEndMillis = trialEnd,
             mandateReference = mandateRef,
-            mandateProvider = if (tier.isRecurring) mandateProvider else "One-Time UPI",
-            autoVerified = true
+            mandateProvider = mandateProvider,
+            autoVerified = true,
+            renewalTier = renewalTier,
+            renewalCycle = BillingCycle.THREE_MONTHS,
+            renewalAmountInr = renewalAmount
         )
     }
 
@@ -373,6 +390,58 @@ object SubscriptionCatalog {
                 String.format(Locale.ENGLISH, "₹%d,%03d", thousands, remainder)
             }
             else -> "₹$amount"
+        }
+    }
+}
+
+enum class UpiPaymentCallbackStatus {
+    SUCCESS,
+    SUBMITTED,
+    FAILURE,
+    CANCELLED
+}
+
+object MerchantUpiConfig {
+    const val LOCKED_UPI_ID = "9454174724@ybl"
+    const val LOCKED_MERCHANT_NAME = "Mr PRAVENDRA KUMAR"
+
+    fun lockedPayableAmountInr(tier: SubscriptionPlanTier, cycle: BillingCycle): Int {
+        return SubscriptionCatalog.quoteFor(tier, cycle).dueTodayInr
+    }
+
+    fun generateTransactionRef(
+        tier: SubscriptionPlanTier,
+        nowMillis: Long = System.currentTimeMillis()
+    ): String {
+        val code = when (tier) {
+            SubscriptionPlanTier.MICRO_PACK -> "MIC"
+            SubscriptionPlanTier.TRIAL_297 -> "TRL"
+            SubscriptionPlanTier.STARTER -> "STR"
+            SubscriptionPlanTier.STANDARD -> "STD"
+            SubscriptionPlanTier.PRO_BUNDLE -> "PRO"
+            SubscriptionPlanTier.FREE -> "FRE"
+        }
+        return "UB$code${nowMillis % 100000000L}"
+    }
+
+    fun parseUpiResponseStatus(responseRaw: String?): UpiPaymentCallbackStatus {
+        if (responseRaw.isNullOrBlank()) return UpiPaymentCallbackStatus.CANCELLED
+        val normalized = responseRaw.lowercase(Locale.ENGLISH)
+        val statusPair = normalized.split("&")
+            .firstOrNull { it.trim().startsWith("status=") }
+            ?.substringAfter("status=")
+            ?.trim()
+        return when (statusPair) {
+            "success" -> UpiPaymentCallbackStatus.SUCCESS
+            "submitted", "pending" -> UpiPaymentCallbackStatus.SUBMITTED
+            "failure", "failed" -> UpiPaymentCallbackStatus.FAILURE
+            else -> if (normalized.contains("responsecode=00")) {
+                UpiPaymentCallbackStatus.SUCCESS
+            } else if (normalized.contains("failure") || normalized.contains("failed")) {
+                UpiPaymentCallbackStatus.FAILURE
+            } else {
+                UpiPaymentCallbackStatus.CANCELLED
+            }
         }
     }
 }

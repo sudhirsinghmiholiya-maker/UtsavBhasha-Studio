@@ -72,6 +72,7 @@ import com.example.ui.StudioViewModel
 import com.example.ui.components.BrandKitSetupSheet
 import com.example.ui.components.BulkCreateDialog
 import com.example.ui.components.LanguageSelectorSheet
+import com.example.ui.components.PlanUpiPaymentDialog
 import com.example.ui.components.ProUnlockSheet
 import com.example.ui.components.StudioBannerAd
 import com.example.ui.screens.BrandKitScreen
@@ -441,7 +442,7 @@ fun UtsavBhashaApp(
                                     activeComplianceDoc = state.activeComplianceDoc,
                                     onSelectBillingCycle = viewModel::selectBillingCycle,
                                     onActivatePlanImmediate = { tier, cycle ->
-                                        viewModel.activateSubscriptionPlan(tier, cycle, isDemoSwitch = false)
+                                        viewModel.requestPlanActivation(tier, cycle)
                                     },
                                     onDemoSwitchPlan = { tier, cycle ->
                                         viewModel.activateSubscriptionPlan(tier, cycle, isDemoSwitch = true)
@@ -523,7 +524,7 @@ fun UtsavBhashaApp(
             showCancelAutoPayDialog = state.showCancelAutoPayDialog,
             onSelectBillingCycle = viewModel::selectBillingCycle,
             onActivatePlan = { tier, cycle ->
-                viewModel.activateSubscriptionPlan(tier, cycle, isDemoSwitch = false)
+                viewModel.requestPlanActivation(tier, cycle)
             },
             onDemoSwitchPlan = { tier, cycle ->
                 viewModel.activateSubscriptionPlan(tier, cycle, isDemoSwitch = true)
@@ -533,6 +534,18 @@ fun UtsavBhashaApp(
             onDismissCancelAutoPay = { viewModel.setCancelAutoPayDialogVisible(false) },
             onShowMessage = viewModel::showMessage,
             onDismiss = { viewModel.setProUnlockSheetVisible(false) }
+        )
+    }
+
+    state.pendingPlanMandate?.let { pending ->
+        PlanUpiPaymentDialog(
+            tier = pending.tier,
+            cycle = pending.cycle,
+            onPaymentVerified = { _, _ ->
+                viewModel.confirmPendingPlanMandate()
+            },
+            onShowMessage = viewModel::showMessage,
+            onDismiss = viewModel::dismissPendingPlanMandate
         )
     }
 }

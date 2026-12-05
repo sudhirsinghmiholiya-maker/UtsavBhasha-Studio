@@ -1,9 +1,16 @@
 package com.example.ui.components
 
+import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,13 +24,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.EventAvailable
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Verified
@@ -36,28 +47,38 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.model.ActiveSubscriptionState
 import com.example.model.BillingCycle
+import com.example.model.MerchantUpiConfig
 import com.example.model.PlanPricingQuote
 import com.example.model.StudioLanguage
 import com.example.model.SubscriptionCatalog
 import com.example.model.SubscriptionPlanTier
+import com.example.model.UpiPaymentCallbackStatus
 
 @Composable
 fun ActiveSubscriptionStatusCard(
@@ -143,18 +164,20 @@ fun ActiveSubscriptionStatusCard(
 
                     Text(
                         text = when {
+                            tier == SubscriptionPlanTier.MICRO_PACK && isPaidActive && activeSubscription.autoPayEnabled ->
+                                "${activeSubscription.microPackRemainingExports}/5 पोस्टर शेष • 24 घंटे वैध ($periodEndStr तक)"
                             tier == SubscriptionPlanTier.MICRO_PACK && isPaidActive ->
-                                "${activeSubscription.microPackRemainingExports}/5 पोस्टर शेष • 24 घंटे वैध ($periodEndStr तक) • बिना Auto-Pay"
+                                "${activeSubscription.microPackRemainingExports}/5 पोस्टर शेष • वैधता: $periodEndStr तक (रिन्यूअल बंद)"
                             isTrial && isPaidActive && activeSubscription.autoPayEnabled ->
                                 "ट्रायल अवधि: $startStr से $periodEndStr (+5 दिन)"
                             isTrial && isPaidActive && !activeSubscription.autoPayEnabled ->
-                                "Auto-Pay डिलीट / बंद किया गया • ट्रायल $periodEndStr तक सक्रिय रहेगा"
+                                "रिन्यूअल बंद किया गया • ट्रायल $periodEndStr तक सक्रिय रहेगा"
                             isPaidActive && tier.isRecurring && activeSubscription.autoPayEnabled ->
                                 "${activeSubscription.billingCycle.label} (+${activeSubscription.billingCycle.days} दिन) • वैधता: $periodEndStr तक"
                             isPaidActive && tier.isRecurring && !activeSubscription.autoPayEnabled ->
-                                "Auto-Pay डिलीट / बंद किया गया • प्लान $periodEndStr तक सक्रिय रहेगा"
+                                "रिन्यूअल बंद किया गया • प्लान $periodEndStr तक सक्रिय रहेगा"
                             else ->
-                                "नीचे से 1 महीना / 3 महीने / 1 साल का प्लान या 5-Day Trial चुनें (UPI: $upiId)"
+                                "नीचे से अपना पसंदीदा प्लान या 5-Day Trial चुनें (UPI: $upiId)"
                         },
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -162,6 +185,8 @@ fun ActiveSubscriptionStatusCard(
             }
 
             if (isPaidActive && tier.isRecurring) {
+                val renewalAmountStr = SubscriptionCatalog.formatInr(activeSubscription.renewalAmountInr)
+                val renewalTierName = activeSubscription.renewalTier.title
                 Surface(
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
                     shape = RoundedCornerShape(14.dp),
@@ -195,7 +220,7 @@ fun ActiveSubscriptionStatusCard(
 
                         if (isTrial) {
                             Text(
-                                text = "ट्रायल अवधि: $startStr से $periodEndStr (5 दिन • ट्रायल शुल्क ₹0)",
+                                text = "ट्रायल अवधि: $startStr से $periodEndStr (5 दिन • आज शुल्क ₹0)",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.testTag("active_trial_window_text")
@@ -221,38 +246,14 @@ fun ActiveSubscriptionStatusCard(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = when {
-                                    isTrial && activeSubscription.autoPayEnabled ->
-                                        "₹99/माह × 3 महीने Auto-Pay शुरू होने की तारीख: $nextAutoPayStr (₹297 / 3 महीने)"
-                                    activeSubscription.autoPayEnabled ->
-                                        "अगली Auto-Pay तारीख: $nextAutoPayStr (+${activeSubscription.billingCycle.days} दिन)"
-                                    else ->
-                                        "Auto-Pay बंद किया गया • कोई आगामी शुल्क नहीं ($periodEndStr तक सक्रिय)"
+                                text = if (activeSubscription.autoPayEnabled) {
+                                    "अगला 3-महीने रिन्यूअल ($renewalTierName): $nextAutoPayStr ($renewalAmountStr / 3 महीने)"
+                                } else {
+                                    "रिन्यूअल बंद किया गया • कोई आगामी शुल्क नहीं ($periodEndStr तक सक्रिय)"
                                 },
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.testTag("active_autopay_date_text")
-                            )
-                        }
-
-                        if (isTrial && activeSubscription.autoPayEnabled) {
-                            Text(
-                                text = SubscriptionCatalog.TRIAL_AUTOPAY_HINDI_RULE,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        Surface(
-                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = "PhonePe / UPI निर्देश: आप Auto-Pay तारीख ($nextAutoPayStr) से पहले PhonePe या अपने UPI ऐप के Autopay / Mandates सेक्शन में जाकर भी Mandate डिलीट/रिवोक कर सकते हैं।",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(10.dp)
                             )
                         }
 
@@ -280,7 +281,7 @@ fun ActiveSubscriptionStatusCard(
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        text = "Auto-Pay डिलीट / बंद करें",
+                                        text = "रिन्यूअल बंद करें",
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 12.sp
                                     )
@@ -290,7 +291,7 @@ fun ActiveSubscriptionStatusCard(
                                     onClick = {
                                         val ok = launchPhonePeOrUpiMandates(context, upiId)
                                         if (!ok) {
-                                            onShowMessage("इस डिवाइस पर PhonePe / UPI ऐप नहीं मिला — ऊपर 'Auto-Pay डिलीट / बंद करें' से तुरंत बंद कर सकते हैं।")
+                                            onShowMessage("इस डिवाइस पर PhonePe / UPI ऐप नहीं मिला — ऊपर 'रिन्यूअल बंद करें' से तुरंत बंद कर सकते हैं।")
                                         }
                                     },
                                     contentPadding = PaddingValues(horizontal = 10.dp),
@@ -351,7 +352,7 @@ fun MultiTierPricingSection(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "तुरंत Auto-Verify सक्रियण • Auto-Pay तारीख पहले ही साफ दिखती है",
+                    text = "तुरंत सक्रियण • सभी भारतीय त्योहार, Brand Kit और HD एक्सपोर्ट",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -435,7 +436,7 @@ fun MultiTierPricingSection(
 
             SubscriptionPlanTier.paidTiers.forEach { tier ->
                 val quote = SubscriptionCatalog.quoteFor(tier, selectedBillingCycle)
-                val autoPayStartMillis = SubscriptionCatalog.computeAutoPayStartMillis(
+                val periodEndMillis = SubscriptionCatalog.computePeriodEndMillis(
                     tier = tier,
                     selectedCycle = quote.effectiveCycle,
                     nowMillis = previewStartMillis
@@ -448,7 +449,7 @@ fun MultiTierPricingSection(
                     tier = tier,
                     quote = quote,
                     previewStartMillis = previewStartMillis,
-                    autoPayStartMillis = autoPayStartMillis,
+                    periodEndMillis = periodEndMillis,
                     isCurrentActive = isCurrentTier,
                     onActivateClick = { onActivatePlanImmediate(tier, quote.effectiveCycle) }
                 )
@@ -462,12 +463,12 @@ private fun PlanPricingCard(
     tier: SubscriptionPlanTier,
     quote: PlanPricingQuote,
     previewStartMillis: Long,
-    autoPayStartMillis: Long,
+    periodEndMillis: Long,
     isCurrentActive: Boolean,
     onActivateClick: () -> Unit
 ) {
     val startDateStr = SubscriptionCatalog.formatDate(previewStartMillis)
-    val autoPayDateStr = SubscriptionCatalog.formatDate(autoPayStartMillis)
+    val endDateStr = SubscriptionCatalog.formatDate(periodEndMillis)
     val isHighlighted = tier == SubscriptionPlanTier.STANDARD ||
         tier == SubscriptionPlanTier.PRO_BUNDLE ||
         tier == SubscriptionPlanTier.TRIAL_297
@@ -587,61 +588,37 @@ private fun PlanPricingCard(
                 }
             }
 
-            // Exact Trial Window & Auto-Pay Start / Next Billing Date BEFORE activation
             Surface(
                 color = MaterialTheme.colorScheme.surface,
                 shape = RoundedCornerShape(10.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(
+                Row(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.EventAvailable,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Text(
-                            text = when (tier) {
-                                SubscriptionPlanTier.MICRO_PACK ->
-                                    "कुल भुगतान: ₹9 (24 घंटे / 5 पोस्टर • बिना Auto-Pay)"
-                                SubscriptionPlanTier.TRIAL_297 ->
-                                    "ट्रायल अवधि: $startDateStr से $autoPayDateStr (+5 दिन • आज ₹0)"
-                                else ->
-                                    "अगली Auto-Pay तारीख: $autoPayDateStr (+${quote.effectiveCycle.days} दिन)"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.testTag("autopay_preview_${tier.id}")
-                        )
-                    }
-
-                    if (tier == SubscriptionPlanTier.TRIAL_297) {
-                        val postTrialEndStr = SubscriptionCatalog.formatDate(
-                            SubscriptionCatalog.computePostTrialPlanEndMillis(autoPayStartMillis)
-                        )
-                        Text(
-                            text = "₹99/माह × 3 महीने Auto-Pay शुरू होने की तारीख: $autoPayDateStr (₹297 / 3 महीने • $postTrialEndStr तक)",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.testTag("trial_autopay_schedule_text")
-                        )
-                        Text(
-                            text = SubscriptionCatalog.TRIAL_AUTOPAY_HINDI_RULE,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.testTag("trial_hindi_rule_text")
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Default.EventAvailable,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = when (tier) {
+                            SubscriptionPlanTier.MICRO_PACK ->
+                                "वैधता: 24 घंटे ($endDateStr तक • 5 पोस्टर)"
+                            SubscriptionPlanTier.TRIAL_297 ->
+                                "ट्रायल अवधि: $startDateStr से $endDateStr (5 दिन फ्री • बाद में ₹249 / 3 महीने)"
+                            else ->
+                                "वैधता: $startDateStr से $endDateStr (${quote.effectiveCycle.label})"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.testTag("autopay_preview_${tier.id}")
+                    )
                 }
             }
 
@@ -706,7 +683,7 @@ fun DemoPlanSwitcherCard(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "किसी भी प्लान (${selectedBillingCycle.label}) और Auto-Pay बंद करने को तुरंत टेस्ट करें",
+                        text = "किसी भी प्लान (${selectedBillingCycle.label}) को तुरंत टेस्ट करें",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -749,22 +726,20 @@ fun CancelAutoPayConfirmDialog(
 ) {
     val activeUntilStr = SubscriptionCatalog.formatDate(activeSubscription.currentPeriodEndMillis)
     val nextChargeStr = SubscriptionCatalog.formatDate(activeSubscription.autoPayStartOrNextDateMillis)
+    val renewalAmtStr = SubscriptionCatalog.formatInr(activeSubscription.renewalAmountInr)
+    val renewalTierTitle = activeSubscription.renewalTier.title
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "Auto-Pay डिलीट / बंद करें?",
+                text = "रिन्यूअल बंद करें?",
                 fontWeight = FontWeight.Bold
             )
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = if (activeSubscription.activeTier == SubscriptionPlanTier.TRIAL_297) {
-                        "$nextChargeStr को शुरू होने वाला ₹99/माह × 3 महीने (₹297) Auto-Pay तुरंत बंद कर दिया जाएगा। आपका 5-दिन का ट्रायल बिना किसी शुल्क के $activeUntilStr तक सक्रिय रहेगा।"
-                    } else {
-                        "$nextChargeStr को होने वाला Auto-Pay नवीनीकरण बंद कर दिया जाएगा। आपका वर्तमान ${activeSubscription.activeTier.title} एक्सेस $activeUntilStr तक सक्रिय रहेगा।"
-                    },
+                    text = "$nextChargeStr को शुरू होने वाला 3-महीने $renewalTierTitle रिन्यूअल ($renewalAmtStr) तुरंत बंद कर दिया जाएगा। आपका वर्तमान एक्सेस बिना किसी अतिरिक्त शुल्क के $activeUntilStr तक सक्रिय रहेगा।",
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Surface(
@@ -772,7 +747,7 @@ fun CancelAutoPayConfirmDialog(
                     shape = RoundedCornerShape(10.dp)
                 ) {
                     Text(
-                        text = "नोट: यदि आपने PhonePe / किसी UPI ऐप में Mandate सेट किया है, तो वहां भी Profile → Autopay (Mandates) में जाकर Mandate डिलीट कर दें।",
+                        text = "नोट: यदि आपने PhonePe / किसी UPI ऐप में अनुमति दी है, तो वहां Profile → Mandates / Subscriptions से भी रिन्यूअल बंद कर सकते हैं।",
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(10.dp)
                     )
@@ -788,7 +763,7 @@ fun CancelAutoPayConfirmDialog(
                 ),
                 modifier = Modifier.testTag("confirm_cancel_autopay_button")
             ) {
-                Text("हाँ, Auto-Pay बंद करें")
+                Text("हाँ, बंद करें")
             }
         },
         dismissButton = {
@@ -803,8 +778,9 @@ fun CancelAutoPayConfirmDialog(
 }
 
 fun launchPhonePeOrUpiMandates(context: Context, upiId: String): Boolean {
+    val lockedUpi = MerchantUpiConfig.LOCKED_UPI_ID
     val upiUri = Uri.parse(
-        "upi://pay?pa=${Uri.encode(upiId.trim())}&pn=${Uri.encode("UtsavBhasha Studio")}&am=1&cu=INR&tn=${Uri.encode("UtsavBhasha Auto-Pay Mandate")}"
+        "upi://pay?pa=${Uri.encode(lockedUpi)}&pn=${Uri.encode(MerchantUpiConfig.LOCKED_MERCHANT_NAME)}&cu=INR&tn=${Uri.encode("UtsavBhasha Studio Subscription")}"
     )
     val phonePeIntent = Intent(Intent.ACTION_VIEW, upiUri).apply {
         setPackage("com.phonepe.app")
@@ -824,4 +800,275 @@ fun launchPhonePeOrUpiMandates(context: Context, upiId: String): Boolean {
             false
         }
     }
+}
+
+fun buildPlanUpiPaymentIntent(
+    tier: SubscriptionPlanTier,
+    cycle: BillingCycle,
+    txnRef: String
+): Intent {
+    val quote = SubscriptionCatalog.quoteFor(tier, cycle)
+    val amountDecimal = "${quote.dueTodayInr}.00"
+    val note = "UtsavBhasha ${tier.title} ${quote.effectiveCycle.label}"
+    val upiUri = Uri.Builder()
+        .scheme("upi")
+        .authority("pay")
+        .appendQueryParameter("pa", MerchantUpiConfig.LOCKED_UPI_ID)
+        .appendQueryParameter("pn", MerchantUpiConfig.LOCKED_MERCHANT_NAME)
+        .appendQueryParameter("am", amountDecimal)
+        .appendQueryParameter("cu", "INR")
+        .appendQueryParameter("tr", txnRef)
+        .appendQueryParameter("tn", note)
+        .build()
+    return Intent(Intent.ACTION_VIEW, upiUri)
+}
+
+@Composable
+fun PlanUpiPaymentDialog(
+    tier: SubscriptionPlanTier,
+    cycle: BillingCycle,
+    onPaymentVerified: (SubscriptionPlanTier, BillingCycle) -> Unit,
+    onShowMessage: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val quote = remember(tier, cycle) { SubscriptionCatalog.quoteFor(tier, cycle) }
+    val txnRef = remember(tier, cycle) { MerchantUpiConfig.generateTransactionRef(tier) }
+    var statusNote by remember(tier, cycle) { mutableStateOf<String?>(null) }
+    val isFreeTrialStart = quote.dueTodayInr == 0
+
+    val upiLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { activityResult ->
+        val rawResponse = activityResult.data?.getStringExtra("response")
+            ?: activityResult.data?.dataString
+        when (MerchantUpiConfig.parseUpiResponseStatus(rawResponse)) {
+            UpiPaymentCallbackStatus.SUCCESS -> {
+                onPaymentVerified(tier, quote.effectiveCycle)
+            }
+            UpiPaymentCallbackStatus.SUBMITTED -> {
+                statusNote = "पेमेंट प्रोसेस हो रहा है — कन्फर्म होने पर नीचे 'पेमेंट सत्यापित करें' दबाएं।"
+            }
+            UpiPaymentCallbackStatus.FAILURE -> {
+                statusNote = "UPI पेमेंट पूरा नहीं हो सका। कृपया पुनः प्रयास करें।"
+            }
+            UpiPaymentCallbackStatus.CANCELLED -> {
+                if (activityResult.resultCode == Activity.RESULT_OK && rawResponse.isNullOrBlank()) {
+                    statusNote = "यदि आपका पेमेंट सफल हो गया है, तो नीचे 'मैंने पेमेंट कर दिया — प्लान चालू करें' दबाएं।"
+                } else {
+                    statusNote = "पेमेंट रद्द किया गया या पूरा नहीं हुआ।"
+                }
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Lock,
+                    contentDescription = null,
+                    tint = Color(0xFF15803D)
+                )
+                Text(
+                    text = if (isFreeTrialStart) {
+                        "5-Day Trial सक्रिय करें"
+                    } else {
+                        "सुरक्षित UPI पेमेंट"
+                    },
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = tier.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = if (isFreeTrialStart) {
+                                    "5 दिन फ्री • बाद में ₹249 / 3 महीने"
+                                } else {
+                                    quote.effectiveCycle.label
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = if (isFreeTrialStart) "₹0 आज" else SubscriptionCatalog.formatInr(quote.dueTodayInr),
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+
+                // Locked Merchant Details — non-editable
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("locked_upi_card")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = MerchantUpiConfig.LOCKED_MERCHANT_NAME,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "UPI ID: ${MerchantUpiConfig.LOCKED_UPI_ID} (Verified & Locked)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                cm?.setPrimaryClip(ClipData.newPlainText("UPI ID", MerchantUpiConfig.LOCKED_UPI_ID))
+                                onShowMessage("UPI ID कॉपी की गई: ${MerchantUpiConfig.LOCKED_UPI_ID}")
+                            },
+                            modifier = Modifier.testTag("copy_locked_upi_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ContentCopy,
+                                contentDescription = "Copy UPI ID"
+                            )
+                        }
+                    }
+                }
+
+                if (!isFreeTrialStart) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White)
+                            .padding(10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.phonepe_merchant_qr),
+                            contentDescription = "PhonePe QR for ${MerchantUpiConfig.LOCKED_MERCHANT_NAME}",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(180.dp)
+                                .testTag("merchant_qr_image")
+                        )
+                        Text(
+                            text = "PhonePe / GPay / Paytm से स्कैन करें या नीचे बटन दबाएं",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF334155),
+                            textAlign = TextAlign.Center
+                        )
+                    }
+
+                    Button(
+                        onClick = {
+                            val intent = buildPlanUpiPaymentIntent(tier, quote.effectiveCycle, txnRef)
+                            val chooser = Intent.createChooser(intent, "UPI ऐप से पेमेंट करें")
+                            try {
+                                upiLauncher.launch(chooser)
+                            } catch (_: Exception) {
+                                statusNote = "इस डिवाइस पर UPI ऐप नहीं मिला — ऊपर PhonePe QR स्कैन करें या UPI ID कॉपी करके पेमेंट करें।"
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("launch_upi_pay_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AccountBalanceWallet,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "PhonePe / UPI ऐप से पेमेंट करें (${SubscriptionCatalog.formatInr(quote.dueTodayInr)})",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                if (!statusNote.isNullOrBlank()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = statusNote.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = { onPaymentVerified(tier, quote.effectiveCycle) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("confirm_upi_payment_button")
+                ) {
+                    Text(
+                        text = if (isFreeTrialStart) {
+                            "अभी 5-Day Trial शुरू करें (₹0 आज)"
+                        } else {
+                            "मैंने पेमेंट कर दिया — प्लान चालू करें"
+                        },
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("dismiss_upi_payment_dialog")
+            ) {
+                Text("बंद करें")
+            }
+        }
+    )
 }

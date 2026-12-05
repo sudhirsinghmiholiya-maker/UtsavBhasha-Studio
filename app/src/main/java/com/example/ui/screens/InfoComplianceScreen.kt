@@ -53,7 +53,6 @@ import com.example.model.SubscriptionPlanTier
 import com.example.model.uiStrings
 import com.example.ui.ComplianceDocType
 import com.example.ui.components.ActiveSubscriptionStatusCard
-import com.example.ui.components.CancelAutoPayConfirmDialog
 import com.example.ui.components.DemoPlanSwitcherCard
 import com.example.ui.components.MultiTierPricingSection
 
@@ -64,14 +63,10 @@ fun InfoComplianceScreen(
     upiId: String,
     activeSubscription: ActiveSubscriptionState,
     selectedBillingCycle: BillingCycle,
-    showCancelAutoPayDialog: Boolean,
     activeComplianceDoc: ComplianceDocType?,
     onSelectBillingCycle: (BillingCycle) -> Unit,
     onActivatePlanImmediate: (SubscriptionPlanTier, BillingCycle) -> Unit,
     onDemoSwitchPlan: (SubscriptionPlanTier, BillingCycle) -> Unit,
-    onRequestCancelAutoPay: () -> Unit,
-    onConfirmCancelAutoPay: () -> Unit,
-    onDismissCancelAutoPay: () -> Unit,
     onOpenLanguageSheet: () -> Unit,
     onOpenBrandKitScreen: () -> Unit,
     onOpenComplianceDoc: (ComplianceDocType?) -> Unit,
@@ -87,13 +82,12 @@ fun InfoComplianceScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Active Plan & PhonePe / UPI Auto-Pay Mandate Card
+        // 1. Active Plan & PhonePe / UPI Mandate Card
         ActiveSubscriptionStatusCard(
             selectedLanguage = selectedLanguage,
             isProUnlocked = isProUnlocked,
             upiId = upiId,
             activeSubscription = activeSubscription,
-            onRequestCancelAutoPay = onRequestCancelAutoPay,
             onShowMessage = onShowMessage
         )
 
@@ -157,7 +151,7 @@ fun InfoComplianceScreen(
         ComplianceRowCard(
             icon = Icons.Default.CurrencyRupee,
             title = "Refund & Cancellation Policy",
-            subtitle = "Renewal cancellation, duplicate payment 5–7 day refund & SLA",
+            subtitle = "Digital purchase terms, renewal policy & billing support",
             tag = "refund_cancellation_row",
             onClick = { onOpenComplianceDoc(ComplianceDocType.REFUND_CANCELLATION) }
         )
@@ -256,14 +250,6 @@ fun InfoComplianceScreen(
                 )
             }
         }
-    }
-
-    if (showCancelAutoPayDialog) {
-        CancelAutoPayConfirmDialog(
-            activeSubscription = activeSubscription,
-            onConfirmCancelAutoPay = onConfirmCancelAutoPay,
-            onDismiss = onDismissCancelAutoPay
-        )
     }
 
     if (activeComplianceDoc != null) {

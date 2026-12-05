@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Collections
@@ -66,13 +67,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.ai.AiScenario
+import com.example.ai.IndianQuickPreset
+import com.example.ai.IndianQuickPresets
 import com.example.data.TemplateCatalog
+import com.example.data.UpcomingFestivalCalendar
+import com.example.model.ActiveSubscriptionState
 import com.example.model.BrandKitProfile
 import com.example.model.GalleryFilterCategory
 import com.example.model.PosterAspectRatio
 import com.example.model.PosterDraft
 import com.example.model.PosterTemplate
 import com.example.model.SavedPosterDraft
+import com.example.model.ShopBusinessType
 import com.example.model.StudioLanguage
 import com.example.model.uiStrings
 import com.example.ui.components.PosterPreviewCanvas
@@ -84,15 +91,20 @@ fun TemplateSelectionScreen(
     searchQuery: String,
     activeTemplateId: String,
     isProUnlocked: Boolean,
+    activeSubscription: ActiveSubscriptionState = ActiveSubscriptionState(),
     isWideScreen: Boolean,
     brandKit: BrandKitProfile,
     savedDrafts: List<SavedPosterDraft>,
+    selectedShopType: ShopBusinessType?,
     onSelectLanguage: (StudioLanguage) -> Unit,
     onOpenAllLanguages: () -> Unit,
     onSelectGalleryFilter: (GalleryFilterCategory) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onResetFilters: () -> Unit,
     onSelectTemplate: (PosterTemplate) -> Unit,
+    onOpenTemplateById: (String) -> Unit,
+    onSelectShopType: (ShopBusinessType) -> Unit,
+    onSelectQuickPreset: (IndianQuickPreset) -> Unit,
     onOpenBrandKitSheet: () -> Unit,
     onOpenBulkCreate: () -> Unit,
     onSelectSavedDraft: (SavedPosterDraft) -> Unit,
@@ -139,6 +151,7 @@ fun TemplateSelectionScreen(
         item(span = { GridItemSpan(columns) }) {
             BrandKitHomeCard(
                 brandKit = brandKit,
+                hasMultiShopAccess = activeSubscription.hasMultiBrandSwitcherAccess(),
                 onOpenBrandKitSheet = onOpenBrandKitSheet
             )
         }
@@ -147,7 +160,33 @@ fun TemplateSelectionScreen(
         item(span = { GridItemSpan(columns) }) {
             BulkCreateEntryCard(
                 language = selectedLanguage,
+                hasBulkCreateAccess = activeSubscription.hasBulkCreateAccess(),
                 onOpenBulkCreate = onOpenBulkCreate
+            )
+        }
+
+        // 3c. Upcoming Festivals & Life Occasions Calendar Strip
+        item(span = { GridItemSpan(columns) }) {
+            UpcomingOccasionsSpotlightStrip(
+                language = selectedLanguage,
+                onOpenTemplateById = onOpenTemplateById
+            )
+        }
+
+        // 3d. Instant 1-Tap Business & Festival Presets Strip
+        item(span = { GridItemSpan(columns) }) {
+            InstantQuickPresetsStrip(
+                language = selectedLanguage,
+                onSelectQuickPreset = onSelectQuickPreset
+            )
+        }
+
+        // 3e. 1-Tap Shop Business Category Launcher
+        item(span = { GridItemSpan(columns) }) {
+            ShopTypeQuickStrip(
+                language = selectedLanguage,
+                selectedShopType = selectedShopType,
+                onSelectShopType = onSelectShopType
             )
         }
 
@@ -290,7 +329,7 @@ fun TemplateSelectionScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "${templates.size} layouts",
+                        text = "${templates.size} designs • ${TemplateCatalog.allTemplates.size} total",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -458,6 +497,7 @@ private fun TemplateOfTheDayCard(
 @Composable
 private fun BrandKitHomeCard(
     brandKit: BrandKitProfile,
+    hasMultiShopAccess: Boolean,
     onOpenBrandKitSheet: () -> Unit
 ) {
     val primaryColor = Color(brandKit.primaryColorArgb.toInt())
@@ -511,9 +551,10 @@ private fun BrandKitHomeCard(
                 )
                 Text(
                     text = if (brandKit.isConfigured) {
-                        "${brandKit.brandName.ifBlank { "Brand Kit Ready" }} • ${brandKit.preferredFontStyle.label}"
+                        "${brandKit.brandName.ifBlank { "Brand Kit Ready" }} • " +
+                            if (hasMultiShopAccess) "4-Shop Switcher ✓" else "1 प्रोफ़ाइल फ्री (Standard में 4)"
                     } else {
-                        "Save logo, colors & font once for 1-tap apply"
+                        "1 दुकान प्रोफ़ाइल फ्री • Standard में 4 दुकानें सेव"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -540,6 +581,7 @@ private fun BrandKitHomeCard(
 @Composable
 private fun BulkCreateEntryCard(
     language: StudioLanguage,
+    hasBulkCreateAccess: Boolean,
     onOpenBulkCreate: () -> Unit
 ) {
     Card(
@@ -576,7 +618,11 @@ private fun BulkCreateEntryCard(
 
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "Bulk Create (एक साथ कई पोस्टर)",
+                    text = if (hasBulkCreateAccess) {
+                        "Bulk Create (एक साथ कई पोस्टर) ✓"
+                    } else {
+                        "Bulk Create • Pro / 5-Day Trial"
+                    },
                     fontFamily = language.fontFamily,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
@@ -597,7 +643,205 @@ private fun BulkCreateEntryCard(
                     .height(48.dp)
                     .testTag("open_bulk_create_button")
             ) {
-                Text("Create 3–10", fontWeight = FontWeight.Bold)
+                Text(if (hasBulkCreateAccess) "Create 3–10" else "Try Bulk", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun InstantQuickPresetsStrip(
+    language: StudioLanguage,
+    onSelectQuickPreset: (IndianQuickPreset) -> Unit
+) {
+    val featuredPresets = remember {
+        IndianQuickPresets.presetsFor(AiScenario.SHOP_OFFER) +
+            IndianQuickPresets.presetsFor(AiScenario.EVENT_INVITE).take(2) +
+            IndianQuickPresets.presetsFor(AiScenario.FESTIVAL_WISH).take(4)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Bolt,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "1-टैप रेडी पोस्टर • तुरंत एडिट करें",
+                    fontFamily = language.fontFamily,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Text(
+                text = "Instant",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(featuredPresets, key = { it.id }) { preset ->
+                val copy = preset.copyFor(language)
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .testTag("home_quick_preset_${preset.id}")
+                        .clickable { onSelectQuickPreset(preset) }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(text = preset.emoji, fontSize = 18.sp)
+                        Column {
+                            Text(
+                                text = copy.chipLabel,
+                                fontFamily = language.fontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = copy.badge,
+                                fontFamily = language.fontFamily,
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpcomingOccasionsSpotlightStrip(
+    language: StudioLanguage,
+    onOpenTemplateById: (String) -> Unit
+) {
+    val occasions = remember(language) {
+        UpcomingFestivalCalendar.occasionsFor(language)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "आने वाले त्योहार व शुभ अवसर",
+                fontFamily = language.fontFamily,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "Engagement • शादी • त्योहार",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.tertiary,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(occasions, key = { it.id }) { item ->
+                Surface(
+                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .testTag("occasion_chip_${item.id}")
+                        .clickable { onOpenTemplateById(item.templateId) }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(text = item.emoji, fontSize = 18.sp)
+                        Column {
+                            Text(
+                                text = item.title,
+                                fontFamily = language.fontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = item.tag,
+                                fontFamily = language.fontFamily,
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShopTypeQuickStrip(
+    language: StudioLanguage,
+    selectedShopType: ShopBusinessType?,
+    onSelectShopType: (ShopBusinessType) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "अपने व्यापार के हिसाब से पोस्टर चुनें",
+                fontFamily = language.fontFamily,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "Shop-Wise",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.secondary,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(ShopBusinessType.entries, key = { it.id }) { shopType ->
+                val isSelected = selectedShopType == shopType
+                FilterChip(
+                    selected = isSelected,
+                    onClick = { onSelectShopType(shopType) },
+                    label = {
+                        Text(
+                            text = "${shopType.emoji} ${if (language == StudioLanguage.ENGLISH) shopType.label else shopType.hindiLabel}",
+                            fontFamily = language.fontFamily,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                        )
+                    },
+                    modifier = Modifier.testTag("shop_type_chip_${shopType.id}")
+                )
             }
         }
     }

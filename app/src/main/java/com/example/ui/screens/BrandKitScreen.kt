@@ -78,11 +78,17 @@ import com.example.model.BrandKitProfile
 import com.example.model.BrandLogoPlaceholderIcon
 import com.example.model.BrandSwatchColor
 import com.example.model.PosterFontStyle
+import com.example.model.ShopBusinessType
 
 @Composable
 fun BrandKitScreen(
     initialProfile: BrandKitProfile,
     isBrandKitAppliedInEditor: Boolean,
+    hasMultiBrandAccess: Boolean = true,
+    onOpenProUpgrade: () -> Unit = {},
+    savedProfiles: List<BrandKitProfile> = emptyList(),
+    onSelectSavedProfile: (BrandKitProfile) -> Unit = {},
+    onDeleteSavedProfile: (String) -> Unit = {},
     onSaveBrandKit: (BrandKitProfile) -> Unit,
     onSaveAndApplyToEditor: (BrandKitProfile) -> Unit,
     modifier: Modifier = Modifier
@@ -105,6 +111,7 @@ fun BrandKitScreen(
     var placeholderLabel by remember(initialProfile) { mutableStateOf(initialProfile.logoPlaceholderLabel) }
     var placeholderIcon by remember(initialProfile) { mutableStateOf(initialProfile.logoPlaceholderIcon) }
     var useLogoPlaceholder by remember(initialProfile) { mutableStateOf(initialProfile.useLogoPlaceholderWhenEmpty) }
+    var businessType by remember(initialProfile) { mutableStateOf(initialProfile.businessType) }
 
     val logoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -138,7 +145,8 @@ fun BrandKitScreen(
         preferredFontStyle = preferredFont,
         logoPlaceholderLabel = placeholderLabel.trim(),
         logoPlaceholderIcon = placeholderIcon,
-        useLogoPlaceholderWhenEmpty = useLogoPlaceholder
+        useLogoPlaceholderWhenEmpty = useLogoPlaceholder,
+        businessType = businessType
     )
 
     val hasUnsavedChanges = draftProfile != initialProfile
@@ -180,8 +188,13 @@ fun BrandKitScreen(
                 ) {
                     BrandKitConfigCards(
                         profile = draftProfile,
+                        hasMultiBrandAccess = hasMultiBrandAccess,
+                        onOpenProUpgrade = onOpenProUpgrade,
+                        savedProfiles = savedProfiles,
                         primaryHexText = primaryHexText,
                         secondaryHexText = secondaryHexText,
+                        onSelectSavedProfile = onSelectSavedProfile,
+                        onDeleteSavedProfile = onDeleteSavedProfile,
                         onPrimarySwatchClick = { argb ->
                             primaryColorArgb = argb
                             primaryHexText = BrandColorPresets.formatHex(argb)
@@ -216,6 +229,7 @@ fun BrandKitScreen(
                         onBrandNameChange = { brandName = it },
                         onPhoneChange = { phone = it },
                         onAddressChange = { addressOrTagline = it },
+                        onBusinessTypeSelect = { businessType = it },
                         onPreferredFontSelect = { preferredFont = it },
                         onResetDefaults = {
                             val defaults = BrandKitProfile()
@@ -231,6 +245,7 @@ fun BrandKitScreen(
                             placeholderLabel = defaults.logoPlaceholderLabel
                             placeholderIcon = defaults.logoPlaceholderIcon
                             useLogoPlaceholder = defaults.useLogoPlaceholderWhenEmpty
+                            businessType = defaults.businessType
                         }
                     )
                 }
@@ -254,8 +269,13 @@ fun BrandKitScreen(
 
                 BrandKitConfigCards(
                     profile = draftProfile,
+                    hasMultiBrandAccess = hasMultiBrandAccess,
+                    onOpenProUpgrade = onOpenProUpgrade,
+                    savedProfiles = savedProfiles,
                     primaryHexText = primaryHexText,
                     secondaryHexText = secondaryHexText,
+                    onSelectSavedProfile = onSelectSavedProfile,
+                    onDeleteSavedProfile = onDeleteSavedProfile,
                     onPrimarySwatchClick = { argb ->
                         primaryColorArgb = argb
                         primaryHexText = BrandColorPresets.formatHex(argb)
@@ -290,6 +310,7 @@ fun BrandKitScreen(
                     onBrandNameChange = { brandName = it },
                     onPhoneChange = { phone = it },
                     onAddressChange = { addressOrTagline = it },
+                    onBusinessTypeSelect = { businessType = it },
                     onPreferredFontSelect = { preferredFont = it },
                     onResetDefaults = {
                         val defaults = BrandKitProfile()
@@ -305,6 +326,7 @@ fun BrandKitScreen(
                         placeholderLabel = defaults.logoPlaceholderLabel
                         placeholderIcon = defaults.logoPlaceholderIcon
                         useLogoPlaceholder = defaults.useLogoPlaceholderWhenEmpty
+                        businessType = defaults.businessType
                     }
                 )
             }
@@ -572,8 +594,13 @@ private fun BrandKitLivePreviewCard(
 @Composable
 private fun BrandKitConfigCards(
     profile: BrandKitProfile,
+    hasMultiBrandAccess: Boolean,
+    onOpenProUpgrade: () -> Unit,
+    savedProfiles: List<BrandKitProfile>,
     primaryHexText: String,
     secondaryHexText: String,
+    onSelectSavedProfile: (BrandKitProfile) -> Unit,
+    onDeleteSavedProfile: (String) -> Unit,
     onPrimarySwatchClick: (Long) -> Unit,
     onPrimaryHexChange: (String) -> Unit,
     onSecondarySwatchClick: (Long) -> Unit,
@@ -587,9 +614,83 @@ private fun BrandKitConfigCards(
     onBrandNameChange: (String) -> Unit,
     onPhoneChange: (String) -> Unit,
     onAddressChange: (String) -> Unit,
+    onBusinessTypeSelect: (ShopBusinessType) -> Unit,
     onPreferredFontSelect: (PosterFontStyle) -> Unit,
     onResetDefaults: () -> Unit
 ) {
+    if (savedProfiles.isNotEmpty() || !hasMultiBrandAccess) {
+        Card(
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (hasMultiBrandAccess) {
+                            "Saved Shop Profiles (1-टैप स्विच • max 4)"
+                        } else {
+                            "1 प्रोफ़ाइल फ्री • 4 दुकानें (Standard+)"
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (!hasMultiBrandAccess) {
+                        TextButton(
+                            onClick = onOpenProUpgrade,
+                            modifier = Modifier.testTag("unlock_multi_brand_button")
+                        ) {
+                            Text("Standard लें")
+                        }
+                    }
+                }
+                if (savedProfiles.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        savedProfiles.forEachIndexed { idx, saved ->
+                            val isCurrent = saved.brandName.equals(profile.brandName, ignoreCase = true)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                FilterChip(
+                                    selected = isCurrent,
+                                    onClick = { onSelectSavedProfile(saved) },
+                                    label = {
+                                        Text("${saved.businessType.emoji} ${saved.brandName}")
+                                    },
+                                    modifier = Modifier.testTag("switch_brand_profile_$idx")
+                                )
+                                TextButton(
+                                    onClick = { onDeleteSavedProfile(saved.brandName) },
+                                    modifier = Modifier.testTag("delete_brand_profile_$idx")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Delete,
+                                        contentDescription = "Delete profile ${saved.brandName}",
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // 1. Primary & Secondary Brand Colors Card
     Card(
         shape = RoundedCornerShape(18.dp),
@@ -941,6 +1042,26 @@ private fun BrandKitConfigCards(
                         .weight(1f)
                         .testTag("brand_kit_address_input")
                 )
+            }
+
+            Text(
+                text = "Shop / Business Category (व्यापार श्रेणी)",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                ShopBusinessType.entries.forEach { type ->
+                    FilterChip(
+                        selected = profile.businessType == type,
+                        onClick = { onBusinessTypeSelect(type) },
+                        label = { Text("${type.emoji} ${type.label}") },
+                        modifier = Modifier.testTag("brand_kit_business_${type.id}")
+                    )
+                }
             }
 
             Text(

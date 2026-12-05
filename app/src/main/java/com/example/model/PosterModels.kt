@@ -62,6 +62,60 @@ enum class PosterFontStyle(val id: String, val label: String) {
     MODERN_BOLD("modern_bold", "Modern Bold")
 }
 
+enum class PosterTextScale(
+    val id: String,
+    val label: String,
+    val multiplier: Float
+) {
+    COMPACT("compact", "Compact", 0.88f),
+    STANDARD("standard", "Standard", 1.0f),
+    LARGE_BOLD("large", "Large Bold", 1.15f)
+}
+
+object OfferStampPresets {
+    val all = listOf(
+        "20% OFF",
+        "50% छूट",
+        "बंपर सेल 🔥",
+        "फ्री डिलीवरी",
+        "FLAT ₹100 OFF",
+        "नया स्टॉक",
+        "Call Now 📞",
+        "Limited Time"
+    )
+}
+
+object CallToActionPresets {
+    val all = listOf(
+        "WhatsApp पर ऑर्डर करें 📱",
+        "फ़्री होम डिलीवरी 🛵",
+        "अभी कॉल करें 📞",
+        "₹499 से शुरू 🏷️",
+        "सीमित समय ऑफ़र ⏳",
+        "100% शुद्ध व ताज़ा ✨"
+    )
+}
+
+enum class ShopBusinessType(
+    val id: String,
+    val emoji: String,
+    val label: String,
+    val hindiLabel: String,
+    val suggestedTemplateId: String,
+    val suggestedOfferStamp: String,
+    val suggestedCta: String
+) {
+    GENERAL("general", "🏪", "General Store", "जनरल / सभी दुकान", "discount_sale", "बंपर सेल 🔥", "अभी कॉल करें 📞"),
+    KIRANA("kirana", "🛒", "Kirana & Ration", "किराना व राशन", "kirana_rate_list", "ताज़ा स्टॉक", "फ़्री होम डिलीवरी 🛵"),
+    CLOTHING("clothing", "👗", "Garments & Saree", "कपड़ा व साड़ी", "garments_fashion_sale", "20% OFF", "नया कलेक्शन देखें ✨"),
+    JEWELLERY("jewellery", "💍", "Jewellers & Gold", "ज्वेलर्स", "jewellery_festive_offer", "मेकिंग पर छूट", "अभी विज़िट करें ✨"),
+    SWEETS("sweets", "🍬", "Sweets & Bakery", "मिठाई व बेकरी", "sweets_bakery_fresh", "100% शुद्ध देसी घी", "WhatsApp पर ऑर्डर करें 📱"),
+    MOBILE("mobile", "📱", "Mobile & Electronics", "मोबाइल व इलेक्ट्रॉनिक्स", "mobile_electronics_deal", "0% EMI उपलब्ध", "अभी कॉल करें 📞"),
+    SALON("salon", "💇", "Salon & Parlour", "सैलून व पार्लर", "salon_parlour_combo", "फ़ैमिली कॉम्बो", "अपॉइंटमेंट बुक करें 📞"),
+    COACHING("coaching", "📚", "Coaching & School", "कोचिंग व ट्यूशन", "coaching_admission_open", "नया बैच शुरू", "आज ही रजिस्ट्रेशन करें 📞"),
+    MEDICAL("medical", "🩺", "Medical & Clinic", "मेडिकल व क्लिनिक", "medical_clinic_service", "24x7 सहायता", "फ़्री होम डिलीवरी 🛵")
+}
+
 enum class PosterBackdropStyle(val id: String, val label: String) {
     MANDALA_FRAME("mandala", "Mandala"),
     FESTIVE_BANNER("banner", "Festive Diya"),
@@ -130,6 +184,24 @@ enum class MoodPreset(
         themeId = "neon_pop",
         fontStyle = PosterFontStyle.MODERN_BOLD,
         backdropStyle = PosterBackdropStyle.MINIMAL_BORDER,
+        photoShapeMode = PhotoShapeMode.ROUNDED
+    ),
+    ROYAL_EMERALD(
+        id = "royal_emerald",
+        label = "Emerald Gold",
+        emoji = "🌿",
+        themeId = "emerald_gold",
+        fontStyle = PosterFontStyle.CLASSIC,
+        backdropStyle = PosterBackdropStyle.MANDALA_FRAME,
+        photoShapeMode = PhotoShapeMode.CIRCLE
+    ),
+    VELVET_LUXE(
+        id = "velvet_luxe",
+        label = "Velvet Luxe",
+        emoji = "💎",
+        themeId = "velvet_crimson",
+        fontStyle = PosterFontStyle.CLASSIC,
+        backdropStyle = PosterBackdropStyle.MANDALA_FRAME,
         photoShapeMode = PhotoShapeMode.ROUNDED
     )
 }
@@ -249,6 +321,39 @@ object PosterThemes {
             bodyColor = Color(0xFFE0F2FE),
             footerBg = Color(0xFF020617),
             footerTextColor = Color(0xFF67E8F9)
+        ),
+        PosterTheme(
+            id = "emerald_gold",
+            name = "Emerald Gold",
+            gradientStart = Color(0xFF064E3B),
+            gradientEnd = Color(0xFF047857),
+            accentColor = Color(0xFFFBBF24),
+            titleColor = Color(0xFFECFDF5),
+            bodyColor = Color(0xFFD1FAE5),
+            footerBg = Color(0xFF022C22),
+            footerTextColor = Color(0xFFFDE68A)
+        ),
+        PosterTheme(
+            id = "turquoise_festive",
+            name = "Turquoise",
+            gradientStart = Color(0xFF164E63),
+            gradientEnd = Color(0xFF0E7490),
+            accentColor = Color(0xFFFDBA74),
+            titleColor = Color(0xFFFFFFFF),
+            bodyColor = Color(0xFFCFFAFE),
+            footerBg = Color(0xFF083344),
+            footerTextColor = Color(0xFFFFEDD5)
+        ),
+        PosterTheme(
+            id = "velvet_crimson",
+            name = "Velvet Royal",
+            gradientStart = Color(0xFF4C0519),
+            gradientEnd = Color(0xFF881337),
+            accentColor = Color(0xFFFDE68A),
+            titleColor = Color(0xFFFFF1F2),
+            bodyColor = Color(0xFFFECDD3),
+            footerBg = Color(0xFF2D0410),
+            footerTextColor = Color(0xFFFEF3C7)
         )
     )
 
@@ -371,7 +476,8 @@ data class BrandKitProfile(
     val preferredFontStyle: PosterFontStyle = PosterFontStyle.CLASSIC,
     val logoPlaceholderLabel: String = "",
     val logoPlaceholderIcon: BrandLogoPlaceholderIcon = BrandLogoPlaceholderIcon.STOREFRONT,
-    val useLogoPlaceholderWhenEmpty: Boolean = true
+    val useLogoPlaceholderWhenEmpty: Boolean = true,
+    val businessType: ShopBusinessType = ShopBusinessType.GENERAL
 ) {
     val isConfigured: Boolean
         get() = brandName.isNotBlank() ||
@@ -380,7 +486,8 @@ data class BrandKitProfile(
             !logoUri.isNullOrBlank() ||
             logoPlaceholderLabel.isNotBlank() ||
             primaryColorArgb != 0xFF8E1C1AL ||
-            secondaryColorArgb != 0xFFFBBF24L
+            secondaryColorArgb != 0xFFFBBF24L ||
+            businessType != ShopBusinessType.GENERAL
 
     fun resolvedPlaceholderMonogram(): String {
         if (logoPlaceholderLabel.isNotBlank()) return logoPlaceholderLabel.trim().take(4).uppercase()
@@ -473,7 +580,10 @@ data class PosterDraft(
     val appliedMoodId: String? = null,
     val isBrandKitApplied: Boolean = false,
     val logoPlaceholderLabel: String? = null,
-    val logoPlaceholderIcon: BrandLogoPlaceholderIcon? = null
+    val logoPlaceholderIcon: BrandLogoPlaceholderIcon? = null,
+    val offerStamp: String = "",
+    val textScale: PosterTextScale = PosterTextScale.STANDARD,
+    val ctaBannerText: String = ""
 ) {
     fun resolvedWidthPx(): Int =
         if (aspectRatio == PosterAspectRatio.CUSTOM) customWidthPx.coerceIn(512, 2160)

@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -180,6 +181,7 @@ fun PosterPreviewCanvas(
             // Main Poster Content
             val vPad = if (isWideBanner) (14 * scale).dp else (22 * scale).dp
             val hPad = if (isWideBanner) (24 * scale).dp else (22 * scale).dp
+            val textMult = draft.textScale.multiplier
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -191,7 +193,8 @@ fun PosterPreviewCanvas(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Spacer(modifier = Modifier.height((if (isWideBanner) 2f else 4f * scale).dp))
+                    val topOffset = if (draft.offerStamp.isNotBlank()) (20f * scale) else if (isWideBanner) 2f else (4f * scale)
+                    Spacer(modifier = Modifier.height(topOffset.dp))
 
                     if (draft.badge.isNotBlank()) {
                         val badgeTextColor = if (theme.accentColor.luminance() < 0.45f) {
@@ -311,7 +314,7 @@ fun PosterPreviewCanvas(
                         !hasVisualLogoSlot -> 21f
                         else -> 18f
                     }
-                    val titleSizeSp = baseTitleSp * scale
+                    val titleSizeSp = baseTitleSp * scale * textMult
                     Text(
                         text = draft.title,
                         color = theme.titleColor,
@@ -333,24 +336,55 @@ fun PosterPreviewCanvas(
                     )
                     Spacer(modifier = Modifier.height(((if (isWideBanner) 4 else 8) * scale).dp))
 
+                    val msgFontSp = (if (isWideBanner) 11.5f else 12.5f) * scale * textMult
+                    val msgLineHeightSp = (if (isWideBanner) 16f else 18f) * scale * textMult
                     Text(
                         text = draft.message,
                         color = theme.bodyColor,
                         fontFamily = fontFamily,
                         fontWeight = FontWeight.Normal,
-                        fontSize = ((if (isWideBanner) 11.5f else 12.5f) * scale).sp,
-                        lineHeight = ((if (isWideBanner) 16f else 18f) * scale).sp,
+                        fontSize = msgFontSp.sp,
+                        lineHeight = msgLineHeightSp.sp,
                         textAlign = TextAlign.Center,
                         maxLines = if (isWideBanner) 2 else 4,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                // Bottom Footer + Optional Watermark
+                // Bottom CTA Strip + Footer + Optional Watermark
                 Column(
-                    horizontalAlignment = Alignment.End,
+                    horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.fillMaxWidth()
                 ) {
+                    if (draft.ctaBannerText.isNotBlank()) {
+                        val ctaTextColor = if (theme.accentColor.luminance() < 0.45f) {
+                            Color.White
+                        } else {
+                            theme.footerBg
+                        }
+                        Surface(
+                            color = theme.accentColor,
+                            shape = RoundedCornerShape(50),
+                            shadowElevation = 2.dp,
+                            modifier = Modifier.testTag("cta_banner_preview")
+                        ) {
+                            Text(
+                                text = draft.ctaBannerText,
+                                color = ctaTextColor,
+                                fontFamily = fontFamily,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = (10.5f * scale).sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(
+                                    horizontal = (14 * scale).dp,
+                                    vertical = (4 * scale).dp
+                                )
+                            )
+                        }
+                        Spacer(modifier = Modifier.height((5 * scale).dp))
+                    }
+
                     Surface(
                         color = theme.footerBg.copy(alpha = 0.94f),
                         shape = RoundedCornerShape((10 * scale).dp),
@@ -413,6 +447,43 @@ fun PosterPreviewCanvas(
                             )
                         }
                     }
+                }
+            }
+
+            if (draft.offerStamp.isNotBlank()) {
+                val stampBg = if (theme.isLightBackground) {
+                    theme.footerBg
+                } else {
+                    Color(0xFF111827).copy(alpha = 0.92f)
+                }
+                val stampTextColor = if (theme.isLightBackground) {
+                    Color(0xFFFDE68A)
+                } else {
+                    theme.accentColor
+                }
+                Surface(
+                    color = stampBg,
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.2.dp, theme.accentColor),
+                    shadowElevation = 4.dp,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = (14 * scale).dp, end = (16 * scale).dp)
+                        .testTag("offer_stamp_preview")
+                ) {
+                    Text(
+                        text = draft.offerStamp,
+                        color = stampTextColor,
+                        fontFamily = fontFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = (9.5f * scale).sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(
+                            horizontal = (10 * scale).dp,
+                            vertical = (4 * scale).dp
+                        )
+                    )
                 }
             }
         }

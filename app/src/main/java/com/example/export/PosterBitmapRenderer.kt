@@ -151,8 +151,22 @@ object PosterBitmapRenderer {
         // Load exact bundled Indian script Typeface
         val baseTypeface = loadLanguageTypeface(context, language, draft.fontStyle)
         val boldTypeface = Typeface.create(baseTypeface, Typeface.BOLD)
+        val textScaleMult = draft.textScale.multiplier
 
         var cursorY = (if (draft.backdropStyle == PosterBackdropStyle.FESTIVE_BANNER) 84f else 80f) * scale
+        if (draft.offerStamp.isNotBlank()) {
+            drawOfferStampPill(
+                canvas = canvas,
+                width = width.toFloat(),
+                scale = scale,
+                stampText = draft.offerStamp,
+                typeface = boldTypeface,
+                isLightBackground = theme.isLightBackground,
+                footerBgArgb = theme.footerBg.toArgb(),
+                accentColorArgb = theme.accentColor.toArgb()
+            )
+            cursorY += 36f * scale
+        }
 
         // 4. Top Badge Pill
         if (draft.badge.isNotBlank()) {
@@ -308,10 +322,11 @@ object PosterBitmapRenderer {
             cursorY += (if (isWideBanner) 14f else 26f) * scale
         }
 
-        // Reserve bottom space for shop footer + optional watermark
+        // Reserve bottom space for CTA ribbon + shop footer + optional watermark
         val footerHeight = (if (isWideBanner) 165f else 200f) * scale
         val footerBottomMargin = 58f * scale
-        val maxContentBottom = height - footerHeight - footerBottomMargin - 20f * scale
+        val ctaExtraReserve = if (draft.ctaBannerText.isNotBlank()) 64f * scale else 0f
+        val maxContentBottom = height - footerHeight - footerBottomMargin - ctaExtraReserve - 20f * scale
 
         // 6. Main Title
         val baseTitleSize = when {
@@ -320,7 +335,7 @@ object PosterBitmapRenderer {
             !hasVisualLogoSlot -> 66f
             else -> 56f
         }
-        val titleSize = baseTitleSize * scale
+        val titleSize = baseTitleSize * scale * textScaleMult
         val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.titleColor.toArgb()
             textSize = titleSize
@@ -357,7 +372,7 @@ object PosterBitmapRenderer {
         val availableMsgHeight = max(90f, maxContentBottom - cursorY)
         val messagePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.bodyColor.toArgb()
-            textSize = (if (availableMsgHeight > 220f * scale && !isWideBanner) 38f else 33f) * scale
+            textSize = (if (availableMsgHeight > 220f * scale && !isWideBanner) 38f else 33f) * scale * textScaleMult
             typeface = baseTypeface
         }
         val msgLayout = StaticLayout.Builder
@@ -372,10 +387,25 @@ object PosterBitmapRenderer {
         msgLayout.draw(canvas)
         canvas.restore()
 
+        // 7b. Optional CTA Ribbon right above Footer
+        val footerTopY = height - footerBottomMargin - footerHeight
+        if (draft.ctaBannerText.isNotBlank()) {
+            drawCtaBannerPill(
+                canvas = canvas,
+                width = width.toFloat(),
+                scale = scale,
+                footerTopY = footerTopY,
+                ctaText = draft.ctaBannerText,
+                typeface = boldTypeface,
+                accentColorArgb = theme.accentColor.toArgb(),
+                footerBgArgb = theme.footerBg.toArgb()
+            )
+        }
+
         // 8. Shop / Owner Footer Card
         val footerRect = RectF(
             64f * scale,
-            height - footerBottomMargin - footerHeight,
+            footerTopY,
             width - 64f * scale,
             height - footerBottomMargin
         )
@@ -468,6 +498,102 @@ object PosterBitmapRenderer {
         }
 
         return bitmap
+    }
+
+    private fun drawOfferStampPill(
+        canvas: Canvas,
+        width: Float,
+        scale: Float,
+        stampText: String,
+        typeface: Typeface,
+        isLightBackground: Boolean,
+        footerBgArgb: Int,
+        accentColorArgb: Int
+    ) {
+        val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (isLightBackground) 0xFFFDE68A.toInt() else accentColorArgb
+            textSize = 27f * scale
+            this.typeface = typeface
+        }
+        val maxStampWidth = width * 0.44f
+        val ellipsized = TextUtils.ellipsize(
+            stampText,
+            textPaint,
+            maxStampWidth,
+            TextUtils.TruncateAt.END
+        ).toString()
+        val textW = textPaint.measureText(ellipsized)
+        val pillH = 52f * scale
+        val pillW = textW + 46f * scale
+        val right = width - 58f * scale
+        val top = 54f * scale
+        val rect = RectF(right - pillW, top, right, top + pillH)
+
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (isLightBackground) footerBgArgb else 0xEB111827.toInt()
+        }
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = accentColorArgb
+            strokeWidth = 3f * scale
+        }
+        canvas.drawRoundRect(rect, pillH / 2f, pillH / 2f, bgPaint)
+        canvas.drawRoundRect(rect, pillH / 2f, pillH / 2f, borderPaint)
+
+        val fm = textPaint.fontMetrics
+        canvas.drawText(
+            ellipsized,
+            rect.centerX() - textW / 2f,
+            rect.centerY() - (fm.ascent + fm.descent) / 2f,
+            textPaint
+        )
+    }
+
+    private fun drawCtaBannerPill(
+        canvas: Canvas,
+        width: Float,
+        scale: Float,
+        footerTopY: Float,
+        ctaText: String,
+        typeface: Typeface,
+        accentColorArgb: Int,
+        footerBgArgb: Int
+    ) {
+        val textColor = if (ColorUtils.calculateLuminance(accentColorArgb) < 0.45) {
+            0xFFFFFFFF.toInt()
+        } else {
+            footerBgArgb
+        }
+        val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = textColor
+            textSize = 28f * scale
+            this.typeface = typeface
+        }
+        val maxWidth = width - 180f * scale
+        val ellipsized = TextUtils.ellipsize(
+            ctaText,
+            textPaint,
+            maxWidth,
+            TextUtils.TruncateAt.END
+        ).toString()
+        val textW = textPaint.measureText(ellipsized)
+        val pillW = min(width - 130f * scale, textW + 64f * scale)
+        val pillH = 52f * scale
+        val left = (width - pillW) / 2f
+        val bottom = footerTopY - 14f * scale
+        val rect = RectF(left, bottom - pillH, left + pillW, bottom)
+
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = accentColorArgb
+        }
+        canvas.drawRoundRect(rect, pillH / 2f, pillH / 2f, bgPaint)
+        val fm = textPaint.fontMetrics
+        canvas.drawText(
+            ellipsized,
+            rect.centerX() - textW / 2f,
+            rect.centerY() - (fm.ascent + fm.descent) / 2f,
+            textPaint
+        )
     }
 
     private fun drawMandalaDecoration(canvas: Canvas, width: Float, height: Float, accentColor: Int) {
@@ -641,19 +767,32 @@ object PosterBitmapRenderer {
     ): String {
         if (!aiWhatsappCaption.isNullOrBlank()) {
             return buildString {
+                if (draft.offerStamp.isNotBlank() && !aiWhatsappCaption.contains(draft.offerStamp)) {
+                    appendLine("🏷️ ${draft.offerStamp}")
+                }
                 append(aiWhatsappCaption.trim())
                 if (draft.phone.isNotBlank() && !aiWhatsappCaption.contains(draft.phone)) {
                     appendLine()
                     append("📞 ${draft.phone}")
                 }
+                if (draft.ctaBannerText.isNotBlank() && !aiWhatsappCaption.contains(draft.ctaBannerText)) {
+                    appendLine()
+                    append("👉 ${draft.ctaBannerText}")
+                }
             }
         }
         return buildString {
+            if (draft.offerStamp.isNotBlank()) {
+                appendLine("🏷️ *${draft.offerStamp}*")
+            }
             if (draft.title.isNotBlank()) {
                 appendLine("*${draft.title}*")
             }
             if (draft.message.isNotBlank()) {
                 appendLine(draft.message)
+            }
+            if (draft.ctaBannerText.isNotBlank()) {
+                appendLine("👉 *${draft.ctaBannerText}*")
             }
             if (draft.ownerOrShopName.isNotBlank()) {
                 appendLine()
@@ -800,7 +939,7 @@ object PosterBitmapRenderer {
         }
     }
 
-    private fun copyCaptionToClipboard(context: Context, caption: String) {
+    fun copyCaptionToClipboard(context: Context, caption: String) {
         if (caption.isBlank()) return
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
         clipboard.setPrimaryClip(ClipData.newPlainText("UtsavBhasha Caption", caption))

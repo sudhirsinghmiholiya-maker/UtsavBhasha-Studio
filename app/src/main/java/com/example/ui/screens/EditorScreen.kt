@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Lock
@@ -82,14 +83,17 @@ import com.example.ai.IndianQuickPreset
 import com.example.export.PosterBitmapRenderer.ShareTarget
 import com.example.model.BrandKitProfile
 import com.example.model.BrandLogoPlaceholderIcon
+import com.example.model.CallToActionPresets
 import com.example.model.ExportImageFormat
 import com.example.model.MoodPreset
+import com.example.model.OfferStampPresets
 import com.example.model.PhotoCropMode
 import com.example.model.PhotoShapeMode
 import com.example.model.PosterAspectRatio
 import com.example.model.PosterBackdropStyle
 import com.example.model.PosterDraft
 import com.example.model.PosterFontStyle
+import com.example.model.PosterTextScale
 import com.example.model.PosterThemes
 import com.example.model.StudioLanguage
 import com.example.model.uiStrings
@@ -105,6 +109,7 @@ fun EditorScreen(
     draft: PosterDraft,
     language: StudioLanguage,
     isProUnlocked: Boolean,
+    hasCustomUltraHdAccess: Boolean = isProUnlocked,
     brandKit: BrandKitProfile,
     selectedExportFormat: ExportImageFormat,
     aiTopic: String,
@@ -122,6 +127,8 @@ fun EditorScreen(
     onUpdateTitle: (String) -> Unit,
     onUpdateMessage: (String) -> Unit,
     onUpdateBadge: (String) -> Unit,
+    onUpdateOfferStamp: (String) -> Unit,
+    onUpdateCtaBanner: (String) -> Unit,
     onUpdateOwnerName: (String) -> Unit,
     onUpdatePhone: (String) -> Unit,
     onUpdateAddress: (String) -> Unit,
@@ -130,6 +137,7 @@ fun EditorScreen(
     onUpdatePhotoShapeMode: (PhotoShapeMode) -> Unit,
     onUpdateTheme: (String) -> Unit,
     onUpdateFontStyle: (PosterFontStyle) -> Unit,
+    onUpdateTextScale: (PosterTextScale) -> Unit,
     onUpdateBackdropStyle: (PosterBackdropStyle) -> Unit,
     onUpdateAspectRatio: (PosterAspectRatio) -> Unit,
     onUpdateCustomDimensions: (Int, Int) -> Unit,
@@ -148,6 +156,7 @@ fun EditorScreen(
     onMoreAiIdeas: () -> Unit,
     onUseAiBundleOnPoster: () -> Unit,
     onCaptionCopied: () -> Unit,
+    onCopyPosterCaption: () -> Unit,
     onOpenAiSettings: () -> Unit,
     onSaveAiSettings: (apiKey: String, modelName: String, useFirebaseCloudAi: Boolean) -> Unit,
     onDismissAiSettings: () -> Unit,
@@ -204,7 +213,9 @@ fun EditorScreen(
                         selectedExportFormat = selectedExportFormat,
                         isExporting = isExporting,
                         onSelectExportFormat = onSelectExportFormat,
+                        onUpdateAspectRatio = onUpdateAspectRatio,
                         onSaveDraft = onSaveDraft,
+                        onCopyPosterCaption = onCopyPosterCaption,
                         onToggleWatermark = onToggleWatermark,
                         onDownloadPoster = onDownloadPoster,
                         onShareToTarget = onShareToTarget,
@@ -221,6 +232,7 @@ fun EditorScreen(
                         draft = draft,
                         language = language,
                         brandKit = brandKit,
+                        hasCustomUltraHdAccess = hasCustomUltraHdAccess,
                         aiTopic = aiTopic,
                         aiTone = aiTone,
                         aiScenario = aiScenario,
@@ -237,6 +249,8 @@ fun EditorScreen(
                         onUpdateTitle = onUpdateTitle,
                         onUpdateMessage = onUpdateMessage,
                         onUpdateBadge = onUpdateBadge,
+                        onUpdateOfferStamp = onUpdateOfferStamp,
+                        onUpdateCtaBanner = onUpdateCtaBanner,
                         onUpdateOwnerName = onUpdateOwnerName,
                         onUpdatePhone = onUpdatePhone,
                         onUpdateAddress = onUpdateAddress,
@@ -246,6 +260,7 @@ fun EditorScreen(
                         onUpdatePhotoShapeMode = onUpdatePhotoShapeMode,
                         onUpdateTheme = onUpdateTheme,
                         onUpdateFontStyle = onUpdateFontStyle,
+                        onUpdateTextScale = onUpdateTextScale,
                         onUpdateBackdropStyle = onUpdateBackdropStyle,
                         onUpdateAspectRatio = onUpdateAspectRatio,
                         onUpdateCustomDimensions = onUpdateCustomDimensions,
@@ -278,7 +293,9 @@ fun EditorScreen(
                     selectedExportFormat = selectedExportFormat,
                     isExporting = isExporting,
                     onSelectExportFormat = onSelectExportFormat,
+                    onUpdateAspectRatio = onUpdateAspectRatio,
                     onSaveDraft = onSaveDraft,
+                    onCopyPosterCaption = onCopyPosterCaption,
                     onToggleWatermark = onToggleWatermark,
                     onDownloadPoster = onDownloadPoster,
                     onShareToTarget = onShareToTarget,
@@ -289,6 +306,7 @@ fun EditorScreen(
                     draft = draft,
                     language = language,
                     brandKit = brandKit,
+                    hasCustomUltraHdAccess = hasCustomUltraHdAccess,
                     aiTopic = aiTopic,
                     aiTone = aiTone,
                     aiScenario = aiScenario,
@@ -305,6 +323,8 @@ fun EditorScreen(
                     onUpdateTitle = onUpdateTitle,
                     onUpdateMessage = onUpdateMessage,
                     onUpdateBadge = onUpdateBadge,
+                    onUpdateOfferStamp = onUpdateOfferStamp,
+                    onUpdateCtaBanner = onUpdateCtaBanner,
                     onUpdateOwnerName = onUpdateOwnerName,
                     onUpdatePhone = onUpdatePhone,
                     onUpdateAddress = onUpdateAddress,
@@ -314,6 +334,7 @@ fun EditorScreen(
                     onUpdatePhotoShapeMode = onUpdatePhotoShapeMode,
                     onUpdateTheme = onUpdateTheme,
                     onUpdateFontStyle = onUpdateFontStyle,
+                    onUpdateTextScale = onUpdateTextScale,
                     onUpdateBackdropStyle = onUpdateBackdropStyle,
                     onUpdateAspectRatio = onUpdateAspectRatio,
                     onUpdateCustomDimensions = onUpdateCustomDimensions,
@@ -343,6 +364,7 @@ fun EditorScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CanvasPreviewAndExportSection(
     draft: PosterDraft,
@@ -351,7 +373,9 @@ private fun CanvasPreviewAndExportSection(
     selectedExportFormat: ExportImageFormat,
     isExporting: Boolean,
     onSelectExportFormat: (ExportImageFormat) -> Unit,
+    onUpdateAspectRatio: (PosterAspectRatio) -> Unit,
     onSaveDraft: () -> Unit,
+    onCopyPosterCaption: () -> Unit,
     onToggleWatermark: (Boolean) -> Unit,
     onDownloadPoster: (ExportImageFormat) -> Unit,
     onShareToTarget: (ShareTarget) -> Unit,
@@ -364,6 +388,33 @@ private fun CanvasPreviewAndExportSection(
         language = language,
         modifier = Modifier.testTag("poster_canvas_preview")
     )
+
+    // 1-Tap Quick Size Switcher (Status / Post / Portrait / Banner) directly below preview
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        listOf(
+            PosterAspectRatio.STORY to "9:16 Status",
+            PosterAspectRatio.SQUARE to "1:1 Post",
+            PosterAspectRatio.PORTRAIT to "4:5 Portrait",
+            PosterAspectRatio.BANNER to "16:9 Banner"
+        ).forEach { (ratio, chipLabel) ->
+            FilterChip(
+                selected = draft.aspectRatio == ratio,
+                onClick = { onUpdateAspectRatio(ratio) },
+                label = {
+                    Text(
+                        text = chipLabel,
+                        fontWeight = if (draft.aspectRatio == ratio) FontWeight.Bold else FontWeight.Medium,
+                        fontSize = 12.sp
+                    )
+                },
+                modifier = Modifier.testTag("quick_resize_${ratio.id}")
+            )
+        }
+    }
 
     // Watermark + Format + Export + Save Draft + Direct Share card
     Card(
@@ -553,6 +604,22 @@ private fun CanvasPreviewAndExportSection(
                 }
             }
 
+            OutlinedButton(
+                onClick = onCopyPosterCaption,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("copy_poster_caption_button")
+            ) {
+                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(17.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Copy WhatsApp Caption (टेक्स्ट कॉपी करें)",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
             if (!isProUnlocked) {
                 TextButton(
                     onClick = onOpenProUnlock,
@@ -579,6 +646,7 @@ private fun EditorControlsSection(
     draft: PosterDraft,
     language: StudioLanguage,
     brandKit: BrandKitProfile,
+    hasCustomUltraHdAccess: Boolean,
     aiTopic: String,
     aiTone: AiTone,
     aiScenario: AiScenario?,
@@ -595,6 +663,8 @@ private fun EditorControlsSection(
     onUpdateTitle: (String) -> Unit,
     onUpdateMessage: (String) -> Unit,
     onUpdateBadge: (String) -> Unit,
+    onUpdateOfferStamp: (String) -> Unit,
+    onUpdateCtaBanner: (String) -> Unit,
     onUpdateOwnerName: (String) -> Unit,
     onUpdatePhone: (String) -> Unit,
     onUpdateAddress: (String) -> Unit,
@@ -604,6 +674,7 @@ private fun EditorControlsSection(
     onUpdatePhotoShapeMode: (PhotoShapeMode) -> Unit,
     onUpdateTheme: (String) -> Unit,
     onUpdateFontStyle: (PosterFontStyle) -> Unit,
+    onUpdateTextScale: (PosterTextScale) -> Unit,
     onUpdateBackdropStyle: (PosterBackdropStyle) -> Unit,
     onUpdateAspectRatio: (PosterAspectRatio) -> Unit,
     onUpdateCustomDimensions: (Int, Int) -> Unit,
@@ -783,6 +854,74 @@ private fun EditorControlsSection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("editor_badge_input")
+            )
+
+            Text(
+                text = "Offer / Promo Stamp (ऑफ़र स्टैम्प)",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FilterChip(
+                    selected = draft.offerStamp.isBlank(),
+                    onClick = { onUpdateOfferStamp("") },
+                    label = { Text("None") },
+                    modifier = Modifier.testTag("offer_chip_clear")
+                )
+                OfferStampPresets.all.forEachIndexed { index, stamp ->
+                    FilterChip(
+                        selected = draft.offerStamp == stamp,
+                        onClick = { onUpdateOfferStamp(stamp) },
+                        label = { Text(stamp) },
+                        modifier = Modifier.testTag("offer_chip_$index")
+                    )
+                }
+            }
+            OutlinedTextField(
+                value = draft.offerStamp,
+                onValueChange = onUpdateOfferStamp,
+                label = { Text("Custom Stamp (e.g. 20% OFF, फ्री डिलीवरी)") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("offer_stamp_input")
+            )
+
+            Text(
+                text = "CTA Highlight Strip (ऑर्डर / कॉल पट्टी)",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FilterChip(
+                    selected = draft.ctaBannerText.isBlank(),
+                    onClick = { onUpdateCtaBanner("") },
+                    label = { Text("None") },
+                    modifier = Modifier.testTag("cta_chip_clear")
+                )
+                CallToActionPresets.all.forEachIndexed { index, cta ->
+                    FilterChip(
+                        selected = draft.ctaBannerText == cta,
+                        onClick = { onUpdateCtaBanner(cta) },
+                        label = { Text(cta) },
+                        modifier = Modifier.testTag("cta_chip_$index")
+                    )
+                }
+            }
+            OutlinedTextField(
+                value = draft.ctaBannerText,
+                onValueChange = onUpdateCtaBanner,
+                label = { Text("Custom CTA Strip (e.g. WhatsApp पर ऑर्डर करें 📱)") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("cta_banner_input")
             )
 
             OutlinedTextField(
@@ -1063,6 +1202,23 @@ private fun EditorControlsSection(
                 }
             }
 
+            // Text size / readability scale
+            Text(
+                text = "Text Size (टेक्स्ट साइज़)",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PosterTextScale.entries.forEach { scaleOpt ->
+                    FilterChip(
+                        selected = draft.textScale == scaleOpt,
+                        onClick = { onUpdateTextScale(scaleOpt) },
+                        label = { Text(scaleOpt.label) },
+                        modifier = Modifier.testTag("text_scale_${scaleOpt.id}")
+                    )
+                }
+            }
+
             // Backdrop style
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PosterBackdropStyle.entries.forEach { backdrop ->
@@ -1086,10 +1242,15 @@ private fun EditorControlsSection(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 PosterAspectRatio.entries.forEach { ratio ->
+                    val label = if (ratio == PosterAspectRatio.CUSTOM && !hasCustomUltraHdAccess) {
+                        "${ratio.label} (Pro)"
+                    } else {
+                        ratio.label
+                    }
                     FilterChip(
                         selected = draft.aspectRatio == ratio,
                         onClick = { onUpdateAspectRatio(ratio) },
-                        label = { Text(ratio.label) },
+                        label = { Text(label) },
                         modifier = Modifier.testTag("ratio_${ratio.id}")
                     )
                 }

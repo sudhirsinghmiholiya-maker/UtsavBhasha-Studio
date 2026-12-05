@@ -61,11 +61,11 @@ object CompliancePolicies {
                 2. Subscription Plans & Transparent Pricing (INR)
                 • Free Starter: ₹0 — Preview and export standard posters with a small badge and non-intrusive bottom banner.
                 • Micro-Pack: ₹9 — 24-hour pass for up to 5 watermark-free HD exports.
-                • 5-Day Trial: ₹0 upfront for 5 days, continuing into Standard 3-Month plan (₹249).
+                • 5-Day Trial: ₹0 upfront for 5 days, continuing into Standard 3-Month plan (₹249) unless the mandate is cancelled directly in your PhonePe / UPI app beforehand.
                 • Starter: ₹49 (1 Month) | ₹129 (3 Months) | ₹399 (1 Year) — Watermark-free HD PNG/JPG, 27+ festivals, Magic Remix.
                 • Standard: ₹99 (1 Month) | ₹249 (3 Months) | ₹799 (1 Year) — Starter features + Ad-Free + Brand Kit auto-apply.
                 • Pro Bundle: ₹199 (1 Month) | ₹399 (3 Months) | ₹1,199 (1 Year) — Standard features + Bulk Create (3–10 posters) + Priority HD export.
-                All prices are listed in Indian Rupees (INR). Applicable payment rules apply per selected cycle; merchant UPI: $upiId.
+                All prices are listed in Indian Rupees (INR). Once a plan is purchased or activated, there is no in-app cancellation and no refund; future renewals can only be stopped directly via your PhonePe / UPI app Mandates section. Merchant UPI: $upiId.
 
                 3. User Content & Acceptable Use
                 You are solely responsible for logos, images, business phone numbers, and offer claims placed in your posters. Content that is unlawful, defamatory, deceptive, or infringes third-party trademarks/copyrights is prohibited.
@@ -85,23 +85,18 @@ object CompliancePolicies {
             body = """
                 Effective Date: $LAST_UPDATED
                 Merchant: $PROPRIETOR_NAME ($MERCHANT_BRAND)
-                UPI / Billing Support Email: $SUPPORT_EMAIL
+                Verified UPI: $upiId
+                Billing Support Email: $SUPPORT_EMAIL
 
-                1. Cancellation Policy (Stop Future Renewals Anytime)
-                • Users may cancel an active subscription renewal or trial anytime prior to the next billing date using "रिन्यूअल बंद करें" inside the "जानकारी व प्रो" (Info & Pro) tab, or directly via PhonePe / UPI Mandates.
-                • Upon cancellation, no future renewal charge will be billed, and your paid/trial features continue uninterrupted until the end of your current active period.
+                1. Strict No-In-App Cancellation & Direct UPI Mandate Control
+                • Once any plan or trial is purchased/activated inside $MERCHANT_BRAND, there is NO cancel button or cancellation option inside the app.
+                • To stop future recurring renewals before the next billing date, you must directly cancel your recurring mandate inside your PhonePe / UPI app's Mandates / Subscriptions section. Only when you directly cancel the mandate in your UPI / PhonePe app will future renewals stop.
 
-                2. Digital Product Refund Policy
-                • $MERCHANT_BRAND provides instant digital software unlocks (watermark removal, Ad-Free studio, Brand Kit, Bulk Create). Once a plan or pack is activated and digital features/downloads are unlocked, purchases are generally non-refundable.
+                2. Strict No-Refund Policy
+                • $MERCHANT_BRAND provides instant digital software unlocks (watermark removal, Ad-Free studio, Brand Kit, Bulk Create). Once a plan or pack is purchased or activated, ALL SALES ARE FINAL AND NON-REFUNDABLE.
 
-                3. Exceptions — Full Refund Eligibility (100% Protection)
-                You are eligible for a full refund if:
-                a) Money was debited from your bank/UPI ($upiId) more than once for the same order (duplicate payment), OR
-                b) Amount was debited during checkout but the plan failed to activate due to a verified technical error and remains unresolved within 24 hours of reporting.
-
-                4. Refund Processing Timeline
-                • To request a refund for a duplicate or failed transaction, email $SUPPORT_EMAIL within 7 days with your transaction reference number, UTR, registered phone/email, and payment screenshot.
-                • Approved refunds are processed back to the original UPI / bank payment method within 5–7 business days.
+                3. Technical Activation Assistance
+                • If funds were debited at $upiId and your plan failed to unlock inside the app, email $SUPPORT_EMAIL with your Transaction Reference ID, UTR number, and payment screenshot within 7 days for technical activation support.
             """.trimIndent()
         )
 
@@ -143,7 +138,7 @@ object CompliancePolicies {
                 • Bulk Create: Tap "Bulk Create (एक साथ कई पोस्टर)" on the Templates screen to select 3–10 festivals/occasions, auto-apply your Brand Kit, and download or share all ready-made posters.
                 • Save Brand Kit: Define your primary & secondary colors, font style, shop info, and logo in the Brand Kit tab for 1-tap branding everywhere.
                 • AI Text & Fun Shayari: Choose a tone (including Fun & Shayari) or tap one of 27+ festival Quick Presets in Studio.
-                • Plans & Support: Pick 1 महीना, 3 महीने, or 1 साल in Info & Pro, complete secure UPI payment, or use "रिन्यूअल बंद करें" anytime.
+                • Plans & Renewals: Pick 1 महीना, 3 महीने, or 1 साल in Info & Pro and complete secure UPI payment. Once activated, plans are non-refundable and cannot be cancelled inside the app; manage or cancel future renewals directly from your PhonePe / UPI app's Mandates section.
             """.trimIndent()
         )
 }

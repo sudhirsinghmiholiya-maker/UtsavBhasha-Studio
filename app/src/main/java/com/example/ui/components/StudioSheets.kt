@@ -175,13 +175,9 @@ fun ProUnlockSheet(
     upiId: String,
     activeSubscription: ActiveSubscriptionState,
     selectedBillingCycle: BillingCycle,
-    showCancelAutoPayDialog: Boolean,
     onSelectBillingCycle: (BillingCycle) -> Unit,
     onActivatePlan: (SubscriptionPlanTier, BillingCycle) -> Unit,
     onDemoSwitchPlan: (SubscriptionPlanTier, BillingCycle) -> Unit,
-    onRequestCancelAutoPay: () -> Unit,
-    onConfirmCancelAutoPay: () -> Unit,
-    onDismissCancelAutoPay: () -> Unit,
     onShowMessage: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -234,7 +230,6 @@ fun ProUnlockSheet(
                 isProUnlocked = isProUnlocked,
                 upiId = upiId,
                 activeSubscription = activeSubscription,
-                onRequestCancelAutoPay = onRequestCancelAutoPay,
                 onShowMessage = onShowMessage
             )
 
@@ -253,13 +248,5 @@ fun ProUnlockSheet(
                 onDemoSwitchPlan = onDemoSwitchPlan
             )
         }
-    }
-
-    if (showCancelAutoPayDialog) {
-        CancelAutoPayConfirmDialog(
-            activeSubscription = activeSubscription,
-            onConfirmCancelAutoPay = onConfirmCancelAutoPay,
-            onDismiss = onDismissCancelAutoPay
-        )
     }
 }

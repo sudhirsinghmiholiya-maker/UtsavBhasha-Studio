@@ -32,8 +32,10 @@ import com.example.model.PosterBackdropStyle
 import com.example.model.PosterDraft
 import com.example.model.PosterFontStyle
 import com.example.model.PosterTemplate
+import com.example.model.PosterTextScale
 import com.example.model.PosterThemes
 import com.example.model.SavedPosterDraft
+import com.example.model.ShopBusinessType
 import com.example.model.StudioLanguage
 import com.example.model.SubscriptionCatalog
 import com.example.model.SubscriptionPlanTier
@@ -93,6 +95,8 @@ data class StudioUiState(
     val hasManualTextEdits: Boolean = false,
     val preferences: StudioPreferences = StudioPreferences(),
     val brandKit: BrandKitProfile = BrandKitProfile(),
+    val savedBrandProfiles: List<BrandKitProfile> = emptyList(),
+    val selectedShopType: ShopBusinessType? = null,
     val savedDrafts: List<SavedPosterDraft> = emptyList(),
     val activeSavedDraftId: String? = null,
     val showBrandKitSheet: Boolean = false,
@@ -114,7 +118,7 @@ data class StudioUiState(
     val showProUnlockSheet: Boolean = false,
     val showBulkCreateDialog: Boolean = false,
     val selectedBillingCycle: BillingCycle = BillingCycle.THREE_MONTHS,
-    val showCancelAutoPayDialog: Boolean = false,
+    val planActivatedNotice: ActiveSubscriptionState? = null,
     val pendingPlanMandate: PendingPlanMandate? = null,
     val activeComplianceDoc: ComplianceDocType? = null,
     val mandateLedger: List<RecurringMandateRecord> = emptyList()
@@ -141,7 +145,10 @@ internal val curatedRemixRecipes = listOf(
     RemixRecipe("gulal_rose", PosterBackdropStyle.FESTIVE_BANNER, PosterFontStyle.MODERN_BOLD, PhotoShapeMode.CIRCLE),
     RemixRecipe("minimal_slate", PosterBackdropStyle.MINIMAL_BORDER, PosterFontStyle.MODERN_BOLD, PhotoShapeMode.ROUNDED),
     RemixRecipe("bold_desi", PosterBackdropStyle.FESTIVE_BANNER, PosterFontStyle.MODERN_BOLD, PhotoShapeMode.ROUNDED),
-    RemixRecipe("neon_pop", PosterBackdropStyle.MINIMAL_BORDER, PosterFontStyle.MODERN_BOLD, PhotoShapeMode.CIRCLE)
+    RemixRecipe("neon_pop", PosterBackdropStyle.MINIMAL_BORDER, PosterFontStyle.MODERN_BOLD, PhotoShapeMode.CIRCLE),
+    RemixRecipe("emerald_gold", PosterBackdropStyle.MANDALA_FRAME, PosterFontStyle.CLASSIC, PhotoShapeMode.CIRCLE),
+    RemixRecipe("turquoise_festive", PosterBackdropStyle.MINIMAL_BORDER, PosterFontStyle.MODERN_BOLD, PhotoShapeMode.ROUNDED),
+    RemixRecipe("velvet_crimson", PosterBackdropStyle.FESTIVE_BANNER, PosterFontStyle.CLASSIC, PhotoShapeMode.ROUNDED)
 )
 
 class StudioViewModel(application: Application) : AndroidViewModel(application) {
@@ -198,6 +205,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             prefsRepo.brandKit.collect { kit ->
                 _uiState.update { current ->
                     current.copy(brandKit = kit)
+                }
+            }
+        }
+        viewModelScope.launch {
+            prefsRepo.savedBrandProfiles.collect { profiles ->
+                _uiState.update { current ->
+                    current.copy(savedBrandProfiles = profiles)
                 }
             }
         }
@@ -306,11 +320,31 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun openTemplateById(templateId: String) {
+        val template = TemplateCatalog.findById(templateId)
+        openTemplateInEditor(template)
+    }
+
+    fun selectShopTypeAndOpenSuggestedTemplate(shopType: ShopBusinessType) {
+        val template = TemplateCatalog.findById(shopType.suggestedTemplateId)
+        openTemplateInEditor(template)
+        _uiState.update { current ->
+            current.copy(
+                selectedShopType = shopType,
+                draft = current.draft.copy(
+                    offerStamp = current.draft.offerStamp.ifBlank { shopType.suggestedOfferStamp },
+                    ctaBannerText = current.draft.ctaBannerText.ifBlank { shopType.suggestedCta }
+                ),
+                snackbarMessage = "${shopType.emoji} ${shopType.hindiLabel} टेम्पलेट तैयार!"
+            )
+        }
+    }
+
     fun openTemplateInEditor(template: PosterTemplate) {
         preBrandKitSnapshot = null
         _uiState.update { current ->
             val prefs = current.preferences
-            val draft = TemplateCatalog.createDraftFromTemplate(
+            val baseDraft = TemplateCatalog.createDraftFromTemplate(
                 template = template,
                 language = current.selectedLanguage,
                 savedName = prefs.savedShopName,
@@ -319,6 +353,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 savedLogoUri = prefs.savedLogoUri,
                 isProUnlocked = prefs.isProUnlocked
             )
+            val draft = if (template.id == "flash_sale_offer") {
+                baseDraft.copy(offerStamp = "20% OFF")
+            } else {
+                baseDraft
+            }
             val defaultTone = when (template.category) {
                 TemplateCategory.GREETINGS -> AiTone.FRIENDLY
                 TemplateCategory.FESTIVALS -> AiTone.FESTIVE
@@ -362,6 +401,16 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun saveCurrentDraft() {
         val state = _uiState.value
+        val maxDrafts = state.preferences.activeSubscription.maxSavedDraftsAllowed()
+        if (state.activeSavedDraftId == null && state.savedDrafts.size >= maxDrafts) {
+            _uiState.update {
+                it.copy(
+                    showProUnlockSheet = true,
+                    snackbarMessage = "आपके प्लान में $maxDrafts Saved Drafts की सीमा पूरी हो गई — अनलिमिटेड Drafts के लिए Standard (₹99+) चुनें!"
+                )
+            }
+            return
+        }
         val draftId = state.activeSavedDraftId ?: UUID.randomUUID().toString()
         val label = state.draft.title.ifBlank { state.draft.badge }.ifBlank { "Untitled Poster" }
         val entry = SavedPosterDraft(
@@ -409,6 +458,24 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun updateBadge(badge: String) {
         _uiState.update {
             it.copy(draft = it.draft.copy(badge = badge), hasManualTextEdits = true)
+        }
+    }
+
+    fun updateOfferStamp(stamp: String) {
+        _uiState.update {
+            it.copy(draft = it.draft.copy(offerStamp = stamp.take(24)))
+        }
+    }
+
+    fun updateCtaBanner(cta: String) {
+        _uiState.update {
+            it.copy(draft = it.draft.copy(ctaBannerText = cta.take(40)))
+        }
+    }
+
+    fun updateTextScale(scale: PosterTextScale) {
+        _uiState.update {
+            it.copy(draft = it.draft.copy(textScale = scale))
         }
     }
 
@@ -477,12 +544,33 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun updateAspectRatio(aspectRatio: PosterAspectRatio) {
+        val current = _uiState.value
+        if (aspectRatio == PosterAspectRatio.CUSTOM &&
+            !current.preferences.activeSubscription.hasCustomUltraHdAccess()
+        ) {
+            _uiState.update {
+                it.copy(
+                    showProUnlockSheet = true,
+                    snackbarMessage = "Custom 2160px प्रिंट साइज Pro Bundle (₹199+) या 5-Day Trial में उपलब्ध है!"
+                )
+            }
+            return
+        }
         _uiState.update {
             it.copy(draft = it.draft.copy(aspectRatio = aspectRatio))
         }
     }
 
     fun updateCustomDimensions(widthPx: Int, heightPx: Int) {
+        if (!_uiState.value.preferences.activeSubscription.hasCustomUltraHdAccess()) {
+            _uiState.update {
+                it.copy(
+                    showProUnlockSheet = true,
+                    snackbarMessage = "Custom 2160px प्रिंट साइज Pro Bundle (₹199+) या 5-Day Trial में उपलब्ध है!"
+                )
+            }
+            return
+        }
         _uiState.update {
             it.copy(
                 draft = it.draft.copy(
@@ -556,8 +644,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun saveBrandKit(profile: BrandKitProfile, applyNow: Boolean = false) {
+        val maxProfiles = _uiState.value.preferences.activeSubscription.maxBrandProfilesAllowed()
         viewModelScope.launch {
-            prefsRepo.saveBrandKit(profile)
+            prefsRepo.saveBrandKit(profile, maxProfiles = maxProfiles)
             _uiState.update { current ->
                 val nextDraft = if (applyNow || current.draft.isBrandKitApplied) {
                     applyKitToDraft(current.draft, profile)
@@ -640,9 +729,54 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun switchBrandProfile(profile: BrandKitProfile) {
+        val currentState = _uiState.value
+        val maxProfiles = currentState.preferences.activeSubscription.maxBrandProfilesAllowed()
+        val isPrimary = currentState.savedBrandProfiles.firstOrNull()?.brandName
+            ?.equals(profile.brandName, ignoreCase = true) == true
+        if (maxProfiles <= 1 && !isPrimary) {
+            _uiState.update {
+                it.copy(
+                    showProUnlockSheet = true,
+                    snackbarMessage = "4 दुकानों का Brand Kit स्विचर Standard (₹99+) व Pro में अनलॉक होता है!"
+                )
+            }
+            return
+        }
+        viewModelScope.launch {
+            prefsRepo.saveBrandKit(profile, maxProfiles = maxProfiles)
+            _uiState.update { current ->
+                val nextDraft = if (current.draft.isBrandKitApplied) {
+                    applyKitToDraft(current.draft, profile)
+                } else {
+                    current.draft
+                }
+                current.copy(
+                    brandKit = profile,
+                    draft = nextDraft,
+                    snackbarMessage = "${profile.brandName.ifBlank { "Saved Profile" }} सक्रिय हो गया!"
+                )
+            }
+        }
+    }
+
+    fun deleteSavedBrandProfile(brandName: String) {
+        viewModelScope.launch {
+            prefsRepo.deleteBrandProfile(brandName)
+            _uiState.update {
+                it.copy(snackbarMessage = "प्रोफ़ाइल \"$brandName\" हटाया गया।")
+            }
+        }
+    }
+
     private fun applyKitToDraft(draft: PosterDraft, kit: BrandKitProfile): PosterDraft {
         val resolvedPhotoUri = kit.logoUri ?: draft.photoUri
         val showPlaceholder = resolvedPhotoUri.isNullOrBlank() && kit.useLogoPlaceholderWhenEmpty
+        val resolvedCta = if (draft.ctaBannerText.isBlank() && kit.businessType != ShopBusinessType.GENERAL) {
+            kit.businessType.suggestedCta
+        } else {
+            draft.ctaBannerText
+        }
         return draft.copy(
             ownerOrShopName = kit.brandName.ifBlank { draft.ownerOrShopName },
             phone = kit.phone.ifBlank { draft.phone },
@@ -654,7 +788,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             appliedMoodId = null,
             isBrandKitApplied = true,
             logoPlaceholderLabel = if (showPlaceholder) kit.resolvedPlaceholderMonogram() else null,
-            logoPlaceholderIcon = if (showPlaceholder) kit.logoPlaceholderIcon else null
+            logoPlaceholderIcon = if (showPlaceholder) kit.logoPlaceholderIcon else null,
+            ctaBannerText = resolvedCta
         )
     }
 
@@ -686,6 +821,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             )
         }
         generateAiBundle(incrementVariation = false)
+    }
+
+    fun openQuickPresetInEditor(preset: IndianQuickPreset) {
+        preBrandKitSnapshot = null
+        _uiState.update { current ->
+            current.copy(activeSavedDraftId = null)
+        }
+        applyQuickPreset(preset)
     }
 
     fun applyQuickPreset(preset: IndianQuickPreset) {
@@ -1028,6 +1171,23 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun copyCurrentCaption(context: Context) {
+        val state = _uiState.value
+        val aiCaption = if (state.generatedBundle != null && state.appliedToPoster) {
+            state.generatedBundle.whatsappCaption
+        } else {
+            null
+        }
+        val caption = PosterBitmapRenderer.buildShareCaption(
+            draft = state.draft,
+            aiWhatsappCaption = aiCaption
+        )
+        PosterBitmapRenderer.copyCaptionToClipboard(context, caption)
+        _uiState.update {
+            it.copy(snackbarMessage = "WhatsApp कैप्शन कॉपी हो गया — कहीं भी पेस्ट करें!")
+        }
+    }
+
     fun shareOnWhatsapp(context: Context) {
         sharePoster(context, PosterBitmapRenderer.ShareTarget.WHATSAPP)
     }
@@ -1178,10 +1338,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 tier == SubscriptionPlanTier.FREE ->
                     "Switched to Free Mode (banner ad & watermark active)."
                 tier == SubscriptionPlanTier.MICRO_PACK ->
-                    "${if (isDemoSwitch) "Demo: " else ""}Micro-Pack (₹9) चालू • 5 पोस्टर 24 घंटे वैध (आगे 3 महीने Starter $renewalAmtStr)।"
+                    "${if (isDemoSwitch) "Demo: " else ""}Micro-Pack (₹9) सक्रिय हो गया • 5 पोस्टर 24 घंटे वैध!"
                 tier == SubscriptionPlanTier.TRIAL_297 -> {
                     val startStr = SubscriptionCatalog.formatDate(newState.activatedAtMillis)
-                    "${if (isDemoSwitch) "Demo: " else ""}5-Day Trial चालू ($startStr – $endStr)! आगे 3 महीने Standard $renewalAmtStr।"
+                    "${if (isDemoSwitch) "Demo: " else ""}5-Day Trial सक्रिय हो गया ($startStr – $endStr)!"
                 }
                 else -> {
                     val quote = SubscriptionCatalog.quoteFor(tier, newState.billingCycle)
@@ -1191,27 +1351,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             _uiState.update { current ->
                 current.copy(
                     draft = current.draft.copy(showWatermark = !unlocked),
+                    planActivatedNotice = if (tier != SubscriptionPlanTier.FREE) newState else null,
                     snackbarMessage = message
                 )
             }
         }
     }
 
-    fun setCancelAutoPayDialogVisible(visible: Boolean) {
-        _uiState.update { it.copy(showCancelAutoPayDialog = visible) }
-    }
-
-    fun confirmCancelAutoPay() {
-        viewModelScope.launch {
-            val updated = subscriptionManager.cancelMandateKeepAccess()
-            val untilStr = SubscriptionCatalog.formatDate(updated.currentPeriodEndMillis)
-            _uiState.update { current ->
-                current.copy(
-                    showCancelAutoPayDialog = false,
-                    snackbarMessage = "रिन्यूअल बंद हो गया। कोई आगामी शुल्क नहीं कटेगा — वर्तमान एक्सेस $untilStr तक सक्रिय रहेगा।"
-                )
-            }
-        }
+    fun dismissPlanActivatedNotice() {
+        _uiState.update { it.copy(planActivatedNotice = null) }
     }
 
     fun showMessage(message: String) {

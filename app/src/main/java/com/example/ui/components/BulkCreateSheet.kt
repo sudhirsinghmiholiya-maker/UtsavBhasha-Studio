@@ -160,12 +160,14 @@ fun BulkCreateDialog(
     savedAddress: String,
     savedLogoUri: String?,
     isProUnlocked: Boolean,
+    hasBulkCreateAccess: Boolean = isProUnlocked,
     isBulkExporting: Boolean,
     onExportSingle: (PosterDraft, ExportImageFormat) -> Unit,
     onExportAll: (List<BulkPosterItem>, ExportImageFormat) -> Unit,
     onShareSingle: (PosterDraft, PosterBitmapRenderer.ShareTarget) -> Unit,
     onEditInStudio: (PosterDraft) -> Unit,
     onOpenBrandKit: () -> Unit,
+    onOpenProUnlock: () -> Unit = {},
     onShowMessage: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -471,9 +473,23 @@ fun BulkCreateDialog(
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.error
                                 )
+                            } else if (!hasBulkCreateAccess) {
+                                Text(
+                                    text = "एक साथ 3–10 पोस्टर बनाना Pro Bundle (₹199/₹399) व 5-Day Trial में शामिल है।",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
                             }
                             Button(
-                                onClick = { showPreviewGallery = true },
+                                onClick = {
+                                    if (hasBulkCreateAccess) {
+                                        showPreviewGallery = true
+                                    } else {
+                                        onDismiss()
+                                        onOpenProUnlock()
+                                    }
+                                },
                                 enabled = selectedIds.size in 3..10,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -483,7 +499,11 @@ fun BulkCreateDialog(
                                 Icon(Icons.Default.AutoAwesome, contentDescription = null)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Generate ${selectedIds.size} Branded Posters",
+                                    text = if (hasBulkCreateAccess) {
+                                        "Generate ${selectedIds.size} Branded Posters"
+                                    } else {
+                                        "Pro / 5-Day Trial से ${selectedIds.size} पोस्टर अनलॉक करें"
+                                    },
                                     fontWeight = FontWeight.Bold
                                 )
                             }

@@ -66,12 +66,14 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.ai.configureAppCheck
+import com.example.billing.PlanNotificationHelper
 import com.example.model.SubscriptionPlanTier
 import com.example.model.uiStrings
 import com.example.ui.StudioViewModel
 import com.example.ui.components.BrandKitSetupSheet
 import com.example.ui.components.BulkCreateDialog
 import com.example.ui.components.LanguageSelectorSheet
+import com.example.ui.components.PlanActivatedNoticeDialog
 import com.example.ui.components.PlanUpiPaymentDialog
 import com.example.ui.components.ProUnlockSheet
 import com.example.ui.components.StudioBannerAd
@@ -124,14 +126,23 @@ fun UtsavBhashaApp(
     val currentRoute = navBackStackEntry?.destination?.route ?: ROUTE_TEMPLATES
     val snackbarHostState = remember { SnackbarHostState() }
     val strings = state.selectedLanguage.uiStrings()
-    val showBannerAd = !state.preferences.isProUnlocked ||
-        state.preferences.activeSubscription.activeTier == SubscriptionPlanTier.STARTER
+    val activeSub = state.preferences.activeSubscription
+    val isStarterBannerMode = activeSub.activeTier == SubscriptionPlanTier.STARTER &&
+        activeSub.isProAccessActive()
+    val showBannerAd = !state.preferences.isProUnlocked || !activeSub.isAdFreeActive()
 
     LaunchedEffect(state.snackbarMessage) {
         val msg = state.snackbarMessage
         if (!msg.isNullOrBlank()) {
             snackbarHostState.showSnackbar(msg)
             viewModel.clearSnackbar()
+        }
+    }
+
+    LaunchedEffect(state.planActivatedNotice) {
+        val notice = state.planActivatedNotice
+        if (notice != null) {
+            PlanNotificationHelper.showPlanActivationNotification(context, notice)
         }
     }
 
@@ -251,10 +262,11 @@ fun UtsavBhashaApp(
             bottomBar = {
                 if (!isWideScreen) {
                     Column {
-                        // Strict Ad Rule: non-intrusive Banner Ad ONLY in Free/Starter mode, zero interstitials/pop-ups
+                        // Strict Ad Rule: non-intrusive Banner Ad in Free Mode and Starter Plan, zero interstitials/pop-ups
                         if (showBannerAd) {
                             StudioBannerAd(
-                                onOpenPro = { viewModel.setProUnlockSheetVisible(true) }
+                                onOpenPro = { viewModel.setProUnlockSheetVisible(true) },
+                                isStarterPlan = isStarterBannerMode
                             )
                         }
                         NavigationBar(
@@ -336,9 +348,11 @@ fun UtsavBhashaApp(
                                     searchQuery = state.searchQuery,
                                     activeTemplateId = state.draft.templateId,
                                     isProUnlocked = state.preferences.isProUnlocked,
+                                    activeSubscription = activeSub,
                                     isWideScreen = isWideScreen,
                                     brandKit = state.brandKit,
                                     savedDrafts = state.savedDrafts,
+                                    selectedShopType = state.selectedShopType,
                                     onSelectLanguage = viewModel::selectLanguage,
                                     onOpenAllLanguages = { viewModel.setLanguageSheetVisible(true) },
                                     onSelectGalleryFilter = viewModel::selectGalleryFilter,
@@ -346,6 +360,18 @@ fun UtsavBhashaApp(
                                     onResetFilters = viewModel::resetGalleryFilters,
                                     onSelectTemplate = { template ->
                                         viewModel.openTemplateInEditor(template)
+                                        navigateTo(ROUTE_STUDIO)
+                                    },
+                                    onOpenTemplateById = { templateId ->
+                                        viewModel.openTemplateById(templateId)
+                                        navigateTo(ROUTE_STUDIO)
+                                    },
+                                    onSelectShopType = { shopType ->
+                                        viewModel.selectShopTypeAndOpenSuggestedTemplate(shopType)
+                                        navigateTo(ROUTE_STUDIO)
+                                    },
+                                    onSelectQuickPreset = { preset ->
+                                        viewModel.openQuickPresetInEditor(preset)
                                         navigateTo(ROUTE_STUDIO)
                                     },
                                     onOpenBrandKitSheet = { navigateTo(ROUTE_BRAND_KIT) },
@@ -364,6 +390,7 @@ fun UtsavBhashaApp(
                                     draft = state.draft,
                                     language = state.selectedLanguage,
                                     isProUnlocked = state.preferences.isProUnlocked,
+                                    hasCustomUltraHdAccess = activeSub.hasCustomUltraHdAccess(),
                                     brandKit = state.brandKit,
                                     selectedExportFormat = state.selectedExportFormat,
                                     aiTopic = state.aiTopic,
@@ -381,6 +408,8 @@ fun UtsavBhashaApp(
                                     onUpdateTitle = viewModel::updateTitle,
                                     onUpdateMessage = viewModel::updateMessage,
                                     onUpdateBadge = viewModel::updateBadge,
+                                    onUpdateOfferStamp = viewModel::updateOfferStamp,
+                                    onUpdateCtaBanner = viewModel::updateCtaBanner,
                                     onUpdateOwnerName = viewModel::updateOwnerOrShopName,
                                     onUpdatePhone = viewModel::updatePhone,
                                     onUpdateAddress = viewModel::updateAddress,
@@ -389,6 +418,7 @@ fun UtsavBhashaApp(
                                     onUpdatePhotoShapeMode = viewModel::updatePhotoShapeMode,
                                     onUpdateTheme = viewModel::updateTheme,
                                     onUpdateFontStyle = viewModel::updateFontStyle,
+                                    onUpdateTextScale = viewModel::updateTextScale,
                                     onUpdateBackdropStyle = viewModel::updateBackdropStyle,
                                     onUpdateAspectRatio = viewModel::updateAspectRatio,
                                     onUpdateCustomDimensions = viewModel::updateCustomDimensions,
@@ -407,6 +437,7 @@ fun UtsavBhashaApp(
                                     onMoreAiIdeas = { viewModel.generateAiBundle(incrementVariation = true) },
                                     onUseAiBundleOnPoster = viewModel::applyGeneratedBundleToPoster,
                                     onCaptionCopied = { viewModel.showMessage("WhatsApp caption copied!") },
+                                    onCopyPosterCaption = { viewModel.copyCurrentCaption(context) },
                                     onOpenAiSettings = { viewModel.setAiSettingsSheetVisible(true) },
                                     onSaveAiSettings = viewModel::saveAiSettings,
                                     onDismissAiSettings = { viewModel.setAiSettingsSheetVisible(false) },
@@ -421,6 +452,11 @@ fun UtsavBhashaApp(
                                 BrandKitScreen(
                                     initialProfile = state.brandKit,
                                     isBrandKitAppliedInEditor = state.draft.isBrandKitApplied,
+                                    hasMultiBrandAccess = activeSub.hasMultiBrandSwitcherAccess(),
+                                    onOpenProUpgrade = { viewModel.setProUnlockSheetVisible(true) },
+                                    savedProfiles = state.savedBrandProfiles,
+                                    onSelectSavedProfile = viewModel::switchBrandProfile,
+                                    onDeleteSavedProfile = viewModel::deleteSavedBrandProfile,
                                     onSaveBrandKit = { profile ->
                                         viewModel.saveBrandKit(profile, applyNow = false)
                                     },
@@ -438,7 +474,6 @@ fun UtsavBhashaApp(
                                     upiId = state.preferences.upiId,
                                     activeSubscription = state.preferences.activeSubscription,
                                     selectedBillingCycle = state.selectedBillingCycle,
-                                    showCancelAutoPayDialog = state.showCancelAutoPayDialog,
                                     activeComplianceDoc = state.activeComplianceDoc,
                                     onSelectBillingCycle = viewModel::selectBillingCycle,
                                     onActivatePlanImmediate = { tier, cycle ->
@@ -447,9 +482,6 @@ fun UtsavBhashaApp(
                                     onDemoSwitchPlan = { tier, cycle ->
                                         viewModel.activateSubscriptionPlan(tier, cycle, isDemoSwitch = true)
                                     },
-                                    onRequestCancelAutoPay = { viewModel.setCancelAutoPayDialogVisible(true) },
-                                    onConfirmCancelAutoPay = viewModel::confirmCancelAutoPay,
-                                    onDismissCancelAutoPay = { viewModel.setCancelAutoPayDialogVisible(false) },
                                     onOpenLanguageSheet = { viewModel.setLanguageSheetVisible(true) },
                                     onOpenBrandKitScreen = { navigateTo(ROUTE_BRAND_KIT) },
                                     onOpenComplianceDoc = viewModel::openComplianceDoc,
@@ -461,7 +493,8 @@ fun UtsavBhashaApp(
 
                     if (isWideScreen && showBannerAd) {
                         StudioBannerAd(
-                            onOpenPro = { viewModel.setProUnlockSheetVisible(true) }
+                            onOpenPro = { viewModel.setProUnlockSheetVisible(true) },
+                            isStarterPlan = isStarterBannerMode
                         )
                     }
                 }
@@ -494,6 +527,7 @@ fun UtsavBhashaApp(
             savedAddress = state.preferences.savedAddress,
             savedLogoUri = state.preferences.savedLogoUri,
             isProUnlocked = state.preferences.isProUnlocked,
+            hasBulkCreateAccess = activeSub.hasBulkCreateAccess(),
             isBulkExporting = state.isBulkExporting,
             onExportSingle = { bulkDraft, format ->
                 viewModel.exportSingleBulkPoster(context, bulkDraft, format)
@@ -509,6 +543,7 @@ fun UtsavBhashaApp(
                 navigateTo(ROUTE_STUDIO)
             },
             onOpenBrandKit = { navigateTo(ROUTE_BRAND_KIT) },
+            onOpenProUnlock = { viewModel.setProUnlockSheetVisible(true) },
             onShowMessage = viewModel::showMessage,
             onDismiss = { viewModel.setBulkCreateVisible(false) }
         )
@@ -521,7 +556,6 @@ fun UtsavBhashaApp(
             upiId = state.preferences.upiId,
             activeSubscription = state.preferences.activeSubscription,
             selectedBillingCycle = state.selectedBillingCycle,
-            showCancelAutoPayDialog = state.showCancelAutoPayDialog,
             onSelectBillingCycle = viewModel::selectBillingCycle,
             onActivatePlan = { tier, cycle ->
                 viewModel.requestPlanActivation(tier, cycle)
@@ -529,9 +563,6 @@ fun UtsavBhashaApp(
             onDemoSwitchPlan = { tier, cycle ->
                 viewModel.activateSubscriptionPlan(tier, cycle, isDemoSwitch = true)
             },
-            onRequestCancelAutoPay = { viewModel.setCancelAutoPayDialogVisible(true) },
-            onConfirmCancelAutoPay = viewModel::confirmCancelAutoPay,
-            onDismissCancelAutoPay = { viewModel.setCancelAutoPayDialogVisible(false) },
             onShowMessage = viewModel::showMessage,
             onDismiss = { viewModel.setProUnlockSheetVisible(false) }
         )
@@ -546,6 +577,13 @@ fun UtsavBhashaApp(
             },
             onShowMessage = viewModel::showMessage,
             onDismiss = viewModel::dismissPendingPlanMandate
+        )
+    }
+
+    state.planActivatedNotice?.let { activated ->
+        PlanActivatedNoticeDialog(
+            activeSubscription = activated,
+            onDismiss = viewModel::dismissPlanActivatedNotice
         )
     }
 }

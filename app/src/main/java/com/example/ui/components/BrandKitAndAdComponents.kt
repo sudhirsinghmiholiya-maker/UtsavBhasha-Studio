@@ -404,13 +404,14 @@ fun BrandKitSetupSheet(
 }
 
 /**
- * Non-intrusive bottom Banner Ad displayed ONLY in Free mode.
+ * Non-intrusive bottom Banner Ad displayed in Free Mode and Starter Plan.
  * Integration hook: replace inner banner content with an AndroidView(AdView) when linking Google Mobile Ads SDK.
  * Strictly no interstitial or pop-up ads are ever shown.
  */
 @Composable
 fun StudioBannerAd(
     onOpenPro: () -> Unit,
+    isStarterPlan: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -452,14 +453,22 @@ fun StudioBannerAd(
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "UtsavBhasha Free • Banner Slot",
+                        text = if (isStarterPlan) {
+                            "Starter Plan • वॉटरमार्क-फ्री चालू ✓"
+                        } else {
+                            "Free Mode • 75 टेम्पलेट व 12 भाषाएँ फ्री"
+                        },
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "Zero pop-ups • Go Pro for watermark-free HD & ad-free",
+                        text = if (isStarterPlan) {
+                            "100% Ad-Free व 4-Shop Kit के लिए Standard (₹99+) लें"
+                        } else {
+                            "कोई पॉप-अप नहीं • वॉटरमार्क हटाने के लिए ₹9+ प्लान देखें"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -472,7 +481,7 @@ fun StudioBannerAd(
                     modifier = Modifier.testTag("banner_remove_ads_button")
                 ) {
                     Text(
-                        text = "Ad-Free",
+                        text = if (isStarterPlan) "Ad-Free" else "प्लान देखें",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold
                     )

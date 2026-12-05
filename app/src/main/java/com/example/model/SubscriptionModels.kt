@@ -31,42 +31,42 @@ enum class SubscriptionPlanTier(
     FREE(
         id = "free",
         title = "Free Mode",
-        subtitle = "Standard templates with watermark & banner ad",
+        subtitle = "75 टेम्पलेट व 12 भाषाएँ रोज़ फ्री • वॉटरमार्क + बॉटम बैनर ऐड",
         isRecurring = false,
         supportsCycleSelector = false
     ),
     MICRO_PACK(
         id = "micro_pack",
         title = "Micro-Pack (₹9)",
-        subtitle = "24 घंटे • 5 पोस्टर वॉटरमार्क-फ्री",
+        subtitle = "24 घंटे • 5 पोस्टर वॉटरमार्क-फ्री + Ad-Free",
         isRecurring = true,
         supportsCycleSelector = false
     ),
     TRIAL_297(
         id = "trial_297",
         title = "5-Day Trial",
-        subtitle = "5 दिन फ्री ट्रायल • पूरा Pro + Bulk Create",
+        subtitle = "5 दिन फ्री ट्रायल • पूरा Pro + Bulk Create + Ad-Free",
         isRecurring = true,
         supportsCycleSelector = false
     ),
     STARTER(
         id = "starter",
         title = "Starter",
-        subtitle = "वॉटरमार्क फ्री + सभी त्योहार + Magic Remix",
+        subtitle = "वॉटरमार्क-फ्री HD + सभी 75 टेम्पलेट्स (बैनर ऐड सहित)",
         isRecurring = true,
         supportsCycleSelector = true
     ),
     STANDARD(
         id = "standard",
         title = "Standard (सबसे लोकप्रिय)",
-        subtitle = "Starter + Ad-Free + पूरा Brand Kit ऑटो-अप्लाई",
+        subtitle = "100% Ad-Free + 4-Shop Brand Kit + अनलिमिटेड Drafts",
         isRecurring = true,
         supportsCycleSelector = true
     ),
     PRO_BUNDLE(
         id = "pro_bundle",
         title = "Pro Bundle (सबसे फ़ायदेमंद)",
-        subtitle = "Standard + Bulk Create (3-10 पोस्टर) + Priority HD",
+        subtitle = "100% Ad-Free + Bulk Create (3-10 पोस्टर) + Custom 2160px HD",
         isRecurring = true,
         supportsCycleSelector = true
     );
@@ -97,7 +97,10 @@ data class PlanPricingQuote(
     val includedFeatures: List<String>,
     val trialDays: Int = 0,
     val trialFeeLabel: String = "",
-    val postTrialBreakdownLabel: String = ""
+    val postTrialBreakdownLabel: String = "",
+    val watermarkStatusLabel: String = "",
+    val adStatusLabel: String = "",
+    val keyHighlightLabel: String = ""
 )
 
 data class ActiveSubscriptionState(
@@ -126,6 +129,29 @@ data class ActiveSubscriptionState(
             activeTier == SubscriptionPlanTier.PRO_BUNDLE ||
             activeTier == SubscriptionPlanTier.TRIAL_297 ||
             activeTier == SubscriptionPlanTier.MICRO_PACK) && isProAccessActive(nowMillis)
+
+    fun hasMultiBrandSwitcherAccess(nowMillis: Long = System.currentTimeMillis()): Boolean =
+        (activeTier == SubscriptionPlanTier.STANDARD ||
+            activeTier == SubscriptionPlanTier.PRO_BUNDLE ||
+            activeTier == SubscriptionPlanTier.TRIAL_297) && isProAccessActive(nowMillis)
+
+    fun maxBrandProfilesAllowed(nowMillis: Long = System.currentTimeMillis()): Int =
+        if (hasMultiBrandSwitcherAccess(nowMillis)) 4 else 1
+
+    fun maxSavedDraftsAllowed(nowMillis: Long = System.currentTimeMillis()): Int = when {
+        hasMultiBrandSwitcherAccess(nowMillis) -> Int.MAX_VALUE
+        (activeTier == SubscriptionPlanTier.STARTER || activeTier == SubscriptionPlanTier.MICRO_PACK) &&
+            isProAccessActive(nowMillis) -> 10
+        else -> 3
+    }
+
+    fun hasBulkCreateAccess(nowMillis: Long = System.currentTimeMillis()): Boolean =
+        (activeTier == SubscriptionPlanTier.PRO_BUNDLE ||
+            activeTier == SubscriptionPlanTier.TRIAL_297) && isProAccessActive(nowMillis)
+
+    fun hasCustomUltraHdAccess(nowMillis: Long = System.currentTimeMillis()): Boolean =
+        (activeTier == SubscriptionPlanTier.PRO_BUNDLE ||
+            activeTier == SubscriptionPlanTier.TRIAL_297) && isProAccessActive(nowMillis)
 }
 
 object SubscriptionCatalog {
@@ -158,13 +184,17 @@ object SubscriptionCatalog {
                 dueTodayInr = 0,
                 effectiveMonthlyInr = 0,
                 effectiveMonthlyLabel = "₹0 / हमेशा फ्री",
-                discountBadge = "Free Starter",
-                autoPayTypeLabel = "हमेशा फ्री",
+                discountBadge = "रोज़ाना फ्री इस्तेमाल",
+                autoPayTypeLabel = "हमेशा फ्री • कोई पेमेंट नहीं",
                 includedFeatures = listOf(
-                    "सभी 12 भारतीय भाषाएँ व 27+ त्योहार प्रीसेट",
-                    "पोस्टर प्रीव्यू व शेयर (छोटा वॉटरमार्क सहित)",
-                    "नॉन-इंट्रूसिव बॉटम बैनर ऐड"
-                )
+                    "सभी 75 टेम्पलेट्स (इंगेजमेंट, शादी, सालगिरह, भक्ति व 8 दुकान श्रेणियाँ) फ्री",
+                    "सभी 12 भारतीय भाषाएँ + फ़ोटो, नाम, फ़ोन, ऑफर स्टैम्प व CTA पट्टी",
+                    "1-टैप साइज़ (9:16 Status, 1:1, 4:5, 16:9) + WhatsApp कैप्शन व शेयर",
+                    "1 दुकान प्रोफ़ाइल व 3 Saved Drafts (वॉटरमार्क व बॉटम बैनर ऐड सहित)"
+                ),
+                watermarkStatusLabel = "छोटा वॉटरमार्क",
+                adStatusLabel = "बॉटम बैनर ऐड",
+                keyHighlightLabel = "1 प्रोफ़ाइल • 3 Drafts"
             )
 
             SubscriptionPlanTier.MICRO_PACK -> PlanPricingQuote(
@@ -177,10 +207,14 @@ object SubscriptionCatalog {
                 discountBadge = "24 घंटे • 5 पोस्टर",
                 autoPayTypeLabel = "आगे 3 महीने Starter (₹129)",
                 includedFeatures = listOf(
-                    "24 घंटे के लिए 5 पोस्टर वॉटरमार्क-फ्री डाउनलोड",
-                    "सभी 12 भाषाएँ, त्योहार प्रीसेट व Magic Remix",
-                    "तुरंत HD PNG और JPG एक्सपोर्ट"
-                )
+                    "24 घंटे के लिए 5 पोस्टर 100% वॉटरमार्क-फ्री HD (PNG/JPG) डाउनलोड",
+                    "24 घंटे Ad-Free अनुभव (कोई बैनर ऐड नहीं)",
+                    "सभी 75 टेम्पलेट्स (इंगेजमेंट, शादी, सालगिरह, दुकान व सभी त्यौहार) + 12 भाषाएँ",
+                    "Magic Remix, Offer Stamp, CTA पट्टी व 10 Saved Drafts तक"
+                ),
+                watermarkStatusLabel = "5 पोस्टर वॉटरमार्क-फ्री ✓",
+                adStatusLabel = "24h Ad-Free ✓",
+                keyHighlightLabel = "तुरंत काम के लिए बेस्ट"
             )
 
             SubscriptionPlanTier.TRIAL_297 -> PlanPricingQuote(
@@ -193,13 +227,17 @@ object SubscriptionCatalog {
                 discountBadge = "5-Day Trial • आज ₹0",
                 autoPayTypeLabel = "5 दिन बाद 3 महीने Standard (₹249)",
                 includedFeatures = listOf(
-                    "आज ₹0 • 5 दिन पूरा Pro + Bulk Create एक्सेस",
-                    "5 दिन बाद Standard 3-महीने प्लान ₹249 (16% छूट सहित)",
-                    "Ad-Free स्टूडियो + पूरा Brand Kit ऑटो-अप्लाई"
+                    "आज ₹0 • 5 दिन पूरा Pro + Bulk Create (एक साथ 3-10 पोस्टर) अनलॉक",
+                    "5 दिन 100% Ad-Free स्टूडियो + अनलिमिटेड वॉटरमार्क-फ्री HD (2160px तक)",
+                    "Multi-Shop Brand Kit (4 दुकानें सेव & 1-टैप स्विच) + अनलिमिटेड Drafts",
+                    "5 दिन बाद Standard 3-महीने प्लान ₹249 (₹83/माह • 16% बचत)"
                 ),
                 trialDays = 5,
                 trialFeeLabel = "₹0 (5 दिन ट्रायल)",
-                postTrialBreakdownLabel = "3 महीने Standard (₹249 • 16% छूट)"
+                postTrialBreakdownLabel = "3 महीने Standard (₹249 • 16% छूट)",
+                watermarkStatusLabel = "वॉटरमार्क-फ्री ✓",
+                adStatusLabel = "100% Ad-Free ✓",
+                keyHighlightLabel = "5 दिन पूरा Pro एक्सेस"
             )
 
             SubscriptionPlanTier.STARTER -> {
@@ -211,8 +249,13 @@ object SubscriptionCatalog {
                 val effectiveMo = Math.round(total.toFloat() / selectedCycle.months)
                 val badge = when (selectedCycle) {
                     BillingCycle.ONE_MONTH -> "1 महीना • Starter"
-                    BillingCycle.THREE_MONTHS -> "12% बचत (₹18 बचाएं)"
-                    BillingCycle.ONE_YEAR -> "32% बचत (₹189 बचाएं)"
+                    BillingCycle.THREE_MONTHS -> "3 महीने • ₹18 बचत (12% छूट)"
+                    BillingCycle.ONE_YEAR -> "1 साल • ₹189 बचत (32% छूट)"
+                }
+                val cycleBenefitLine = when (selectedCycle) {
+                    BillingCycle.ONE_MONTH -> "30 दिन अनलिमिटेड वॉटरमार्क-फ्री HD PNG & JPG डाउनलोड (₹49/माह)"
+                    BillingCycle.THREE_MONTHS -> "पूरे 90 दिन अनलिमिटेड वॉटरमार्क-फ्री HD डाउनलोड (सिर्फ ₹43/माह • ₹18 बचत)"
+                    BillingCycle.ONE_YEAR -> "पूरे 365 दिन अनलिमिटेड वॉटरमार्क-फ्री HD डाउनलोड (सिर्फ ₹33/माह • ₹189 बचत)"
                 }
                 PlanPricingQuote(
                     tier = tier,
@@ -224,10 +267,14 @@ object SubscriptionCatalog {
                     discountBadge = badge,
                     autoPayTypeLabel = "${selectedCycle.label} (+${selectedCycle.days} दिन)",
                     includedFeatures = listOf(
-                        "वॉटरमार्क फ्री HD PNG और JPG एक्सपोर्ट",
-                        "सभी 12 भाषाएँ और 27+ भारतीय त्योहार प्रीसेट",
-                        "Magic Remix स्टाइल्स व Fun & Shayari AI कैप्शन"
-                    )
+                        cycleBenefitLine,
+                        "सभी 75 टेम्पलेट्स (इंगेजमेंट, शादी, सालगिरह, भक्ति व 8 दुकान श्रेणियाँ) + 12 भाषाएँ",
+                        "Magic Remix, Fun & Shayari AI कैप्शन, Offer Stamp व CTA पट्टी",
+                        "1 दुकान Brand Kit + 10 Saved Drafts (बॉटम बैनर ऐड सहित)"
+                    ),
+                    watermarkStatusLabel = "वॉटरमार्क-फ्री ✓",
+                    adStatusLabel = "बॉटम बैनर ऐड सहित",
+                    keyHighlightLabel = "1 प्रोफ़ाइल • 10 Drafts"
                 )
             }
 
@@ -239,9 +286,14 @@ object SubscriptionCatalog {
                 }
                 val effectiveMo = Math.round(total.toFloat() / selectedCycle.months)
                 val badge = when (selectedCycle) {
-                    BillingCycle.ONE_MONTH -> "सबसे लोकप्रिय"
-                    BillingCycle.THREE_MONTHS -> "सबसे लोकप्रिय • 16% बचत"
-                    BillingCycle.ONE_YEAR -> "सबसे लोकप्रिय • 33% बचत"
+                    BillingCycle.ONE_MONTH -> "सबसे लोकप्रिय • 1 महीना"
+                    BillingCycle.THREE_MONTHS -> "सबसे लोकप्रिय • ₹48 बचत (16% छूट)"
+                    BillingCycle.ONE_YEAR -> "सबसे लोकप्रिय • ₹389 बचत (33% छूट)"
+                }
+                val cycleBenefitLine = when (selectedCycle) {
+                    BillingCycle.ONE_MONTH -> "30 दिन 100% Ad-Free स्टूडियो (कोई बैनर ऐड नहीं) + अनलिमिटेड वॉटरमार्क-फ्री HD"
+                    BillingCycle.THREE_MONTHS -> "पूरे 90 दिन 100% Ad-Free (कोई बैनर ऐड नहीं • ₹83/माह • ₹48 बचत)"
+                    BillingCycle.ONE_YEAR -> "पूरे 365 दिन 100% Ad-Free + अनलिमिटेड HD (सिर्फ ₹67/माह • ₹389 बचत)"
                 }
                 PlanPricingQuote(
                     tier = tier,
@@ -253,10 +305,14 @@ object SubscriptionCatalog {
                     discountBadge = badge,
                     autoPayTypeLabel = "${selectedCycle.label} (+${selectedCycle.days} दिन)",
                     includedFeatures = listOf(
-                        "Starter के सभी फीचर्स + Ad-Free (कोई बैनर ऐड नहीं)",
-                        "पूरा Brand Kit ऑटो-अप्लाई (लोगो, रंग, नाम व फ़ोन)",
-                        "अनलिमिटेड Saved Drafts व WhatsApp रेडी कैप्शन"
-                    )
+                        cycleBenefitLine,
+                        "Multi-Shop Brand Kit: 4 दुकानें/प्रोफ़ाइल सेव व 1-टैप ऑटो-अप्लाई (लोगो, रंग व फ़ॉन्ट)",
+                        "अनलिमिटेड Saved Drafts + सभी 75 टेम्पलेट्स, 12 भाषाएँ व AI कैप्शन",
+                        "Starter के सभी फीचर्स + बिना किसी बैनर ऐड का क्लीन अनुभव"
+                    ),
+                    watermarkStatusLabel = "वॉटरमार्क-फ्री ✓",
+                    adStatusLabel = "100% Ad-Free ✓",
+                    keyHighlightLabel = "4-Shop Kit • अनलिमिटेड Drafts"
                 )
             }
 
@@ -268,9 +324,14 @@ object SubscriptionCatalog {
                 }
                 val effectiveMo = Math.round(total.toFloat() / selectedCycle.months)
                 val badge = when (selectedCycle) {
-                    BillingCycle.ONE_MONTH -> "सबसे फ़ायदेमंद"
-                    BillingCycle.THREE_MONTHS -> "सबसे फ़ायदेमंद • 33% बचत"
-                    BillingCycle.ONE_YEAR -> "सबसे फ़ायदेमंद • 50% छूट"
+                    BillingCycle.ONE_MONTH -> "सबसे फ़ायदेमंद • फुल पावर"
+                    BillingCycle.THREE_MONTHS -> "सबसे फ़ायदेमंद • ₹198 बचत (33% छूट)"
+                    BillingCycle.ONE_YEAR -> "सबसे फ़ायदेमंद • ₹1,189 बचत (50% छूट)"
+                }
+                val cycleBenefitLine = when (selectedCycle) {
+                    BillingCycle.ONE_MONTH -> "30 दिन पूरा Pro: Standard के सभी फीचर्स + 100% Ad-Free + वॉटरमार्क-फ्री"
+                    BillingCycle.THREE_MONTHS -> "पूरे 90 दिन Bulk Create + Custom 2160px + 100% Ad-Free (सिर्फ ₹133/माह • 33% बचत)"
+                    BillingCycle.ONE_YEAR -> "पूरे 365 दिन Bulk Create + Custom 2160px + 100% Ad-Free (सिर्फ ₹100/माह • 50% बचत)"
                 }
                 PlanPricingQuote(
                     tier = tier,
@@ -282,10 +343,14 @@ object SubscriptionCatalog {
                     discountBadge = badge,
                     autoPayTypeLabel = "${selectedCycle.label} (+${selectedCycle.days} दिन)",
                     includedFeatures = listOf(
-                        "Standard के सभी फीचर्स (Ad-Free + पूरा Brand Kit)",
-                        "Bulk Create (एक साथ 3-10 त्योहार पोस्टर तैयार करें)",
-                        "Priority HD एक्सपोर्ट (2160px कस्टम साइज व AI)"
-                    )
+                        cycleBenefitLine,
+                        "Bulk Create: एक साथ 3–10 त्योहार पोस्टर ऑटो-ब्रांडिंग के साथ तैयार व डाउनलोड",
+                        "Custom Print Size (2160px तक) — बैनर, पंपलेट व होर्डिंग प्रिंट क्वालिटी",
+                        "4-Shop Brand Kit स्विचर + अनलिमिटेड Drafts + सभी 75 टेम्पलेट्स"
+                    ),
+                    watermarkStatusLabel = "वॉटरमार्क-फ्री ✓",
+                    adStatusLabel = "100% Ad-Free ✓",
+                    keyHighlightLabel = "Bulk Create + 2160px HD"
                 )
             }
         }

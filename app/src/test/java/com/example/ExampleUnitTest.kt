@@ -9,9 +9,11 @@ import com.example.model.BrandLogoPlaceholderIcon
 import com.example.model.ExportImageFormat
 import com.example.model.GalleryFilterCategory
 import com.example.model.MoodPreset
+import com.example.model.OfferStampPresets
 import com.example.model.PosterAspectRatio
 import com.example.model.PosterDraft
 import com.example.model.PosterFontStyle
+import com.example.model.PosterTextScale
 import com.example.model.PosterThemes
 import com.example.model.StudioLanguage
 import com.example.model.SubscriptionCatalog
@@ -29,10 +31,10 @@ import java.util.Calendar
 class ExampleUnitTest {
 
     @Test
-    fun `all 12 Indian languages and 21 templates have complete localized copy`() {
+    fun `all 12 Indian languages and 75 templates have complete localized copy`() {
         assertEquals(12, StudioLanguage.entries.size)
         assertEquals(StudioLanguage.HINDI, StudioLanguage.fromCode(null))
-        assertEquals(21, TemplateCatalog.allTemplates.size)
+        assertEquals(75, TemplateCatalog.allTemplates.size)
 
         StudioLanguage.entries.forEach { lang ->
             val strings = lang.uiStrings()
@@ -66,7 +68,7 @@ class ExampleUnitTest {
         assertEquals(1920, PosterAspectRatio.STORY.heightPx)
         assertEquals(1920, PosterAspectRatio.BANNER.widthPx)
         assertEquals(1080, PosterAspectRatio.BANNER.heightPx)
-        assertEquals(9, PosterThemes.all.size)
+        assertEquals(12, PosterThemes.all.size)
         assertEquals(2, ExportImageFormat.entries.size)
     }
 
@@ -150,8 +152,8 @@ class ExampleUnitTest {
         assertEquals("US", brandedDraft.logoPlaceholderLabel)
         assertEquals(BrandLogoPlaceholderIcon.DIYA, brandedDraft.logoPlaceholderIcon)
 
-        // All 5 MoodPresets resolve to valid themes
-        assertEquals(5, MoodPreset.entries.size)
+        // All 7 MoodPresets resolve to valid themes
+        assertEquals(7, MoodPreset.entries.size)
         MoodPreset.entries.forEach { mood ->
             assertEquals(mood.themeId, PosterThemes.findById(mood.themeId).id)
         }
@@ -246,7 +248,7 @@ class ExampleUnitTest {
         )
         assertEquals(expectedFestivalIds, festivalPresets.map { it.id })
 
-        // Verify Magic Remix recipes cycle cleanly across all 9 distinct PosterThemes
+        // Verify Magic Remix recipes cycle cleanly across all 12 distinct PosterThemes
         assertEquals(PosterThemes.all.size, com.example.ui.curatedRemixRecipes.size)
         assertEquals(PosterThemes.all.size, com.example.ui.curatedRemixRecipes.map { it.themeId }.toSet().size)
         com.example.ui.curatedRemixRecipes.forEach { recipe ->
@@ -295,6 +297,42 @@ class ExampleUnitTest {
         assertTrue(aiCaption.contains("🪔 Happy Diwali! #Diwali"))
         assertTrue(aiCaption.contains("+91 9876543210"))
         assertEquals(3, com.example.export.PosterBitmapRenderer.ShareTarget.entries.size)
+    }
+
+    @Test
+    fun `Phase 2 offer stamps text scales and 6 value templates work properly`() {
+        assertTrue(OfferStampPresets.all.size >= 8)
+        assertEquals(3, PosterTextScale.entries.size)
+        assertEquals(0.88f, PosterTextScale.COMPACT.multiplier, 0.001f)
+        assertEquals(1.0f, PosterTextScale.STANDARD.multiplier, 0.001f)
+        assertEquals(1.15f, PosterTextScale.LARGE_BOLD.multiplier, 0.001f)
+
+        val expectedNewIds = listOf(
+            "flash_sale_offer",
+            "digital_visiting_card",
+            "shubh_vivah_invite",
+            "griha_pravesh_muhurat",
+            "staff_hiring_poster",
+            "customer_thank_you"
+        )
+        expectedNewIds.forEach { id ->
+            val t = TemplateCatalog.findById(id)
+            assertEquals(id, t.id)
+        }
+
+        val stampedDraft = TemplateCatalog.createDraftFromTemplate(
+            template = TemplateCatalog.findById("flash_sale_offer"),
+            language = StudioLanguage.HINDI,
+            savedName = "सुपर मार्ट",
+            savedPhone = "+91 9454174724",
+            savedAddress = "मेन रोड",
+            savedLogoUri = null,
+            isProUnlocked = true
+        ).copy(offerStamp = "50% छूट", textScale = PosterTextScale.LARGE_BOLD)
+
+        val caption = com.example.export.PosterBitmapRenderer.buildShareCaption(stampedDraft)
+        assertTrue(caption.contains("50% छूट"))
+        assertTrue(caption.contains("सुपर मार्ट"))
     }
 
     @Test
@@ -632,10 +670,170 @@ class ExampleUnitTest {
         }
 
         val refund = docs[2].body
-        assertTrue(refund.contains("5–7 business days"))
+        assertTrue(refund.contains("NON-REFUNDABLE"))
+        assertTrue(refund.contains("NO cancel button"))
+        assertTrue(refund.contains("PhonePe / UPI app's Mandates"))
         assertTrue(refund.contains("9454174724@ybl"))
 
         val delivery = docs[3].body
         assertTrue(delivery.contains("No Physical Shipping"))
+    }
+
+    @Test
+    fun `expanded 75 templates include engagement, wedding, anniversary, bhakti, all festivals, shop types, calendar and CTA`() {
+        val ids = TemplateCatalog.allTemplates.map { it.id }.toSet()
+        assertEquals(75, ids.size)
+
+        listOf(
+            "engagement_ring_invite",
+            "shubh_vivah_invite",
+            "wedding_haldi_sangeet",
+            "anniversary_party_invite",
+            "anniversary_romantic_wish",
+            "birthday_party_invite",
+            "namkaran_mundan_invite",
+            "satyanarayan_katha_invite",
+            "mahadev_bhakti_morning",
+            "krishna_bhakti_wish",
+            "hanuman_mangalwar_wish",
+            "ganesh_budhwar_wish",
+            "business_suvichar_quote",
+            "shradhanjali_tribute",
+            "congratulations_success",
+            "pongal",
+            "lohri",
+            "hanuman_jayanti",
+            "happy_new_year"
+        ).forEach { expectedId ->
+            assertTrue("Missing template $expectedId", expectedId in ids)
+        }
+
+        com.example.model.ShopBusinessType.entries.forEach { shopType ->
+            assertEquals(shopType.suggestedTemplateId, TemplateCatalog.findById(shopType.suggestedTemplateId).id)
+            assertTrue(shopType.suggestedOfferStamp.isNotBlank())
+            assertTrue(shopType.suggestedCta.isNotBlank())
+        }
+
+        assertTrue(com.example.model.CallToActionPresets.all.size >= 6)
+
+        for (month in 0..11) {
+            val items = com.example.data.UpcomingFestivalCalendar.occasionsFor(StudioLanguage.HINDI, month)
+            assertTrue("Empty occasions for month $month", items.isNotEmpty())
+            items.forEach { item ->
+                assertEquals(item.templateId, TemplateCatalog.findById(item.templateId).id)
+            }
+        }
+
+        val ctaDraft = TemplateCatalog.createDraftFromTemplate(
+            template = TemplateCatalog.findById("engagement_ring_invite"),
+            language = StudioLanguage.HINDI,
+            savedName = "शर्मा परिवार",
+            savedPhone = "+91 9876500000",
+            savedAddress = "लखनऊ",
+            savedLogoUri = null,
+            isProUnlocked = true
+        ).copy(ctaBannerText = "WhatsApp पर RSVP भेजें 📱")
+
+        val caption = com.example.export.PosterBitmapRenderer.buildShareCaption(ctaDraft)
+        assertTrue(caption.contains("WhatsApp पर RSVP भेजें 📱"))
+        assertTrue(caption.contains("शर्मा परिवार"))
+    }
+
+    @Test
+    fun `tier entitlements differentiate Free, MicroPack, Starter, Standard, ProBundle, and Trial cleanly`() {
+        val fixedNow = 1_793_527_200_000L
+
+        // Free Mode: engaging daily baseline (1 brand kit, 3 drafts, banner ad + watermark, no bulk/custom)
+        val freeState = com.example.model.ActiveSubscriptionState()
+        assertFalse(freeState.isProAccessActive(fixedNow))
+        assertFalse(freeState.isAdFreeActive(fixedNow))
+        assertFalse(freeState.hasMultiBrandSwitcherAccess(fixedNow))
+        assertEquals(1, freeState.maxBrandProfilesAllowed(fixedNow))
+        assertEquals(3, freeState.maxSavedDraftsAllowed(fixedNow))
+        assertFalse(freeState.hasBulkCreateAccess(fixedNow))
+        assertFalse(freeState.hasCustomUltraHdAccess(fixedNow))
+
+        // Micro-Pack: 24h ad-free, 1 brand profile, up to 10 drafts
+        val microState = SubscriptionCatalog.activateSubscription(SubscriptionPlanTier.MICRO_PACK, BillingCycle.ONE_MONTH, fixedNow)
+        assertTrue(microState.isProAccessActive(fixedNow))
+        assertTrue(microState.isAdFreeActive(fixedNow))
+        assertFalse(microState.hasMultiBrandSwitcherAccess(fixedNow))
+        assertEquals(1, microState.maxBrandProfilesAllowed(fixedNow))
+        assertEquals(10, microState.maxSavedDraftsAllowed(fixedNow))
+        assertFalse(microState.hasBulkCreateAccess(fixedNow))
+        assertFalse(microState.hasCustomUltraHdAccess(fixedNow))
+
+        // Starter: watermark-free HD, keeps bottom banner ad, 1 brand profile, 10 drafts
+        val starterState = SubscriptionCatalog.activateSubscription(SubscriptionPlanTier.STARTER, BillingCycle.THREE_MONTHS, fixedNow)
+        assertTrue(starterState.isProAccessActive(fixedNow))
+        assertFalse(starterState.isAdFreeActive(fixedNow))
+        assertFalse(starterState.hasMultiBrandSwitcherAccess(fixedNow))
+        assertEquals(1, starterState.maxBrandProfilesAllowed(fixedNow))
+        assertEquals(10, starterState.maxSavedDraftsAllowed(fixedNow))
+        assertFalse(starterState.hasBulkCreateAccess(fixedNow))
+        assertFalse(starterState.hasCustomUltraHdAccess(fixedNow))
+
+        // Standard: 100% Ad-Free + 4-Shop Brand Kit Switcher + Unlimited Drafts
+        val standardState = SubscriptionCatalog.activateSubscription(SubscriptionPlanTier.STANDARD, BillingCycle.THREE_MONTHS, fixedNow)
+        assertTrue(standardState.isProAccessActive(fixedNow))
+        assertTrue(standardState.isAdFreeActive(fixedNow))
+        assertTrue(standardState.hasMultiBrandSwitcherAccess(fixedNow))
+        assertEquals(4, standardState.maxBrandProfilesAllowed(fixedNow))
+        assertEquals(Int.MAX_VALUE, standardState.maxSavedDraftsAllowed(fixedNow))
+        assertFalse(standardState.hasBulkCreateAccess(fixedNow))
+        assertFalse(standardState.hasCustomUltraHdAccess(fixedNow))
+
+        // Pro Bundle & 5-Day Trial: everything + Bulk Create + Custom 2160px HD
+        listOf(SubscriptionPlanTier.PRO_BUNDLE, SubscriptionPlanTier.TRIAL_297).forEach { proTier ->
+            val state = SubscriptionCatalog.activateSubscription(proTier, BillingCycle.THREE_MONTHS, fixedNow)
+            assertTrue(state.isProAccessActive(fixedNow))
+            assertTrue(state.isAdFreeActive(fixedNow))
+            assertTrue(state.hasMultiBrandSwitcherAccess(fixedNow))
+            assertEquals(4, state.maxBrandProfilesAllowed(fixedNow))
+            assertEquals(Int.MAX_VALUE, state.maxSavedDraftsAllowed(fixedNow))
+            assertTrue(state.hasBulkCreateAccess(fixedNow))
+            assertTrue(state.hasCustomUltraHdAccess(fixedNow))
+        }
+    }
+
+    @Test
+    fun `all plans expose transparent status badges and cycle-specific feature lists across 1M 3M 1Y`() {
+        val freeQuote = SubscriptionCatalog.quoteFor(SubscriptionPlanTier.FREE, BillingCycle.ONE_MONTH)
+        assertEquals(4, freeQuote.includedFeatures.size)
+        assertTrue(freeQuote.watermarkStatusLabel.isNotBlank())
+        assertTrue(freeQuote.adStatusLabel.contains("बैनर ऐड"))
+        assertTrue(freeQuote.keyHighlightLabel.contains("1 प्रोफ़ाइल"))
+
+        listOf(
+            SubscriptionPlanTier.STARTER,
+            SubscriptionPlanTier.STANDARD,
+            SubscriptionPlanTier.PRO_BUNDLE
+        ).forEach { tier ->
+            val q1m = SubscriptionCatalog.quoteFor(tier, BillingCycle.ONE_MONTH)
+            val q3m = SubscriptionCatalog.quoteFor(tier, BillingCycle.THREE_MONTHS)
+            val q1y = SubscriptionCatalog.quoteFor(tier, BillingCycle.ONE_YEAR)
+
+            assertEquals(4, q1m.includedFeatures.size)
+            assertEquals(4, q3m.includedFeatures.size)
+            assertEquals(4, q1y.includedFeatures.size)
+
+            assertTrue(q1m.includedFeatures.first().contains("30 दिन"))
+            assertTrue(q3m.includedFeatures.first().contains("90 दिन"))
+            assertTrue(q1y.includedFeatures.first().contains("365 दिन"))
+
+            assertNotEquals(q1m.includedFeatures.first(), q3m.includedFeatures.first())
+            assertNotEquals(q3m.includedFeatures.first(), q1y.includedFeatures.first())
+
+            listOf(q1m, q3m, q1y).forEach { quote ->
+                assertTrue(quote.watermarkStatusLabel.isNotBlank())
+                assertTrue(quote.adStatusLabel.isNotBlank())
+                assertTrue(quote.keyHighlightLabel.isNotBlank())
+                if (tier == SubscriptionPlanTier.STARTER) {
+                    assertTrue(quote.adStatusLabel.contains("बैनर ऐड"))
+                } else {
+                    assertTrue(quote.adStatusLabel.contains("Ad-Free"))
+                }
+            }
+        }
     }
 }

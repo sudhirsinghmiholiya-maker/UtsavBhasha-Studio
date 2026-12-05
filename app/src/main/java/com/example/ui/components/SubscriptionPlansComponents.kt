@@ -30,7 +30,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Autorenew
-import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.EventAvailable
@@ -86,7 +85,6 @@ fun ActiveSubscriptionStatusCard(
     isProUnlocked: Boolean,
     upiId: String,
     activeSubscription: ActiveSubscriptionState,
-    onRequestCancelAutoPay: () -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -258,60 +256,30 @@ fun ActiveSubscriptionStatusCard(
                         }
 
                         if (activeSubscription.autoPayEnabled) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            OutlinedButton(
+                                onClick = {
+                                    val ok = launchPhonePeOrUpiMandates(context, upiId)
+                                    if (!ok) {
+                                        onShowMessage("इस डिवाइस पर PhonePe / UPI ऐप नहीं मिला — कृपया अपने PhonePe / UPI ऐप के Mandates सेक्शन से रिन्यूअल बंद करें।")
+                                    }
+                                },
+                                contentPadding = PaddingValues(horizontal = 12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("open_phonepe_autopay_button")
                             ) {
-                                OutlinedButton(
-                                    onClick = onRequestCancelAutoPay,
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        contentColor = MaterialTheme.colorScheme.error
-                                    ),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
-                                    contentPadding = PaddingValues(horizontal = 10.dp),
-                                    modifier = Modifier
-                                        .weight(1.25f)
-                                        .height(48.dp)
-                                        .testTag("cancel_autopay_button")
-                                ) {
-                                    Icon(
-                                        Icons.Default.Cancel,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = "रिन्यूअल बंद करें",
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp
-                                    )
-                                }
-
-                                OutlinedButton(
-                                    onClick = {
-                                        val ok = launchPhonePeOrUpiMandates(context, upiId)
-                                        if (!ok) {
-                                            onShowMessage("इस डिवाइस पर PhonePe / UPI ऐप नहीं मिला — ऊपर 'रिन्यूअल बंद करें' से तुरंत बंद कर सकते हैं।")
-                                        }
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 10.dp),
-                                    modifier = Modifier
-                                        .weight(0.75f)
-                                        .height(48.dp)
-                                        .testTag("open_phonepe_autopay_button")
-                                ) {
-                                    Icon(
-                                        Icons.Default.AccountBalanceWallet,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = "PhonePe",
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 12.sp
-                                    )
-                                }
+                                Icon(
+                                    Icons.Default.AccountBalanceWallet,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "PhonePe / UPI ऐप खोलें (मैंडेट प्रबंधन)",
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.sp
+                                )
                             }
                         }
                     }
@@ -434,6 +402,30 @@ fun MultiTierPricingSection(
                 }
             }
 
+            // Quick Comparison Bar across all tiers
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("plan_comparison_strip")
+            ) {
+                Text(
+                    text = "अंतर समझें: Free (ऐड+वॉटरमार्क) → Starter (वॉटरमार्क-फ्री, ऐड सहित) → Standard (Ad-Free + 4-Shop Kit) → Pro (Bulk Create + 2160px HD)",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    lineHeight = 16.sp,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                )
+            }
+
+            // Free Mode Card so users always see what's free + what's upgraded in paid tiers
+            FreeModeOverviewCard(
+                isCurrentFree = activeSubscription.activeTier == SubscriptionPlanTier.FREE ||
+                    !activeSubscription.isProAccessActive()
+            )
+
             SubscriptionPlanTier.paidTiers.forEach { tier ->
                 val quote = SubscriptionCatalog.quoteFor(tier, selectedBillingCycle)
                 val periodEndMillis = SubscriptionCatalog.computePeriodEndMillis(
@@ -452,6 +444,146 @@ fun MultiTierPricingSection(
                     periodEndMillis = periodEndMillis,
                     isCurrentActive = isCurrentTier,
                     onActivateClick = { onActivatePlanImmediate(tier, quote.effectiveCycle) }
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FreeModeOverviewCard(
+    isCurrentFree: Boolean
+) {
+    val freeQuote = remember {
+        SubscriptionCatalog.quoteFor(SubscriptionPlanTier.FREE, BillingCycle.ONE_MONTH)
+    }
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f)
+        ),
+        border = BorderStroke(
+            width = if (isCurrentFree) 1.5.dp else 1.dp,
+            color = if (isCurrentFree) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("pricing_card_free")
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = freeQuote.tier.title + if (isCurrentFree) " (सक्रिय)" else "",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = freeQuote.tier.subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = "₹0",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                    Text(
+                        text = "हमेशा फ्री",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            PlanEntitlementBadgesRow(quote = freeQuote)
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                freeQuote.includedFeatures.forEach { feature ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CheckCircle,
+                            contentDescription = null,
+                            tint = Color(0xFF15803D),
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = feature,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PlanEntitlementBadgesRow(quote: PlanPricingQuote) {
+    val isWatermarkFree = quote.tier != SubscriptionPlanTier.FREE
+    val isAdFree = quote.tier == SubscriptionPlanTier.STANDARD ||
+        quote.tier == SubscriptionPlanTier.PRO_BUNDLE ||
+        quote.tier == SubscriptionPlanTier.TRIAL_297 ||
+        quote.tier == SubscriptionPlanTier.MICRO_PACK
+
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        if (quote.watermarkStatusLabel.isNotBlank()) {
+            Surface(
+                color = if (isWatermarkFree) Color(0xFFDCFCE7) else MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(50)
+            ) {
+                Text(
+                    text = quote.watermarkStatusLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isWatermarkFree) Color(0xFF166534) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
+        }
+        if (quote.adStatusLabel.isNotBlank()) {
+            Surface(
+                color = if (isAdFree) Color(0xFFDBEAFE) else Color(0xFFFEF3C7),
+                shape = RoundedCornerShape(50)
+            ) {
+                Text(
+                    text = quote.adStatusLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isAdFree) Color(0xFF1E40AF) else Color(0xFF92400E),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
+        }
+        if (quote.keyHighlightLabel.isNotBlank()) {
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                shape = RoundedCornerShape(50)
+            ) {
+                Text(
+                    text = quote.keyHighlightLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                 )
             }
         }
@@ -565,6 +697,8 @@ private fun PlanPricingCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+
+            PlanEntitlementBadgesRow(quote = quote)
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
 
@@ -719,59 +853,50 @@ fun DemoPlanSwitcherCard(
 }
 
 @Composable
-fun CancelAutoPayConfirmDialog(
+fun PlanActivatedNoticeDialog(
     activeSubscription: ActiveSubscriptionState,
-    onConfirmCancelAutoPay: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val activeUntilStr = SubscriptionCatalog.formatDate(activeSubscription.currentPeriodEndMillis)
     val nextChargeStr = SubscriptionCatalog.formatDate(activeSubscription.autoPayStartOrNextDateMillis)
     val renewalAmtStr = SubscriptionCatalog.formatInr(activeSubscription.renewalAmountInr)
-    val renewalTierTitle = activeSubscription.renewalTier.title
+
     AlertDialog(
         onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Default.Verified,
+                contentDescription = null,
+                tint = Color(0xFF15803D)
+            )
+        },
         title = {
             Text(
-                text = "रिन्यूअल बंद करें?",
-                fontWeight = FontWeight.Bold
+                text = "बधाई हो! प्लान सक्रिय हो गया ✓",
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.testTag("plan_activated_notice_title")
             )
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "$nextChargeStr को शुरू होने वाला 3-महीने $renewalTierTitle रिन्यूअल ($renewalAmtStr) तुरंत बंद कर दिया जाएगा। आपका वर्तमान एक्सेस बिना किसी अतिरिक्त शुल्क के $activeUntilStr तक सक्रिय रहेगा।",
+                    text = "आपका ${activeSubscription.activeTier.title} प्लान $activeUntilStr तक सक्रिय है। अब सभी प्रीमियम त्योहार पोस्टर, HD एक्सपोर्ट और स्टूडियो फीचर्स अनलॉक हो गए हैं।",
                     style = MaterialTheme.typography.bodyMedium
                 )
-                Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text(
-                        text = "नोट: यदि आपने PhonePe / किसी UPI ऐप में अनुमति दी है, तो वहां Profile → Mandates / Subscriptions से भी रिन्यूअल बंद कर सकते हैं।",
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(10.dp)
-                    )
-                }
+                Text(
+                    text = "अगला रिन्यूअल: $nextChargeStr ($renewalAmtStr / 3 महीने)",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         },
         confirmButton = {
             Button(
-                onClick = onConfirmCancelAutoPay,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError
-                ),
-                modifier = Modifier.testTag("confirm_cancel_autopay_button")
-            ) {
-                Text("हाँ, बंद करें")
-            }
-        },
-        dismissButton = {
-            TextButton(
                 onClick = onDismiss,
-                modifier = Modifier.testTag("dismiss_cancel_autopay_button")
+                modifier = Modifier.testTag("acknowledge_plan_notice_button")
             ) {
-                Text("Keep Active")
+                Text("स्टूडियो इस्तेमाल करें")
             }
         }
     )

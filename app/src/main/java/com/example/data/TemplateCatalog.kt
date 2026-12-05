@@ -9,7 +9,14 @@ import java.util.Calendar
 
 object TemplateCatalog {
     val allTemplates: List<PosterTemplate> =
-        GreetingTemplates.list + FestivalTemplates.list + BusinessAndInviteTemplates.list + Phase1TemplatePack.list
+        GreetingTemplates.list +
+            FestivalTemplates.list +
+            BusinessAndInviteTemplates.list +
+            Phase1TemplatePack.list +
+            Phase2ValueTemplatePack.list +
+            AllFestivalsTemplatePack.list +
+            CelebrationAndBhaktiPack.list +
+            BusinessCategoryTemplatePack.list
 
     fun templatesFor(category: TemplateCategory?): List<PosterTemplate> =
         if (category == null) allTemplates else allTemplates.filter { it.category == category }

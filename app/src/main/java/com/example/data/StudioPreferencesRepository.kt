@@ -19,7 +19,9 @@ import com.example.model.PosterAspectRatio
 import com.example.model.PosterBackdropStyle
 import com.example.model.PosterDraft
 import com.example.model.PosterFontStyle
+import com.example.model.PosterTextScale
 import com.example.model.SavedPosterDraft
+import com.example.model.ShopBusinessType
 import com.example.model.SubscriptionCatalog
 import com.example.model.SubscriptionPlanTier
 import com.example.model.TemplateCategory
@@ -59,6 +61,7 @@ class StudioPreferencesRepository(private val context: Context) {
         val GEMINI_MODEL = stringPreferencesKey("preferred_gemini_model")
         val USE_FIREBASE_AI = booleanPreferencesKey("use_firebase_cloud_ai")
         val BRAND_KIT_JSON = stringPreferencesKey("brand_kit_profile_json")
+        val BRAND_PROFILES_JSON = stringPreferencesKey("saved_brand_profiles_json")
         val SAVED_DRAFTS_JSON = stringPreferencesKey("saved_poster_drafts_json")
         val SUBSCRIPTION_JSON = stringPreferencesKey("active_subscription_json")
         val MANDATE_LEDGER_JSON = stringPreferencesKey("recurring_mandate_ledger_json")
@@ -116,6 +119,10 @@ class StudioPreferencesRepository(private val context: Context) {
 
     val savedDrafts: Flow<List<SavedPosterDraft>> = context.studioDataStore.data.map { prefs ->
         decodeSavedDrafts(prefs[Keys.SAVED_DRAFTS_JSON])
+    }
+
+    val savedBrandProfiles: Flow<List<BrandKitProfile>> = context.studioDataStore.data.map { prefs ->
+        decodeBrandProfiles(prefs[Keys.BRAND_PROFILES_JSON])
     }
 
     val mandateLedger: Flow<List<RecurringMandateRecord>> = context.studioDataStore.data.map { prefs ->
@@ -297,13 +304,27 @@ class StudioPreferencesRepository(private val context: Context) {
         }
     }
 
-    suspend fun saveBrandKit(profile: BrandKitProfile) {
+    suspend fun saveBrandKit(profile: BrandKitProfile, maxProfiles: Int = 4) {
         context.studioDataStore.edit { prefs ->
             prefs[Keys.BRAND_KIT_JSON] = encodeBrandKit(profile)
             prefs[Keys.SHOP_NAME] = profile.brandName.trim()
             prefs[Keys.PHONE] = profile.phone.trim()
             prefs[Keys.ADDRESS] = profile.addressOrTagline.trim()
             prefs[Keys.LOGO_URI] = profile.logoUri.orEmpty()
+            if (profile.brandName.isNotBlank()) {
+                val existing = decodeBrandProfiles(prefs[Keys.BRAND_PROFILES_JSON]).toMutableList()
+                existing.removeAll { it.brandName.equals(profile.brandName.trim(), ignoreCase = true) }
+                existing.add(0, profile)
+                prefs[Keys.BRAND_PROFILES_JSON] = encodeBrandProfiles(existing.take(maxProfiles.coerceIn(1, 4)))
+            }
+        }
+    }
+
+    suspend fun deleteBrandProfile(brandName: String) {
+        context.studioDataStore.edit { prefs ->
+            val updated = decodeBrandProfiles(prefs[Keys.BRAND_PROFILES_JSON])
+                .filterNot { it.brandName.equals(brandName.trim(), ignoreCase = true) }
+            prefs[Keys.BRAND_PROFILES_JSON] = encodeBrandProfiles(updated)
         }
     }
 
@@ -386,7 +407,9 @@ class StudioPreferencesRepository(private val context: Context) {
             }.getOrDefault(ActiveSubscriptionState())
         }
 
-        fun encodeBrandKit(profile: BrandKitProfile): String = JSONObject().apply {
+        fun encodeBrandKit(profile: BrandKitProfile): String = buildBrandKitJson(profile).toString()
+
+        private fun buildBrandKitJson(profile: BrandKitProfile): JSONObject = JSONObject().apply {
             put("brandName", profile.brandName)
             put("phone", profile.phone)
             put("addressOrTagline", profile.addressOrTagline)
@@ -397,16 +420,21 @@ class StudioPreferencesRepository(private val context: Context) {
             put("logoPlaceholderLabel", profile.logoPlaceholderLabel)
             put("logoPlaceholderIcon", profile.logoPlaceholderIcon.id)
             put("useLogoPlaceholderWhenEmpty", profile.useLogoPlaceholderWhenEmpty)
-        }.toString()
+            put("businessType", profile.businessType.id)
+        }
 
         fun decodeBrandKit(raw: String): BrandKitProfile = runCatching {
-            val obj = JSONObject(raw)
+            parseBrandKitJson(JSONObject(raw))
+        }.getOrDefault(BrandKitProfile())
+
+        private fun parseBrandKitJson(obj: JSONObject): BrandKitProfile {
             val fontId = obj.optString("preferredFontStyle", PosterFontStyle.CLASSIC.id)
             val placeholderIconId = obj.optString(
                 "logoPlaceholderIcon",
                 BrandLogoPlaceholderIcon.STOREFRONT.id
             )
-            BrandKitProfile(
+            val bizId = obj.optString("businessType", ShopBusinessType.GENERAL.id)
+            return BrandKitProfile(
                 brandName = obj.optString("brandName", ""),
                 phone = obj.optString("phone", ""),
                 addressOrTagline = obj.optString("addressOrTagline", ""),
@@ -419,9 +447,30 @@ class StudioPreferencesRepository(private val context: Context) {
                 logoPlaceholderIcon = BrandLogoPlaceholderIcon.entries.firstOrNull {
                     it.id == placeholderIconId
                 } ?: BrandLogoPlaceholderIcon.STOREFRONT,
-                useLogoPlaceholderWhenEmpty = obj.optBoolean("useLogoPlaceholderWhenEmpty", true)
+                useLogoPlaceholderWhenEmpty = obj.optBoolean("useLogoPlaceholderWhenEmpty", true),
+                businessType = ShopBusinessType.entries.firstOrNull { it.id == bizId }
+                    ?: ShopBusinessType.GENERAL
             )
-        }.getOrDefault(BrandKitProfile())
+        }
+
+        fun encodeBrandProfiles(profiles: List<BrandKitProfile>): String {
+            val array = JSONArray()
+            profiles.forEach { array.put(buildBrandKitJson(it)) }
+            return array.toString()
+        }
+
+        fun decodeBrandProfiles(raw: String?): List<BrandKitProfile> {
+            if (raw.isNullOrBlank()) return emptyList()
+            return runCatching {
+                val array = JSONArray(raw)
+                buildList {
+                    for (i in 0 until array.length()) {
+                        val obj = array.optJSONObject(i) ?: continue
+                        add(parseBrandKitJson(obj))
+                    }
+                }
+            }.getOrDefault(emptyList())
+        }
 
         fun encodeSavedDrafts(drafts: List<SavedPosterDraft>): String {
             val array = JSONArray()
@@ -452,6 +501,9 @@ class StudioPreferencesRepository(private val context: Context) {
                     put("isBrandKitApplied", d.isBrandKitApplied)
                     put("logoPlaceholderLabel", d.logoPlaceholderLabel ?: "")
                     put("logoPlaceholderIcon", d.logoPlaceholderIcon?.id ?: "")
+                    put("offerStamp", d.offerStamp)
+                    put("textScale", d.textScale.id)
+                    put("ctaBannerText", d.ctaBannerText)
                 }
                 array.put(
                     JSONObject().apply {
@@ -481,6 +533,7 @@ class StudioPreferencesRepository(private val context: Context) {
                         val backdropId = d.optString("backdropStyle", PosterBackdropStyle.MANDALA_FRAME.id)
                         val ratioId = d.optString("aspectRatio", PosterAspectRatio.SQUARE.id)
                         val placeholderIconId = d.optString("logoPlaceholderIcon", "")
+                        val textScaleId = d.optString("textScale", PosterTextScale.STANDARD.id)
 
                         val posterDraft = PosterDraft(
                             templateId = d.optString("templateId", "diwali"),
@@ -512,7 +565,11 @@ class StudioPreferencesRepository(private val context: Context) {
                             appliedMoodId = d.optString("appliedMoodId", "").takeIf { it.isNotBlank() },
                             isBrandKitApplied = d.optBoolean("isBrandKitApplied", false),
                             logoPlaceholderLabel = d.optString("logoPlaceholderLabel", "").takeIf { it.isNotBlank() },
-                            logoPlaceholderIcon = BrandLogoPlaceholderIcon.entries.firstOrNull { it.id == placeholderIconId }
+                            logoPlaceholderIcon = BrandLogoPlaceholderIcon.entries.firstOrNull { it.id == placeholderIconId },
+                            offerStamp = d.optString("offerStamp", ""),
+                            textScale = PosterTextScale.entries.firstOrNull { it.id == textScaleId }
+                                ?: PosterTextScale.STANDARD,
+                            ctaBannerText = d.optString("ctaBannerText", "")
                         )
                         add(
                             SavedPosterDraft(

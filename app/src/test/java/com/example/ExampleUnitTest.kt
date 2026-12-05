@@ -2,6 +2,7 @@ package com.example
 
 import com.example.ai.AiSuggestionService
 import com.example.data.TemplateCatalog
+import com.example.model.BillingCycle
 import com.example.model.BrandColorPresets
 import com.example.model.BrandKitProfile
 import com.example.model.BrandLogoPlaceholderIcon
@@ -13,12 +14,17 @@ import com.example.model.PosterDraft
 import com.example.model.PosterFontStyle
 import com.example.model.PosterThemes
 import com.example.model.StudioLanguage
+import com.example.model.SubscriptionCatalog
+import com.example.model.SubscriptionPlanTier
 import com.example.model.TemplateCategory
 import com.example.model.uiStrings
+import com.example.ui.components.buildBulkPosterItems
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Calendar
 
 class ExampleUnitTest {
 
@@ -177,7 +183,8 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun `BuiltInAiEngine generates distinct variations and WhatsApp captions across all 12 languages and 4 tones`() {
+    fun `BuiltInAiEngine generates distinct variations and WhatsApp captions across all 12 languages and 5 tones`() {
+        assertEquals(5, com.example.ai.AiTone.entries.size)
         StudioLanguage.entries.forEach { lang ->
             com.example.ai.AiScenario.entries.forEach { scenario ->
                 val sampleTopic = scenario.sampleTopic(lang)
@@ -226,6 +233,44 @@ class ExampleUnitTest {
     }
 
     @Test
+    fun `IndianQuickPresets include all 27 festivals plus shop, motivation, and invite presets in 12 languages`() {
+        val festivalPresets = com.example.ai.IndianQuickPresets.presetsFor(com.example.ai.AiScenario.FESTIVAL_WISH)
+        assertEquals(27, festivalPresets.size)
+        val expectedFestivalIds = listOf(
+            "makar_sankranti", "republic_day", "basant_panchami", "maha_shivratri", "holi",
+            "ugadi_gudi_padwa", "ram_navami", "mahavir_jayanti", "baisakhi", "eid_ul_fitr",
+            "buddha_purnima", "rath_yatra", "guru_purnima", "raksha_bandhan", "independence_day",
+            "janmashtami", "ganesh_chaturthi", "onam", "navratri", "dussehra",
+            "karwa_chauth", "dhanteras", "diwali", "bhai_dooj", "chhath_puja",
+            "guru_nanak_jayanti", "christmas"
+        )
+        assertEquals(expectedFestivalIds, festivalPresets.map { it.id })
+
+        // Verify Magic Remix recipes cycle cleanly across all 9 distinct PosterThemes
+        assertEquals(PosterThemes.all.size, com.example.ui.curatedRemixRecipes.size)
+        assertEquals(PosterThemes.all.size, com.example.ui.curatedRemixRecipes.map { it.themeId }.toSet().size)
+        com.example.ui.curatedRemixRecipes.forEach { recipe ->
+            assertEquals(recipe.themeId, PosterThemes.findById(recipe.themeId).id)
+        }
+
+        com.example.ai.AiScenario.entries.forEach { scenario ->
+            val presets = com.example.ai.IndianQuickPresets.presetsFor(scenario)
+            assertTrue("Expected presets for ${scenario.id}", presets.isNotEmpty())
+            presets.forEach { preset ->
+                assertEquals(preset.themeId, PosterThemes.findById(preset.themeId).id)
+                StudioLanguage.entries.forEach { lang ->
+                    val copy = preset.copyFor(lang)
+                    assertTrue("Blank chipLabel for ${preset.id}/${lang.code}", copy.chipLabel.isNotBlank())
+                    assertTrue("Blank badge for ${preset.id}/${lang.code}", copy.badge.isNotBlank())
+                    assertTrue("Blank headline for ${preset.id}/${lang.code}", copy.headline.isNotBlank())
+                    assertTrue("Blank message for ${preset.id}/${lang.code}", copy.message.isNotBlank())
+                    assertTrue("Blank topic for ${preset.id}/${lang.code}", copy.topic.isNotBlank())
+                }
+            }
+        }
+    }
+
+    @Test
     fun `PosterBitmapRenderer buildShareCaption handles manual draft and AI WhatsApp captions`() {
         val draft = TemplateCatalog.createDraftFromTemplate(
             template = TemplateCatalog.findById("diwali"),
@@ -250,5 +295,169 @@ class ExampleUnitTest {
         assertTrue(aiCaption.contains("🪔 Happy Diwali! #Diwali"))
         assertTrue(aiCaption.contains("+91 9876543210"))
         assertEquals(3, com.example.export.PosterBitmapRenderer.ShareTarget.entries.size)
+    }
+
+    @Test
+    fun `SubscriptionCatalog quotes all 5 paid tiers across 1m 3m 1y and computes Auto-Pay start and cancel`() {
+        // 1. Micro-Pack (₹9 one-time, 24h / 5 posters, no Auto-Pay)
+        val micro = SubscriptionCatalog.quoteFor(SubscriptionPlanTier.MICRO_PACK, BillingCycle.ONE_YEAR)
+        assertEquals(9, micro.totalPayableInr)
+        assertEquals(9, micro.dueTodayInr)
+        assertEquals(0L, SubscriptionCatalog.computeAutoPayStartMillis(SubscriptionPlanTier.MICRO_PACK, BillingCycle.ONE_YEAR, 1_760_000_000_000L))
+
+        // 2. 5-Day Trial -> ₹297 (3-Month Auto-Pay)
+        val trial = SubscriptionCatalog.quoteFor(SubscriptionPlanTier.TRIAL_297, BillingCycle.ONE_MONTH)
+        assertEquals(297, trial.totalPayableInr)
+        assertEquals(0, trial.dueTodayInr)
+        assertEquals(BillingCycle.THREE_MONTHS, trial.effectiveCycle)
+
+        // 3. Starter (₹49/mo, ₹129/3m, ₹399/1y)
+        assertEquals(49, SubscriptionCatalog.quoteFor(SubscriptionPlanTier.STARTER, BillingCycle.ONE_MONTH).totalPayableInr)
+        assertEquals(129, SubscriptionCatalog.quoteFor(SubscriptionPlanTier.STARTER, BillingCycle.THREE_MONTHS).totalPayableInr)
+        assertEquals(399, SubscriptionCatalog.quoteFor(SubscriptionPlanTier.STARTER, BillingCycle.ONE_YEAR).totalPayableInr)
+
+        // 4. Standard (₹99/mo, ₹249/3m, ₹799/1y)
+        assertEquals(99, SubscriptionCatalog.quoteFor(SubscriptionPlanTier.STANDARD, BillingCycle.ONE_MONTH).totalPayableInr)
+        assertEquals(249, SubscriptionCatalog.quoteFor(SubscriptionPlanTier.STANDARD, BillingCycle.THREE_MONTHS).totalPayableInr)
+        val stdYearly = SubscriptionCatalog.quoteFor(SubscriptionPlanTier.STANDARD, BillingCycle.ONE_YEAR)
+        assertEquals(799, stdYearly.totalPayableInr)
+        assertEquals("₹67/माह", stdYearly.effectiveMonthlyLabel)
+
+        // 5. Pro Bundle (₹199/mo, ₹399/3m, ₹1,199/1y)
+        assertEquals(199, SubscriptionCatalog.quoteFor(SubscriptionPlanTier.PRO_BUNDLE, BillingCycle.ONE_MONTH).totalPayableInr)
+        assertEquals(399, SubscriptionCatalog.quoteFor(SubscriptionPlanTier.PRO_BUNDLE, BillingCycle.THREE_MONTHS).totalPayableInr)
+        val proYearly = SubscriptionCatalog.quoteFor(SubscriptionPlanTier.PRO_BUNDLE, BillingCycle.ONE_YEAR)
+        assertEquals(1199, proYearly.totalPayableInr)
+        assertEquals("₹100/माह", proYearly.effectiveMonthlyLabel)
+        assertEquals("₹1,199", SubscriptionCatalog.formatInr(proYearly.totalPayableInr))
+
+        // Duration Switcher labels (+30 / +90 / +365 days)
+        assertEquals("1 महीना", BillingCycle.ONE_MONTH.label)
+        assertEquals("3 महीने", BillingCycle.THREE_MONTHS.label)
+        assertEquals("1 साल", BillingCycle.ONE_YEAR.label)
+        assertEquals(30, BillingCycle.ONE_MONTH.days)
+        assertEquals(90, BillingCycle.THREE_MONTHS.days)
+        assertEquals(365, BillingCycle.ONE_YEAR.days)
+
+        // Auto-Pay start date checks & 1-tap cancel preserves active period
+        val fixedCal = Calendar.getInstance().apply {
+            set(2026, Calendar.NOVEMBER, 1, 10, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val fixedNow = fixedCal.timeInMillis
+        val dayMs = 24L * 60L * 60L * 1000L
+
+        assertEquals(
+            fixedNow + 30L * dayMs,
+            SubscriptionCatalog.computeAutoPayStartMillis(SubscriptionPlanTier.STARTER, BillingCycle.ONE_MONTH, fixedNow)
+        )
+        assertEquals(
+            fixedNow + 90L * dayMs,
+            SubscriptionCatalog.computeAutoPayStartMillis(SubscriptionPlanTier.STANDARD, BillingCycle.THREE_MONTHS, fixedNow)
+        )
+        assertEquals(
+            fixedNow + 365L * dayMs,
+            SubscriptionCatalog.computeAutoPayStartMillis(SubscriptionPlanTier.PRO_BUNDLE, BillingCycle.ONE_YEAR, fixedNow)
+        )
+
+        val trialActive = SubscriptionCatalog.activateSubscription(
+            tier = SubscriptionPlanTier.TRIAL_297,
+            selectedCycle = BillingCycle.ONE_MONTH,
+            nowMillis = fixedNow
+        )
+        assertTrue(trialActive.autoPayEnabled)
+        assertTrue(trialActive.autoVerified)
+        assertTrue(trialActive.mandateReference.startsWith("UB-UPI-TRIAL-"))
+        assertEquals("PhonePe / UPI Auto-Pay", trialActive.mandateProvider)
+        assertTrue(trialActive.isProAccessActive(fixedNow))
+        val expectedTrialEnd = fixedNow + 5L * dayMs
+        assertEquals(expectedTrialEnd, trialActive.autoPayStartOrNextDateMillis)
+        assertEquals(expectedTrialEnd, trialActive.trialEndMillis)
+        assertEquals(fixedNow to expectedTrialEnd, SubscriptionCatalog.computeTrialWindow(fixedNow))
+        assertTrue(SubscriptionCatalog.formatDate(SubscriptionCatalog.computePostTrialPlanEndMillis(expectedTrialEnd)).contains("2027"))
+        assertTrue(SubscriptionCatalog.TRIAL_AUTOPAY_HINDI_RULE.contains("₹99/माह"))
+        assertTrue(SubscriptionCatalog.TRIAL_AUTOPAY_HINDI_RULE.contains("₹297"))
+
+        val cancelledTrial = SubscriptionCatalog.cancelAutoPayKeepPeriod(trialActive)
+        assertFalse(cancelledTrial.autoPayEnabled)
+        assertEquals(0L, cancelledTrial.autoPayStartOrNextDateMillis)
+        assertEquals(trialActive.currentPeriodEndMillis, cancelledTrial.currentPeriodEndMillis)
+        assertEquals(trialActive.mandateReference, cancelledTrial.mandateReference)
+        assertTrue(cancelledTrial.isProAccessActive(fixedNow + 2L * dayMs))
+        assertFalse(cancelledTrial.isProAccessActive(trialActive.currentPeriodEndMillis + 1000L))
+
+        val starterActive = SubscriptionCatalog.activateSubscription(
+            tier = SubscriptionPlanTier.STARTER,
+            selectedCycle = BillingCycle.ONE_MONTH,
+            nowMillis = fixedNow
+        )
+        assertTrue(starterActive.isProAccessActive(fixedNow))
+        assertFalse(starterActive.isAdFreeActive(fixedNow))
+
+        val standardActive = SubscriptionCatalog.activateSubscription(
+            tier = SubscriptionPlanTier.STANDARD,
+            selectedCycle = BillingCycle.ONE_YEAR,
+            nowMillis = fixedNow
+        )
+        assertTrue(standardActive.isAdFreeActive(fixedNow))
+
+        val proActive = SubscriptionCatalog.activateSubscription(
+            tier = SubscriptionPlanTier.PRO_BUNDLE,
+            selectedCycle = BillingCycle.THREE_MONTHS,
+            nowMillis = fixedNow
+        )
+        assertTrue(proActive.isAdFreeActive(fixedNow))
+        assertTrue(proActive.autoPayEnabled)
+        assertTrue(proActive.autoVerified)
+        assertTrue(SubscriptionCatalog.formatDate(proActive.autoPayStartOrNextDateMillis).contains("2027"))
+    }
+
+    @Test
+    fun `buildBulkPosterItems generates 3 to 10 localized branded drafts and caps at 10`() {
+        val customPrimary = BrandColorPresets.parseHexColorOrNull("#7C3AED")!!
+        val customSecondary = BrandColorPresets.parseHexColorOrNull("#F59E0B")!!
+        val kit = BrandKitProfile(
+            brandName = "Annapurna Sweets",
+            phone = "+91 9811122233",
+            addressOrTagline = "Station Road, Patna",
+            primaryColorArgb = customPrimary,
+            secondaryColorArgb = customSecondary,
+            preferredFontStyle = PosterFontStyle.MODERN_BOLD,
+            logoPlaceholderIcon = BrandLogoPlaceholderIcon.DIYA,
+            useLogoPlaceholderWhenEmpty = true
+        )
+
+        val requestedIds = listOf(
+            "diwali", "holi", "ganesh_chaturthi", "navratri", "makar_sankranti",
+            "eid_ul_fitr", "christmas", "chhath_puja", "raksha_bandhan", "janmashtami",
+            "dhanteras", "bhai_dooj" // 12 requested -> should cap cleanly at 10
+        )
+
+        val items = buildBulkPosterItems(
+            presetIds = requestedIds,
+            language = StudioLanguage.HINDI,
+            brandKit = kit,
+            applyBrandKit = true,
+            aspectRatio = PosterAspectRatio.SQUARE,
+            showWatermark = false,
+            savedName = "",
+            savedPhone = "",
+            savedAddress = "",
+            savedLogoUri = null
+        )
+
+        assertEquals(10, items.size)
+        items.forEach { item ->
+            assertEquals("Annapurna Sweets", item.draft.ownerOrShopName)
+            assertEquals("+91 9811122233", item.draft.phone)
+            assertEquals("Station Road, Patna", item.draft.addressOrTagline)
+            assertEquals(customPrimary, item.draft.customPrimaryColorArgb)
+            assertEquals(customSecondary, item.draft.customSecondaryColorArgb)
+            assertEquals(PosterFontStyle.MODERN_BOLD, item.draft.fontStyle)
+            assertTrue(item.draft.isBrandKitApplied)
+            assertEquals("AS", item.draft.logoPlaceholderLabel)
+            assertEquals(BrandLogoPlaceholderIcon.DIYA, item.draft.logoPlaceholderIcon)
+            assertFalse(item.draft.showWatermark)
+        }
     }
 }

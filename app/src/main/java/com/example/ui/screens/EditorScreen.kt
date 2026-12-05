@@ -78,6 +78,7 @@ import coil.compose.AsyncImage
 import com.example.ai.AiScenario
 import com.example.ai.AiTone
 import com.example.ai.GeneratedPosterBundle
+import com.example.ai.IndianQuickPreset
 import com.example.export.PosterBitmapRenderer.ShareTarget
 import com.example.model.BrandKitProfile
 import com.example.model.BrandLogoPlaceholderIcon
@@ -109,6 +110,7 @@ fun EditorScreen(
     aiTopic: String,
     aiTone: AiTone,
     aiScenario: AiScenario?,
+    selectedQuickPresetId: String?,
     generatedBundle: GeneratedPosterBundle?,
     appliedToPoster: Boolean,
     aiUiState: AiUiState,
@@ -140,6 +142,7 @@ fun EditorScreen(
     onToggleWatermark: (Boolean) -> Unit,
     onUpdateAiTopic: (String) -> Unit,
     onSelectAiScenario: (AiScenario) -> Unit,
+    onSelectQuickPreset: (IndianQuickPreset) -> Unit,
     onSelectAiTone: (AiTone) -> Unit,
     onGenerateAiBundle: () -> Unit,
     onMoreAiIdeas: () -> Unit,
@@ -221,6 +224,7 @@ fun EditorScreen(
                         aiTopic = aiTopic,
                         aiTone = aiTone,
                         aiScenario = aiScenario,
+                        selectedQuickPresetId = selectedQuickPresetId,
                         generatedBundle = generatedBundle,
                         appliedToPoster = appliedToPoster,
                         aiUiState = aiUiState,
@@ -247,6 +251,7 @@ fun EditorScreen(
                         onUpdateCustomDimensions = onUpdateCustomDimensions,
                         onUpdateAiTopic = onUpdateAiTopic,
                         onSelectAiScenario = onSelectAiScenario,
+                        onSelectQuickPreset = onSelectQuickPreset,
                         onSelectAiTone = onSelectAiTone,
                         onGenerateAiBundle = onGenerateAiBundle,
                         onMoreAiIdeas = onMoreAiIdeas,
@@ -287,6 +292,7 @@ fun EditorScreen(
                     aiTopic = aiTopic,
                     aiTone = aiTone,
                     aiScenario = aiScenario,
+                    selectedQuickPresetId = selectedQuickPresetId,
                     generatedBundle = generatedBundle,
                     appliedToPoster = appliedToPoster,
                     aiUiState = aiUiState,
@@ -313,6 +319,7 @@ fun EditorScreen(
                     onUpdateCustomDimensions = onUpdateCustomDimensions,
                     onUpdateAiTopic = onUpdateAiTopic,
                     onSelectAiScenario = onSelectAiScenario,
+                    onSelectQuickPreset = onSelectQuickPreset,
                     onSelectAiTone = onSelectAiTone,
                     onGenerateAiBundle = onGenerateAiBundle,
                     onMoreAiIdeas = onMoreAiIdeas,
@@ -416,7 +423,7 @@ private fun CanvasPreviewAndExportSection(
                         text = if (isProUnlocked) {
                             strings.proUnlockedBadge
                         } else {
-                            "${strings.watermarkFreeBadge} • ₹199"
+                            "${strings.watermarkFreeBadge} • 5-Day Trial / ₹9+"
                         },
                         fontFamily = language.fontFamily,
                         style = MaterialTheme.typography.bodyMedium,
@@ -575,6 +582,7 @@ private fun EditorControlsSection(
     aiTopic: String,
     aiTone: AiTone,
     aiScenario: AiScenario?,
+    selectedQuickPresetId: String?,
     generatedBundle: GeneratedPosterBundle?,
     appliedToPoster: Boolean,
     aiUiState: AiUiState,
@@ -601,6 +609,7 @@ private fun EditorControlsSection(
     onUpdateCustomDimensions: (Int, Int) -> Unit,
     onUpdateAiTopic: (String) -> Unit,
     onSelectAiScenario: (AiScenario) -> Unit,
+    onSelectQuickPreset: (IndianQuickPreset) -> Unit,
     onSelectAiTone: (AiTone) -> Unit,
     onGenerateAiBundle: () -> Unit,
     onMoreAiIdeas: () -> Unit,
@@ -731,6 +740,7 @@ private fun EditorControlsSection(
         aiTopic = aiTopic,
         aiTone = aiTone,
         aiScenario = aiScenario,
+        selectedQuickPresetId = selectedQuickPresetId,
         generatedBundle = generatedBundle,
         appliedToPoster = appliedToPoster,
         aiUiState = aiUiState,
@@ -738,6 +748,7 @@ private fun EditorControlsSection(
         useFirebaseCloudAi = useFirebaseCloudAi,
         onUpdateTopic = onUpdateAiTopic,
         onSelectScenario = onSelectAiScenario,
+        onSelectQuickPreset = onSelectQuickPreset,
         onSelectTone = onSelectAiTone,
         onGenerate = onGenerateAiBundle,
         onMoreIdeas = onMoreAiIdeas,

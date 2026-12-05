@@ -33,6 +33,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -193,13 +194,18 @@ fun PosterPreviewCanvas(
                     Spacer(modifier = Modifier.height((if (isWideBanner) 2f else 4f * scale).dp))
 
                     if (draft.badge.isNotBlank()) {
+                        val badgeTextColor = if (theme.accentColor.luminance() < 0.45f) {
+                            Color.White
+                        } else {
+                            theme.footerBg
+                        }
                         Surface(
                             color = theme.accentColor,
                             shape = RoundedCornerShape(50),
                         ) {
                             Text(
                                 text = draft.badge,
-                                color = theme.footerBg,
+                                color = badgeTextColor,
                                 fontFamily = fontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = (11.5f * scale).sp,

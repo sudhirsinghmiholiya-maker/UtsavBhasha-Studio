@@ -347,6 +347,9 @@ private fun BrandKitLivePreviewCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -359,12 +362,16 @@ private fun BrandKitLivePreviewCard(
                         Text(
                             text = "Brand Kit Settings",
                             style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "Saved in DataStore • 1-tap toggle in Studio Editor",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -375,18 +382,21 @@ private fun BrandKitLivePreviewCard(
                     } else {
                         MaterialTheme.colorScheme.tertiaryContainer
                     },
-                    shape = RoundedCornerShape(50)
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.testTag("brand_kit_sync_badge")
                 ) {
                     Text(
                         text = if (hasUnsavedChanges) "Unsaved" else "Synced",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
                         color = if (hasUnsavedChanges) {
                             MaterialTheme.colorScheme.onSecondaryContainer
                         } else {
                             MaterialTheme.colorScheme.onTertiaryContainer
                         },
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                     )
                 }
             }

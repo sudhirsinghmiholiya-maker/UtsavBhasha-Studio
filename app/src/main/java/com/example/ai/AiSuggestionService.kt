@@ -144,6 +144,9 @@ class AiSuggestionService {
         appendLine("You are UtsavBhasha Studio's Indian creative copywriter.")
         appendLine("Write natural, culturally authentic copy strictly in ${language.englishName} (${language.nativeName}) script.")
         appendLine("Tone: ${tone.label}. Category: ${category.name}.")
+        if (tone == AiTone.FUN_SHAYARI) {
+            appendLine("Style note: Craft a warm, witty, poetic 2-line Shayari or rhythmic couplet with playful desi charm.")
+        }
         appendLine("Topic / Idea: ${topic.trim().ifEmpty { "Festive greeting or local promotion" }}")
         if (shopOrOwnerName.isNotBlank()) {
             appendLine("Sender / Shop Name: $shopOrOwnerName")

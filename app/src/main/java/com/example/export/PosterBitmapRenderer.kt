@@ -24,9 +24,11 @@ import android.provider.MediaStore
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import android.text.TextUtils
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
+import androidx.core.graphics.ColorUtils
 import com.example.R
 import com.example.model.BrandLogoPlaceholderIcon
 import com.example.model.ExportImageFormat
@@ -81,10 +83,10 @@ object PosterBitmapRenderer {
                     R.drawable.img_festive_banner_1795856751934
                 )
                 if (bannerBmp != null) {
-                    val bannerHeight = height * 0.30f
+                    val bannerHeight = height * (if (isWideBanner) 0.42f else 0.32f)
                     val srcRect = Rect(0, 0, bannerBmp.width, bannerBmp.height)
                     val dstRect = RectF(0f, 0f, width.toFloat(), bannerHeight)
-                    val imgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { alpha = 155 }
+                    val imgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { alpha = 140 }
                     canvas.drawBitmap(bannerBmp, srcRect, dstRect, imgPaint)
                     // Soft fade out to background gradient
                     val fadePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -111,21 +113,40 @@ object PosterBitmapRenderer {
         }
 
         // 3. Outer & inner ornamental frame
+        val frameStrokeScale = scale.coerceAtLeast(0.65f)
+        val outerInset = 34f * frameStrokeScale
+        val innerInset = 48f * frameStrokeScale
         val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             color = theme.accentColor.toArgb()
             alpha = 180
-            strokeWidth = 5f
+            strokeWidth = 5f * frameStrokeScale
         }
-        canvas.drawRoundRect(34f, 34f, width - 34f, height - 34f, 36f, 36f, framePaint)
+        canvas.drawRoundRect(
+            outerInset,
+            outerInset,
+            width - outerInset,
+            height - outerInset,
+            36f * frameStrokeScale,
+            36f * frameStrokeScale,
+            framePaint
+        )
 
         val innerFramePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             color = theme.accentColor.toArgb()
             alpha = 85
-            strokeWidth = 2f
+            strokeWidth = 2f * frameStrokeScale
         }
-        canvas.drawRoundRect(48f, 48f, width - 48f, height - 48f, 28f, 28f, innerFramePaint)
+        canvas.drawRoundRect(
+            innerInset,
+            innerInset,
+            width - innerInset,
+            height - innerInset,
+            28f * frameStrokeScale,
+            28f * frameStrokeScale,
+            innerFramePaint
+        )
 
         // Load exact bundled Indian script Typeface
         val baseTypeface = loadLanguageTypeface(context, language, draft.fontStyle)
@@ -135,12 +156,25 @@ object PosterBitmapRenderer {
 
         // 4. Top Badge Pill
         if (draft.badge.isNotBlank()) {
+            val accentArgb = theme.accentColor.toArgb()
+            val badgeTextColor = if (ColorUtils.calculateLuminance(accentArgb) < 0.45) {
+                0xFFFFFFFF.toInt()
+            } else {
+                theme.footerBg.toArgb()
+            }
             val badgePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = theme.footerBg.toArgb()
+                color = badgeTextColor
                 textSize = 31f * scale
                 typeface = boldTypeface
             }
-            val textWidth = badgePaint.measureText(draft.badge)
+            val maxBadgeTextWidth = (width - 140f * scale - 72f * scale).coerceAtLeast(120f)
+            val ellipsizedBadge = TextUtils.ellipsize(
+                draft.badge,
+                badgePaint,
+                maxBadgeTextWidth,
+                TextUtils.TruncateAt.END
+            ).toString()
+            val textWidth = badgePaint.measureText(ellipsizedBadge)
             val pillW = min(width - 140f * scale, textWidth + 72f * scale)
             val pillH = 58f * scale
             val pillLeft = (width - pillW) / 2f
@@ -152,8 +186,8 @@ object PosterBitmapRenderer {
 
             val fm = badgePaint.fontMetrics
             val textY = pillRect.centerY() - (fm.ascent + fm.descent) / 2f
-            val textX = pillRect.centerX() - min(textWidth, pillW - 36f * scale) / 2f
-            canvas.drawText(draft.badge, textX, textY, badgePaint)
+            val textX = pillRect.centerX() - textWidth / 2f
+            canvas.drawText(ellipsizedBadge, textX, textY, badgePaint)
             cursorY += pillH + (if (isWideBanner) 18f else 30f) * scale
         }
 
@@ -366,20 +400,26 @@ object PosterBitmapRenderer {
         }
         val footerTextWidth = max(120, (footerRect.width() - 60f * scale).toInt())
         val nameText = draft.ownerOrShopName.ifBlank { "UtsavBhasha Studio" }
-        val nameLayout = StaticLayout.Builder
-            .obtain(nameText, 0, nameText.length, namePaint, footerTextWidth)
-            .setAlignment(Layout.Alignment.ALIGN_CENTER)
-            .setMaxLines(1)
-            .build()
-        canvas.save()
-        canvas.translate(footerRect.left + 30f * scale, footerRect.top + 22f * scale)
-        nameLayout.draw(canvas)
-        canvas.restore()
-
         val contactLine = listOfNotNull(
             draft.phone.takeIf { it.isNotBlank() }?.let { "📞 $it" },
             draft.addressOrTagline.takeIf { it.isNotBlank() }?.let { "📍 $it" }
         ).joinToString("   •   ")
+
+        val nameLayout = StaticLayout.Builder
+            .obtain(nameText, 0, nameText.length, namePaint, footerTextWidth)
+            .setAlignment(Layout.Alignment.ALIGN_CENTER)
+            .setMaxLines(1)
+            .setEllipsize(TextUtils.TruncateAt.END)
+            .build()
+        val nameTopY = if (contactLine.isBlank()) {
+            footerRect.centerY() - nameLayout.height / 2f
+        } else {
+            footerRect.top + 22f * scale
+        }
+        canvas.save()
+        canvas.translate(footerRect.left + 30f * scale, nameTopY)
+        nameLayout.draw(canvas)
+        canvas.restore()
 
         if (contactLine.isNotBlank()) {
             val contactPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -431,30 +471,31 @@ object PosterBitmapRenderer {
     }
 
     private fun drawMandalaDecoration(canvas: Canvas, width: Float, height: Float, accentColor: Int) {
+        val cx = width / 2f
+        val cy = height * 0.42f
+        val baseR = min(width, height) * 0.17f
         val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             color = accentColor
             alpha = 42
-            strokeWidth = 3f
+            strokeWidth = max(2.5f, baseR * 0.015f)
         }
-        val cx = width / 2f
-        val cy = height * 0.42f
-        listOf(180f, 260f, 340f, 430f).forEach { r ->
-            canvas.drawCircle(cx, cy, r, ringPaint)
+        listOf(1f, 1.45f, 1.9f, 2.38f).forEach { mult ->
+            canvas.drawCircle(cx, cy, baseR * mult, ringPaint)
         }
-        // Petals around center
+        // Petals around center matching PosterPreviewCanvas proportions
         val petalPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             color = accentColor
             alpha = 34
-            strokeWidth = 2.5f
+            strokeWidth = max(2f, baseR * 0.012f)
         }
         val count = 16
         for (i in 0 until count) {
             val angle = (2.0 * Math.PI * i) / count
-            val px = cx + (260f * cos(angle)).toFloat()
-            val py = cy + (260f * sin(angle)).toFloat()
-            canvas.drawCircle(px, py, 56f, petalPaint)
+            val px = cx + (baseR * 1.45f * cos(angle)).toFloat()
+            val py = cy + (baseR * 1.45f * sin(angle)).toFloat()
+            canvas.drawCircle(px, py, baseR * 0.32f, petalPaint)
         }
     }
 

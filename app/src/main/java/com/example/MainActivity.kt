@@ -66,9 +66,11 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.ai.configureAppCheck
+import com.example.model.SubscriptionPlanTier
 import com.example.model.uiStrings
 import com.example.ui.StudioViewModel
 import com.example.ui.components.BrandKitSetupSheet
+import com.example.ui.components.BulkCreateDialog
 import com.example.ui.components.LanguageSelectorSheet
 import com.example.ui.components.ProUnlockSheet
 import com.example.ui.components.StudioBannerAd
@@ -121,6 +123,8 @@ fun UtsavBhashaApp(
     val currentRoute = navBackStackEntry?.destination?.route ?: ROUTE_TEMPLATES
     val snackbarHostState = remember { SnackbarHostState() }
     val strings = state.selectedLanguage.uiStrings()
+    val showBannerAd = !state.preferences.isProUnlocked ||
+        state.preferences.activeSubscription.activeTier == SubscriptionPlanTier.STARTER
 
     LaunchedEffect(state.snackbarMessage) {
         val msg = state.snackbarMessage
@@ -246,8 +250,8 @@ fun UtsavBhashaApp(
             bottomBar = {
                 if (!isWideScreen) {
                     Column {
-                        // Strict Ad Rule: non-intrusive Banner Ad ONLY in Free mode, zero interstitials/pop-ups
-                        if (!state.preferences.isProUnlocked) {
+                        // Strict Ad Rule: non-intrusive Banner Ad ONLY in Free/Starter mode, zero interstitials/pop-ups
+                        if (showBannerAd) {
                             StudioBannerAd(
                                 onOpenPro = { viewModel.setProUnlockSheetVisible(true) }
                             )
@@ -344,6 +348,7 @@ fun UtsavBhashaApp(
                                         navigateTo(ROUTE_STUDIO)
                                     },
                                     onOpenBrandKitSheet = { navigateTo(ROUTE_BRAND_KIT) },
+                                    onOpenBulkCreate = { viewModel.setBulkCreateVisible(true) },
                                     onSelectSavedDraft = { saved ->
                                         viewModel.openSavedDraft(saved)
                                         navigateTo(ROUTE_STUDIO)
@@ -363,6 +368,7 @@ fun UtsavBhashaApp(
                                     aiTopic = state.aiTopic,
                                     aiTone = state.aiTone,
                                     aiScenario = state.aiScenario,
+                                    selectedQuickPresetId = state.selectedQuickPresetId,
                                     generatedBundle = state.generatedBundle,
                                     appliedToPoster = state.appliedToPoster,
                                     aiUiState = state.aiUiState,
@@ -394,6 +400,7 @@ fun UtsavBhashaApp(
                                     onToggleWatermark = viewModel::toggleWatermark,
                                     onUpdateAiTopic = viewModel::updateAiTopic,
                                     onSelectAiScenario = viewModel::selectAiScenario,
+                                    onSelectQuickPreset = viewModel::applyQuickPreset,
                                     onSelectAiTone = viewModel::selectAiTone,
                                     onGenerateAiBundle = { viewModel.generateAiBundle(incrementVariation = false) },
                                     onMoreAiIdeas = { viewModel.generateAiBundle(incrementVariation = true) },
@@ -428,17 +435,30 @@ fun UtsavBhashaApp(
                                     selectedLanguage = state.selectedLanguage,
                                     isProUnlocked = state.preferences.isProUnlocked,
                                     upiId = state.preferences.upiId,
+                                    activeSubscription = state.preferences.activeSubscription,
+                                    selectedBillingCycle = state.selectedBillingCycle,
+                                    showCancelAutoPayDialog = state.showCancelAutoPayDialog,
                                     activeComplianceDoc = state.activeComplianceDoc,
+                                    onSelectBillingCycle = viewModel::selectBillingCycle,
+                                    onActivatePlanImmediate = { tier, cycle ->
+                                        viewModel.activateSubscriptionPlan(tier, cycle, isDemoSwitch = false)
+                                    },
+                                    onDemoSwitchPlan = { tier, cycle ->
+                                        viewModel.activateSubscriptionPlan(tier, cycle, isDemoSwitch = true)
+                                    },
+                                    onRequestCancelAutoPay = { viewModel.setCancelAutoPayDialogVisible(true) },
+                                    onConfirmCancelAutoPay = viewModel::confirmCancelAutoPay,
+                                    onDismissCancelAutoPay = { viewModel.setCancelAutoPayDialogVisible(false) },
                                     onOpenLanguageSheet = { viewModel.setLanguageSheetVisible(true) },
                                     onOpenBrandKitScreen = { navigateTo(ROUTE_BRAND_KIT) },
-                                    onOpenProUnlockSheet = { viewModel.setProUnlockSheetVisible(true) },
-                                    onOpenComplianceDoc = viewModel::openComplianceDoc
+                                    onOpenComplianceDoc = viewModel::openComplianceDoc,
+                                    onShowMessage = viewModel::showMessage
                                 )
                             }
                         }
                     }
 
-                    if (isWideScreen && !state.preferences.isProUnlocked) {
+                    if (isWideScreen && showBannerAd) {
                         StudioBannerAd(
                             onOpenPro = { viewModel.setProUnlockSheetVisible(true) }
                         )
@@ -464,14 +484,53 @@ fun UtsavBhashaApp(
         )
     }
 
+    if (state.showBulkCreateDialog) {
+        BulkCreateDialog(
+            language = state.selectedLanguage,
+            brandKit = state.brandKit,
+            savedShopName = state.preferences.savedShopName,
+            savedPhone = state.preferences.savedPhone,
+            savedAddress = state.preferences.savedAddress,
+            savedLogoUri = state.preferences.savedLogoUri,
+            isProUnlocked = state.preferences.isProUnlocked,
+            isBulkExporting = state.isBulkExporting,
+            onExportSingle = { bulkDraft, format ->
+                viewModel.exportSingleBulkPoster(context, bulkDraft, format)
+            },
+            onExportAll = { items, format ->
+                viewModel.exportAllBulkPosters(context, items, format)
+            },
+            onShareSingle = { bulkDraft, target ->
+                viewModel.shareBulkPoster(context, bulkDraft, target)
+            },
+            onEditInStudio = { bulkDraft ->
+                viewModel.openBulkDraftInStudio(bulkDraft)
+                navigateTo(ROUTE_STUDIO)
+            },
+            onOpenBrandKit = { navigateTo(ROUTE_BRAND_KIT) },
+            onShowMessage = viewModel::showMessage,
+            onDismiss = { viewModel.setBulkCreateVisible(false) }
+        )
+    }
+
     if (state.showProUnlockSheet) {
         ProUnlockSheet(
+            selectedLanguage = state.selectedLanguage,
             isProUnlocked = state.preferences.isProUnlocked,
             upiId = state.preferences.upiId,
-            merchantName = state.preferences.upiMerchantName,
-            onSaveUpiDetails = viewModel::saveUpiDetails,
-            onUnlockWithPasscode = viewModel::unlockProWithPasscode,
-            onToggleProForTesting = viewModel::setProUnlocked,
+            activeSubscription = state.preferences.activeSubscription,
+            selectedBillingCycle = state.selectedBillingCycle,
+            showCancelAutoPayDialog = state.showCancelAutoPayDialog,
+            onSelectBillingCycle = viewModel::selectBillingCycle,
+            onActivatePlan = { tier, cycle ->
+                viewModel.activateSubscriptionPlan(tier, cycle, isDemoSwitch = false)
+            },
+            onDemoSwitchPlan = { tier, cycle ->
+                viewModel.activateSubscriptionPlan(tier, cycle, isDemoSwitch = true)
+            },
+            onRequestCancelAutoPay = { viewModel.setCancelAutoPayDialogVisible(true) },
+            onConfirmCancelAutoPay = viewModel::confirmCancelAutoPay,
+            onDismissCancelAutoPay = { viewModel.setCancelAutoPayDialogVisible(false) },
             onShowMessage = viewModel::showMessage,
             onDismiss = { viewModel.setProUnlockSheetVisible(false) }
         )

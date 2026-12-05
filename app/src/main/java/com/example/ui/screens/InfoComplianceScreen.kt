@@ -20,13 +20,10 @@ import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Translate
-import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -41,20 +38,36 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.model.ActiveSubscriptionState
+import com.example.model.BillingCycle
 import com.example.model.StudioLanguage
+import com.example.model.SubscriptionPlanTier
 import com.example.model.uiStrings
 import com.example.ui.ComplianceDocType
+import com.example.ui.components.ActiveSubscriptionStatusCard
+import com.example.ui.components.CancelAutoPayConfirmDialog
+import com.example.ui.components.DemoPlanSwitcherCard
+import com.example.ui.components.MultiTierPricingSection
 
 @Composable
 fun InfoComplianceScreen(
     selectedLanguage: StudioLanguage,
     isProUnlocked: Boolean,
     upiId: String,
+    activeSubscription: ActiveSubscriptionState,
+    selectedBillingCycle: BillingCycle,
+    showCancelAutoPayDialog: Boolean,
     activeComplianceDoc: ComplianceDocType?,
+    onSelectBillingCycle: (BillingCycle) -> Unit,
+    onActivatePlanImmediate: (SubscriptionPlanTier, BillingCycle) -> Unit,
+    onDemoSwitchPlan: (SubscriptionPlanTier, BillingCycle) -> Unit,
+    onRequestCancelAutoPay: () -> Unit,
+    onConfirmCancelAutoPay: () -> Unit,
+    onDismissCancelAutoPay: () -> Unit,
     onOpenLanguageSheet: () -> Unit,
     onOpenBrandKitScreen: () -> Unit,
-    onOpenProUnlockSheet: () -> Unit,
     onOpenComplianceDoc: (ComplianceDocType?) -> Unit,
+    onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val strings = selectedLanguage.uiStrings()
@@ -66,69 +79,32 @@ fun InfoComplianceScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Pro Status Card
-        Card(
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = if (isProUnlocked) {
-                    MaterialTheme.colorScheme.tertiaryContainer
-                } else {
-                    MaterialTheme.colorScheme.primaryContainer
-                }
-            ),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = if (isProUnlocked) Icons.Default.Verified else Icons.Default.LockOpen,
-                        contentDescription = null,
-                        tint = if (isProUnlocked) {
-                            MaterialTheme.colorScheme.onTertiaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        }
-                    )
-                    Column {
-                        Text(
-                            text = if (isProUnlocked) strings.proUnlockedBadge else strings.unlockPro,
-                            fontFamily = selectedLanguage.fontFamily,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = if (isProUnlocked) {
-                                "Watermark removed on all high-res PNG exports."
-                            } else {
-                                "UPI ID: $upiId • One-time Pro unlock or Test toggle"
-                            },
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    }
-                }
+        // 1. Active Plan & PhonePe / UPI Auto-Pay Mandate Card
+        ActiveSubscriptionStatusCard(
+            selectedLanguage = selectedLanguage,
+            isProUnlocked = isProUnlocked,
+            upiId = upiId,
+            activeSubscription = activeSubscription,
+            onRequestCancelAutoPay = onRequestCancelAutoPay,
+            onShowMessage = onShowMessage
+        )
 
-                Button(
-                    onClick = onOpenProUnlockSheet,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("info_open_pro_button")
-                ) {
-                    Text(
-                        text = if (isProUnlocked) "Manage Pro & UPI Settings" else strings.unlockPro,
-                        fontFamily = selectedLanguage.fontFamily
-                    )
-                }
-            }
-        }
+        // 2. Duration Switcher (1 महीना | 3 महीने | 1 साल) + All 5 Plans + 5-Day Trial
+        MultiTierPricingSection(
+            activeSubscription = activeSubscription,
+            selectedBillingCycle = selectedBillingCycle,
+            onSelectBillingCycle = onSelectBillingCycle,
+            onActivatePlanImmediate = onActivatePlanImmediate
+        )
 
-        // Brand Kit Settings Quick Access
+        // 3. Demo / Test Plan Switcher Card
+        DemoPlanSwitcherCard(
+            activeSubscription = activeSubscription,
+            selectedBillingCycle = selectedBillingCycle,
+            onDemoSwitchPlan = onDemoSwitchPlan
+        )
+
+        // 4. Brand Kit Settings Quick Access (Preserved)
         ComplianceRowCard(
             icon = Icons.Default.Palette,
             title = "Brand Kit Settings",
@@ -137,7 +113,7 @@ fun InfoComplianceScreen(
             onClick = onOpenBrandKitScreen
         )
 
-        // Language Quick Access
+        // 5. Language Quick Access (Preserved)
         ComplianceRowCard(
             icon = Icons.Default.Translate,
             title = "${strings.chooseLanguage} (${selectedLanguage.nativeName})",
@@ -146,7 +122,7 @@ fun InfoComplianceScreen(
             onClick = onOpenLanguageSheet
         )
 
-        // Compliance & App Store Readiness Section
+        // 6. Compliance & App Store Readiness Section (Preserved)
         Text(
             text = "App Info & Store Compliance",
             style = MaterialTheme.typography.titleMedium,
@@ -165,7 +141,7 @@ fun InfoComplianceScreen(
         ComplianceRowCard(
             icon = Icons.Default.Description,
             title = "Terms of Use",
-            subtitle = "Personal & small-business poster rights, UPI unlock & content rules",
+            subtitle = "Personal & small-business poster rights, UPI plans & Auto-Pay rules",
             tag = "terms_of_use_row",
             onClick = { onOpenComplianceDoc(ComplianceDocType.TERMS_OF_USE) }
         )
@@ -173,11 +149,12 @@ fun InfoComplianceScreen(
         ComplianceRowCard(
             icon = Icons.AutoMirrored.Filled.HelpOutline,
             title = "Help & Support",
-            subtitle = "12-language guide, WhatsApp sharing, PNG quality & Pro unlock FAQ",
+            subtitle = "12-language guide, WhatsApp sharing, Bulk Create & Auto-Pay FAQ",
             tag = "help_support_row",
             onClick = { onOpenComplianceDoc(ComplianceDocType.HELP_SUPPORT) }
         )
 
+        // 7. Sync Status & Build Note (Preserved v2.0-phase2-complete)
         Card(
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -218,7 +195,7 @@ fun InfoComplianceScreen(
                             shape = RoundedCornerShape(50)
                         ) {
                             Text(
-                                text = "v1.2-sync-ready",
+                                text = "v2.0-phase2-complete",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer,
@@ -229,7 +206,7 @@ fun InfoComplianceScreen(
                         }
                     }
                     Text(
-                        text = "Ready for GitHub sync & APK build",
+                        text = "Ready for GitHub sync & APK build • Phase 2 Bulk Create & Multi-Tier Plans",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -244,7 +221,7 @@ fun InfoComplianceScreen(
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
                 Text(
-                    text = "UtsavBhasha Studio • Version 1.0",
+                    text = "UtsavBhasha Studio • Version 2.0",
                     style = MaterialTheme.typography.labelLarge
                 )
                 Spacer(modifier = Modifier.height(2.dp))
@@ -255,6 +232,14 @@ fun InfoComplianceScreen(
                 )
             }
         }
+    }
+
+    if (showCancelAutoPayDialog) {
+        CancelAutoPayConfirmDialog(
+            activeSubscription = activeSubscription,
+            onConfirmCancelAutoPay = onConfirmCancelAutoPay,
+            onDismiss = onDismissCancelAutoPay
+        )
     }
 
     if (activeComplianceDoc != null) {
@@ -328,7 +313,7 @@ private fun ComplianceDocDialog(
             Effective Date: November 2026
             
             1. On-Device Poster Creation
-            UtsavBhasha Studio renders all poster graphics, shop details, and custom photos locally on your device. Your saved shop name, phone number, address, and Pro status are stored privately in local app preferences (DataStore).
+            UtsavBhasha Studio renders all poster graphics, shop details, and custom photos locally on your device. Your saved shop name, phone number, address, and subscription status are stored privately in local app preferences (DataStore).
             
             2. Zero-Permission Photo Selection
             When you upload a photo or shop logo, the app uses the official Android Photo Picker. We never request broad access to your device photo library or external storage.
@@ -337,7 +322,7 @@ private fun ComplianceDocDialog(
             When you tap "Generate Lines with AI", only the short topic prompt, selected language, and optional shop name you provide are sent securely via Firebase AI Logic to generate poster text suggestions. Offline Smart Suggestions work 100% locally without network calls.
             
             4. Sharing & Downloads
-            Downloaded PNGs are saved to your Pictures/UtsavBhasha Studio folder. Sharing on WhatsApp only transmits the final rendered poster when you tap Share.
+            Downloaded PNGs and JPGs are saved to your Pictures/UtsavBhasha Studio folder. Sharing on WhatsApp only transmits the final rendered poster when you tap Share.
         """.trimIndent()
 
         ComplianceDocType.TERMS_OF_USE -> "Terms of Use" to """
@@ -347,21 +332,20 @@ private fun ComplianceDocDialog(
             2. User Content Responsibility
             You are responsible for ensuring that uploaded photos, logos, phone numbers, and offer claims belong to you or have permission for commercial promotion.
             
-            3. Free & Pro Features
-            Free exports include a small "Made with UtsavBhasha Studio" badge. Unlocking Pro removes the watermark across all 1080×1080 and 1080×1350 exports.
+            3. Free & Paid Plans
+            Free exports include a small "Made with UtsavBhasha Studio" badge and a non-intrusive bottom banner ad. Paid tiers (Micro-Pack ₹9, 5-Day Trial ₹297, Starter, Standard, Pro Bundle) unlock watermark-free exports, Ad-Free studio (Standard & Pro Bundle), Brand Kit auto-apply, and Bulk Create tools.
             
-            4. Payments & Support
-            UPI payments are verified directly with the studio administrator ($upiId). Test mode toggles are provided for evaluation builds.
+            4. 5-Day Trial & PhonePe / UPI Auto-Pay Cancellation
+            The 5-day trial displays exact start and end dates upfront. If Auto-Pay is not deleted within 5 days, the 3-month plan at ₹99/month (₹297 / 3 months) activates automatically after 5 days. You can cancel Auto-Pay in one tap inside the app or inside PhonePe / your UPI app's Autopay (Mandates) section before the trigger date without any charge. UPI details: $upiId.
         """.trimIndent()
 
         ComplianceDocType.HELP_SUPPORT -> "Help & Support" to """
             Quick Start Guide:
             • Switch Languages: Tap any of the 12 Indian languages at the top of the Templates screen (Hindi, English, Marathi, Bengali, Tamil, Telugu, Gujarati, Kannada, Malayalam, Punjabi, Odia, Assamese).
-            • 1-Click Customize: Tap any template card to open the Poster Customizer. Edit your title, message, shop name, phone, and address.
-            • Save Shop Branding: Tap "Save Shop Branding" once to auto-fill your shop name, phone, and logo on every template.
-            • AI Text Suggestion: Type a short topic (e.g., "Diwali 20% off") and tap "Generate Lines with AI" for natural regional copy—or tap "Instant Smart Line" offline anytime.
-            • Export & WhatsApp: Choose 1:1 (1080×1080) for WhatsApp Status or 4:5 (1080×1350) for Flyers, then tap Download PNG or Share on WhatsApp.
-            • Pro Unlock: Tap "Unlock Pro", pay via UPI ($upiId), or use demo passcode UTSAVPRO in test mode.
+            • Bulk Create: Tap "Bulk Create (एक साथ कई पोस्टर)" on the Templates screen to select 3–10 festivals/occasions, auto-apply your Brand Kit, and download or share all ready-made posters.
+            • Save Brand Kit: Define your primary & secondary colors, font style, shop info, and logo in the Brand Kit tab for 1-tap branding everywhere.
+            • AI Text & Fun Shayari: Choose a tone (including Fun & Shayari) or tap one of 27+ festival Quick Presets in Studio.
+            • Plans & Auto-Pay: Pick 1 महीना, 3 महीने, or 1 साल in Info & Pro, tap "पेमेंट करें / प्लान चालू करें" for instant Auto-Verify, or use "Auto-Pay डिलीट / बंद करें" anytime.
         """.trimIndent()
     }
 

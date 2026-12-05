@@ -5,6 +5,8 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.ActiveSubscriptionState
+import com.example.model.BillingCycle
 import com.example.model.BrandLogoPlaceholderIcon
 import com.example.model.BrandKitProfile
 import com.example.model.PhotoCropMode
@@ -14,6 +16,8 @@ import com.example.model.PosterBackdropStyle
 import com.example.model.PosterDraft
 import com.example.model.PosterFontStyle
 import com.example.model.SavedPosterDraft
+import com.example.model.SubscriptionCatalog
+import com.example.model.SubscriptionPlanTier
 import com.example.model.TemplateCategory
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -33,7 +37,8 @@ data class StudioPreferences(
     val savedLogoUri: String? = null,
     val customGeminiApiKey: String = "",
     val preferredGeminiModel: String = "gemini-3.8-flash",
-    val useFirebaseCloudAi: Boolean = false
+    val useFirebaseCloudAi: Boolean = false,
+    val activeSubscription: ActiveSubscriptionState = ActiveSubscriptionState()
 )
 
 class StudioPreferencesRepository(private val context: Context) {
@@ -51,12 +56,31 @@ class StudioPreferencesRepository(private val context: Context) {
         val USE_FIREBASE_AI = booleanPreferencesKey("use_firebase_cloud_ai")
         val BRAND_KIT_JSON = stringPreferencesKey("brand_kit_profile_json")
         val SAVED_DRAFTS_JSON = stringPreferencesKey("saved_poster_drafts_json")
+        val SUBSCRIPTION_JSON = stringPreferencesKey("active_subscription_json")
     }
 
     val preferences: Flow<StudioPreferences> = context.studioDataStore.data.map { prefs ->
+        val rawSub = prefs[Keys.SUBSCRIPTION_JSON]
+        val legacyPro = prefs[Keys.PRO_UNLOCKED] ?: false
+        val decodedSub = if (!rawSub.isNullOrBlank()) {
+            decodeSubscription(rawSub)
+        } else if (legacyPro) {
+            SubscriptionCatalog.activateSubscription(
+                tier = SubscriptionPlanTier.PRO_BUNDLE,
+                selectedCycle = BillingCycle.ONE_MONTH
+            )
+        } else {
+            ActiveSubscriptionState()
+        }
+        val effectivePro = when (decodedSub.activeTier) {
+            SubscriptionPlanTier.FREE -> legacyPro
+            SubscriptionPlanTier.MICRO_PACK ->
+                decodedSub.isProAccessActive() && decodedSub.microPackRemainingExports > 0
+            else -> decodedSub.isProAccessActive()
+        }
         StudioPreferences(
             languageCode = prefs[Keys.LANGUAGE] ?: "hi",
-            isProUnlocked = prefs[Keys.PRO_UNLOCKED] ?: false,
+            isProUnlocked = effectivePro,
             upiId = prefs[Keys.UPI_ID] ?: "utsavbhasha@upi",
             upiMerchantName = prefs[Keys.UPI_MERCHANT] ?: "UtsavBhasha Studio",
             savedShopName = prefs[Keys.SHOP_NAME] ?: "",
@@ -65,7 +89,8 @@ class StudioPreferencesRepository(private val context: Context) {
             savedLogoUri = prefs[Keys.LOGO_URI]?.takeIf { it.isNotBlank() },
             customGeminiApiKey = prefs[Keys.GEMINI_API_KEY] ?: "",
             preferredGeminiModel = prefs[Keys.GEMINI_MODEL]?.takeIf { it.isNotBlank() } ?: "gemini-3.8-flash",
-            useFirebaseCloudAi = prefs[Keys.USE_FIREBASE_AI] ?: false
+            useFirebaseCloudAi = prefs[Keys.USE_FIREBASE_AI] ?: false,
+            activeSubscription = decodedSub
         )
     }
 
@@ -92,7 +117,52 @@ class StudioPreferencesRepository(private val context: Context) {
     }
 
     suspend fun setProUnlocked(unlocked: Boolean) {
-        context.studioDataStore.edit { it[Keys.PRO_UNLOCKED] = unlocked }
+        context.studioDataStore.edit { prefs ->
+            prefs[Keys.PRO_UNLOCKED] = unlocked
+            if (unlocked) {
+                val current = decodeSubscription(prefs[Keys.SUBSCRIPTION_JSON])
+                if (current.activeTier == SubscriptionPlanTier.FREE) {
+                    val proSub = SubscriptionCatalog.activateSubscription(
+                        tier = SubscriptionPlanTier.PRO_BUNDLE,
+                        selectedCycle = BillingCycle.ONE_MONTH
+                    )
+                    prefs[Keys.SUBSCRIPTION_JSON] = encodeSubscription(proSub)
+                }
+            } else {
+                prefs[Keys.SUBSCRIPTION_JSON] = encodeSubscription(ActiveSubscriptionState())
+            }
+        }
+    }
+
+    suspend fun saveSubscription(state: ActiveSubscriptionState) {
+        context.studioDataStore.edit { prefs ->
+            prefs[Keys.SUBSCRIPTION_JSON] = encodeSubscription(state)
+            prefs[Keys.PRO_UNLOCKED] = state.isProAccessActive()
+        }
+    }
+
+    suspend fun cancelAutoPay(): ActiveSubscriptionState {
+        var updated = ActiveSubscriptionState()
+        context.studioDataStore.edit { prefs ->
+            val current = decodeSubscription(prefs[Keys.SUBSCRIPTION_JSON])
+            updated = SubscriptionCatalog.cancelAutoPayKeepPeriod(current)
+            prefs[Keys.SUBSCRIPTION_JSON] = encodeSubscription(updated)
+            prefs[Keys.PRO_UNLOCKED] = updated.isProAccessActive()
+        }
+        return updated
+    }
+
+    suspend fun decrementMicroPackExportIfNeeded(exportedCount: Int = 1) {
+        if (exportedCount <= 0) return
+        context.studioDataStore.edit { prefs ->
+            val current = decodeSubscription(prefs[Keys.SUBSCRIPTION_JSON])
+            if (current.activeTier == SubscriptionPlanTier.MICRO_PACK && current.microPackRemainingExports > 0) {
+                val nextRemaining = (current.microPackRemainingExports - exportedCount).coerceAtLeast(0)
+                val updated = current.copy(microPackRemainingExports = nextRemaining)
+                prefs[Keys.SUBSCRIPTION_JSON] = encodeSubscription(updated)
+                prefs[Keys.PRO_UNLOCKED] = updated.isProAccessActive() && nextRemaining > 0
+            }
+        }
     }
 
     suspend fun updateUpiDetails(upiId: String, merchantName: String) {
@@ -157,6 +227,43 @@ class StudioPreferencesRepository(private val context: Context) {
     }
 
     companion object {
+        fun encodeSubscription(state: ActiveSubscriptionState): String = JSONObject().apply {
+            put("activeTier", state.activeTier.id)
+            put("billingCycle", state.billingCycle.id)
+            put("activatedAtMillis", state.activatedAtMillis)
+            put("currentPeriodEndMillis", state.currentPeriodEndMillis)
+            put("autoPayEnabled", state.autoPayEnabled)
+            put("autoPayStartOrNextDateMillis", state.autoPayStartOrNextDateMillis)
+            put("microPackRemainingExports", state.microPackRemainingExports)
+            put("trialEndMillis", state.trialEndMillis)
+            put("mandateReference", state.mandateReference)
+            put("mandateProvider", state.mandateProvider)
+            put("autoVerified", state.autoVerified)
+        }.toString()
+
+        fun decodeSubscription(raw: String?): ActiveSubscriptionState {
+            if (raw.isNullOrBlank()) return ActiveSubscriptionState()
+            return runCatching {
+                val obj = JSONObject(raw)
+                val tier = SubscriptionPlanTier.fromId(obj.optString("activeTier", SubscriptionPlanTier.FREE.id))
+                val periodEnd = obj.optLong("currentPeriodEndMillis", 0L)
+                val defaultTrialEnd = if (tier == SubscriptionPlanTier.TRIAL_297) periodEnd else 0L
+                ActiveSubscriptionState(
+                    activeTier = tier,
+                    billingCycle = BillingCycle.fromId(obj.optString("billingCycle", BillingCycle.ONE_MONTH.id)),
+                    activatedAtMillis = obj.optLong("activatedAtMillis", 0L),
+                    currentPeriodEndMillis = periodEnd,
+                    autoPayEnabled = obj.optBoolean("autoPayEnabled", false),
+                    autoPayStartOrNextDateMillis = obj.optLong("autoPayStartOrNextDateMillis", 0L),
+                    microPackRemainingExports = obj.optInt("microPackRemainingExports", 5).coerceIn(0, 5),
+                    trialEndMillis = obj.optLong("trialEndMillis", defaultTrialEnd),
+                    mandateReference = obj.optString("mandateReference", ""),
+                    mandateProvider = obj.optString("mandateProvider", "PhonePe / UPI Auto-Pay"),
+                    autoVerified = obj.optBoolean("autoVerified", tier != SubscriptionPlanTier.FREE)
+                )
+            }.getOrDefault(ActiveSubscriptionState())
+        }
+
         fun encodeBrandKit(profile: BrandKitProfile): String = JSONObject().apply {
             put("brandName", profile.brandName)
             put("phone", profile.phone)

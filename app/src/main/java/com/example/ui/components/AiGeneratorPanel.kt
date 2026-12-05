@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -58,6 +60,8 @@ import androidx.compose.ui.unit.dp
 import com.example.ai.AiScenario
 import com.example.ai.AiTone
 import com.example.ai.GeneratedPosterBundle
+import com.example.ai.IndianQuickPreset
+import com.example.ai.IndianQuickPresets
 import com.example.model.StudioLanguage
 import com.example.model.uiStrings
 import com.example.ui.AiUiState
@@ -69,6 +73,7 @@ fun AiGeneratorPanel(
     aiTopic: String,
     aiTone: AiTone,
     aiScenario: AiScenario?,
+    selectedQuickPresetId: String?,
     generatedBundle: GeneratedPosterBundle?,
     appliedToPoster: Boolean,
     aiUiState: AiUiState,
@@ -76,6 +81,7 @@ fun AiGeneratorPanel(
     useFirebaseCloudAi: Boolean,
     onUpdateTopic: (String) -> Unit,
     onSelectScenario: (AiScenario) -> Unit,
+    onSelectQuickPreset: (IndianQuickPreset) -> Unit,
     onSelectTone: (AiTone) -> Unit,
     onGenerate: () -> Unit,
     onMoreIdeas: () -> Unit,
@@ -155,7 +161,7 @@ fun AiGeneratorPanel(
             }
 
             // Quick-Pick Scenario Chips (1-tap test & generate)
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = "Quick Pick Scenario (1-Tap)",
                     style = MaterialTheme.typography.labelMedium,
@@ -172,6 +178,40 @@ fun AiGeneratorPanel(
                             onClick = { onSelectScenario(scenario) },
                             label = { Text(scenario.label) },
                             modifier = Modifier.testTag("ai_scenario_${scenario.id}")
+                        )
+                    }
+                }
+
+                val activeScenario = aiScenario ?: AiScenario.FESTIVAL_WISH
+                val readyPresets = remember(activeScenario) {
+                    IndianQuickPresets.presetsFor(activeScenario)
+                }
+                Text(
+                    text = "Ready-to-Use ${activeScenario.label} (${readyPresets.size}) • ${language.nativeName}",
+                    fontFamily = language.fontFamily,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold
+                )
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("quick_presets_row")
+                ) {
+                    items(readyPresets, key = { it.id }) { preset ->
+                        val localized = preset.copyFor(language)
+                        FilterChip(
+                            selected = selectedQuickPresetId == preset.id,
+                            onClick = { onSelectQuickPreset(preset) },
+                            label = {
+                                Text(
+                                    text = "${preset.emoji} ${localized.chipLabel}",
+                                    fontFamily = language.fontFamily,
+                                    maxLines = 1
+                                )
+                            },
+                            modifier = Modifier.testTag("quick_preset_${preset.id}")
                         )
                     }
                 }

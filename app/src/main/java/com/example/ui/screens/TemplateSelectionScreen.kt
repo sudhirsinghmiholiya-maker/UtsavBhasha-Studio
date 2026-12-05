@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
@@ -93,6 +94,7 @@ fun TemplateSelectionScreen(
     onResetFilters: () -> Unit,
     onSelectTemplate: (PosterTemplate) -> Unit,
     onOpenBrandKitSheet: () -> Unit,
+    onOpenBulkCreate: () -> Unit,
     onSelectSavedDraft: (SavedPosterDraft) -> Unit,
     onDeleteSavedDraft: (String) -> Unit,
     onOpenProSheet: () -> Unit,
@@ -138,6 +140,14 @@ fun TemplateSelectionScreen(
             BrandKitHomeCard(
                 brandKit = brandKit,
                 onOpenBrandKitSheet = onOpenBrandKitSheet
+            )
+        }
+
+        // 3b. Bulk Create ("एक साथ कई पोस्टर") Entry Card
+        item(span = { GridItemSpan(columns) }) {
+            BulkCreateEntryCard(
+                language = selectedLanguage,
+                onOpenBulkCreate = onOpenBulkCreate
             )
         }
 
@@ -528,6 +538,72 @@ private fun BrandKitHomeCard(
 }
 
 @Composable
+private fun BulkCreateEntryCard(
+    language: StudioLanguage,
+    onOpenBulkCreate: () -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onOpenBulkCreate() }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.secondary),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Collections,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSecondary,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Bulk Create (एक साथ कई पोस्टर)",
+                    fontFamily = language.fontFamily,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Select 3–10 festivals, auto-apply Brand Kit & export all together",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Button(
+                onClick = onOpenBulkCreate,
+                contentPadding = PaddingValues(horizontal = 14.dp),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("open_bulk_create_button")
+            ) {
+                Text("Create 3–10", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
 private fun SavedDraftsSection(
     savedDrafts: List<SavedPosterDraft>,
     onSelectSavedDraft: (SavedPosterDraft) -> Unit,
@@ -708,7 +784,7 @@ private fun TemplateSelectionHeroCard(
                             )
                         }
                         Text(
-                            text = if (isProUnlocked) strings.proUnlockedBadge else "Pro ₹199",
+                            text = if (isProUnlocked) strings.proUnlockedBadge else "5-Day Trial • Pro",
                             color = Color.White,
                             fontFamily = language.fontFamily,
                             fontSize = 11.sp,

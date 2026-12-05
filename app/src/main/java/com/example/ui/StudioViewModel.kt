@@ -7,11 +7,16 @@ import androidx.lifecycle.viewModelScope
 import com.example.ai.AiScenario
 import com.example.ai.AiSuggestionService
 import com.example.ai.AiTone
+import com.example.ai.BuiltInAiEngine
 import com.example.ai.GeneratedPosterBundle
+import com.example.ai.IndianQuickPreset
+import com.example.ai.IndianQuickPresets
 import com.example.data.StudioPreferences
 import com.example.data.StudioPreferencesRepository
 import com.example.data.TemplateCatalog
 import com.example.export.PosterBitmapRenderer
+import com.example.model.ActiveSubscriptionState
+import com.example.model.BillingCycle
 import com.example.model.BrandKitProfile
 import com.example.model.BrandLogoPlaceholderIcon
 import com.example.model.ExportImageFormat
@@ -27,7 +32,10 @@ import com.example.model.PosterTemplate
 import com.example.model.PosterThemes
 import com.example.model.SavedPosterDraft
 import com.example.model.StudioLanguage
+import com.example.model.SubscriptionCatalog
+import com.example.model.SubscriptionPlanTier
 import com.example.model.TemplateCategory
+import com.example.ui.components.BulkPosterItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -88,16 +96,46 @@ data class StudioUiState(
     val aiTopic: String = "",
     val aiTone: AiTone = AiTone.FESTIVE,
     val aiScenario: AiScenario? = null,
+    val selectedQuickPresetId: String? = null,
     val aiVariationIndex: Int = 0,
     val generatedBundle: GeneratedPosterBundle? = null,
     val appliedToPoster: Boolean = false,
     val showAiSettingsSheet: Boolean = false,
     val aiUiState: AiUiState = AiUiState.Idle,
     val isExporting: Boolean = false,
+    val isBulkExporting: Boolean = false,
     val snackbarMessage: String? = null,
     val showLanguageSheet: Boolean = false,
     val showProUnlockSheet: Boolean = false,
+    val showBulkCreateDialog: Boolean = false,
+    val selectedBillingCycle: BillingCycle = BillingCycle.ONE_MONTH,
+    val showCancelAutoPayDialog: Boolean = false,
+    val pendingPlanMandate: PendingPlanMandate? = null,
     val activeComplianceDoc: ComplianceDocType? = null
+)
+
+data class PendingPlanMandate(
+    val tier: SubscriptionPlanTier,
+    val cycle: BillingCycle
+)
+
+internal data class RemixRecipe(
+    val themeId: String,
+    val backdropStyle: PosterBackdropStyle,
+    val fontStyle: PosterFontStyle,
+    val photoShapeMode: PhotoShapeMode
+)
+
+internal val curatedRemixRecipes = listOf(
+    RemixRecipe("kumkum_gold", PosterBackdropStyle.FESTIVE_BANNER, PosterFontStyle.CLASSIC, PhotoShapeMode.CIRCLE),
+    RemixRecipe("peacock_teal", PosterBackdropStyle.MANDALA_FRAME, PosterFontStyle.MODERN_BOLD, PhotoShapeMode.ROUNDED),
+    RemixRecipe("marigold_saffron", PosterBackdropStyle.FESTIVE_BANNER, PosterFontStyle.CLASSIC, PhotoShapeMode.CIRCLE),
+    RemixRecipe("midnight_diya", PosterBackdropStyle.MANDALA_FRAME, PosterFontStyle.MODERN_BOLD, PhotoShapeMode.CIRCLE),
+    RemixRecipe("ivory_temple", PosterBackdropStyle.MANDALA_FRAME, PosterFontStyle.CLASSIC, PhotoShapeMode.ROUNDED),
+    RemixRecipe("gulal_rose", PosterBackdropStyle.FESTIVE_BANNER, PosterFontStyle.MODERN_BOLD, PhotoShapeMode.CIRCLE),
+    RemixRecipe("minimal_slate", PosterBackdropStyle.MINIMAL_BORDER, PosterFontStyle.MODERN_BOLD, PhotoShapeMode.ROUNDED),
+    RemixRecipe("bold_desi", PosterBackdropStyle.FESTIVE_BANNER, PosterFontStyle.MODERN_BOLD, PhotoShapeMode.ROUNDED),
+    RemixRecipe("neon_pop", PosterBackdropStyle.MINIMAL_BORDER, PosterFontStyle.MODERN_BOLD, PhotoShapeMode.CIRCLE)
 )
 
 class StudioViewModel(application: Application) : AndroidViewModel(application) {
@@ -164,8 +202,26 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             val template = TemplateCatalog.findById(current.draft.templateId)
             val copy = template.copyFor(language)
             val prefs = current.preferences
-            val nextDraft = if (!current.hasManualTextEdits) {
-                current.draft.copy(
+            val activePreset = current.selectedQuickPresetId?.let { id ->
+                IndianQuickPresets.allPresets.firstOrNull { it.id == id }
+            }
+            val prevPresetCopy = activePreset?.copyFor(current.selectedLanguage)
+            val matchesActivePresetCopy = prevPresetCopy != null &&
+                current.draft.badge == prevPresetCopy.badge &&
+                current.draft.title == prevPresetCopy.headline &&
+                current.draft.message == prevPresetCopy.message
+
+            val nextDraft = when {
+                matchesActivePresetCopy -> {
+                    val localizedPreset = activePreset.copyFor(language)
+                    current.draft.copy(
+                        badge = localizedPreset.badge,
+                        title = localizedPreset.headline,
+                        message = localizedPreset.message
+                    )
+                }
+
+                !current.hasManualTextEdits -> current.draft.copy(
                     badge = copy.badge,
                     title = copy.title,
                     message = copy.message,
@@ -173,16 +229,16 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     phone = prefs.savedPhone.ifBlank { copy.defaultPhone },
                     addressOrTagline = prefs.savedAddress.ifBlank { copy.defaultAddress }
                 )
-            } else {
-                current.draft
+
+                else -> current.draft
             }
             val scenario = current.aiScenario
-            val updatedTopic = if (scenario != null &&
-                (current.aiTopic.isBlank() || current.aiTopic == scenario.sampleTopic(current.selectedLanguage))
-            ) {
-                scenario.sampleTopic(language)
-            } else {
-                current.aiTopic
+            val updatedTopic = when {
+                matchesActivePresetCopy -> activePreset.copyFor(language).topic
+                scenario != null &&
+                    (current.aiTopic.isBlank() || current.aiTopic == scenario.sampleTopic(current.selectedLanguage)) ->
+                    scenario.sampleTopic(language)
+                else -> current.aiTopic
             }
             current.copy(
                 selectedLanguage = language,
@@ -256,6 +312,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 draft = draft,
                 hasManualTextEdits = false,
                 activeSavedDraftId = null,
+                selectedQuickPresetId = null,
                 aiTone = defaultTone,
                 generatedBundle = null,
                 appliedToPoster = false,
@@ -278,6 +335,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 ),
                 hasManualTextEdits = true,
                 activeSavedDraftId = saved.draftId,
+                selectedQuickPresetId = null,
                 generatedBundle = null,
                 appliedToPoster = false,
                 aiUiState = AiUiState.Idle
@@ -446,28 +504,24 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun magicRemix() {
         _uiState.update { current ->
             val nextCount = current.remixCounter + 1
-            val themes = PosterThemes.all
-            val currentIdx = themes.indexOfFirst { it.id == current.draft.themeId }.coerceAtLeast(0)
-            val nextTheme = themes[(currentIdx + 1 + (nextCount % 2)) % themes.size]
-            val backdrops = PosterBackdropStyle.entries
-            val nextBackdrop = backdrops[(backdrops.indexOf(current.draft.backdropStyle) + 1) % backdrops.size]
-            val nextFont = if (current.draft.fontStyle == PosterFontStyle.CLASSIC) {
-                PosterFontStyle.MODERN_BOLD
-            } else {
-                PosterFontStyle.CLASSIC
+            var recipeIndex = Math.floorMod(nextCount - 1, curatedRemixRecipes.size)
+            var recipe = curatedRemixRecipes[recipeIndex]
+            if (recipe.themeId == current.draft.themeId &&
+                recipe.backdropStyle == current.draft.backdropStyle &&
+                recipe.fontStyle == current.draft.fontStyle &&
+                recipe.photoShapeMode == current.draft.photoShapeMode
+            ) {
+                recipeIndex = (recipeIndex + 1) % curatedRemixRecipes.size
+                recipe = curatedRemixRecipes[recipeIndex]
             }
-            val nextShape = if (current.draft.photoShapeMode == PhotoShapeMode.CIRCLE) {
-                PhotoShapeMode.ROUNDED
-            } else {
-                PhotoShapeMode.CIRCLE
-            }
+            val nextTheme = PosterThemes.findById(recipe.themeId)
             current.copy(
                 remixCounter = nextCount,
                 draft = current.draft.copy(
                     themeId = nextTheme.id,
-                    fontStyle = nextFont,
-                    backdropStyle = nextBackdrop,
-                    photoShapeMode = nextShape,
+                    fontStyle = recipe.fontStyle,
+                    backdropStyle = recipe.backdropStyle,
+                    photoShapeMode = recipe.photoShapeMode,
                     customPrimaryColorArgb = null,
                     customSecondaryColorArgb = null,
                     appliedMoodId = null,
@@ -475,7 +529,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     logoPlaceholderLabel = null,
                     logoPlaceholderIcon = null
                 ),
-                snackbarMessage = "✨ Magic Remix #${nextCount}: ${nextTheme.name} + ${nextBackdrop.label}"
+                snackbarMessage = "✨ Magic Remix #${nextCount}: ${nextTheme.name} • ${recipe.backdropStyle.label}"
             )
         }
     }
@@ -608,12 +662,70 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { current ->
             current.copy(
                 aiScenario = scenario,
+                selectedQuickPresetId = null,
                 aiTopic = scenario.sampleTopic(current.selectedLanguage),
                 aiTone = scenario.defaultTone,
                 aiVariationIndex = 0
             )
         }
         generateAiBundle(incrementVariation = false)
+    }
+
+    fun applyQuickPreset(preset: IndianQuickPreset) {
+        _uiState.update { current ->
+            val lang = current.selectedLanguage
+            val copy = preset.copyFor(lang)
+            val targetTone = if (current.aiTone == AiTone.FUN_SHAYARI) {
+                AiTone.FUN_SHAYARI
+            } else {
+                preset.scenario.defaultTone
+            }
+            val signature = current.draft.ownerOrShopName.trim()
+            val caption = buildString {
+                appendLine(copy.headline)
+                appendLine()
+                appendLine(copy.message)
+                if (signature.isNotBlank()) {
+                    appendLine("— $signature")
+                }
+                append("#UtsavBhasha #${preset.scenario.label.replace(" ", "")}")
+            }.trim()
+
+            val presetBundle = GeneratedPosterBundle(
+                headline = copy.headline,
+                subline = copy.message,
+                whatsappCaption = caption,
+                sourceLabel = "1-Tap Indian Preset • ${lang.nativeName}",
+                usedFallback = false
+            )
+
+            current.copy(
+                aiScenario = preset.scenario,
+                selectedQuickPresetId = preset.id,
+                aiTopic = copy.topic,
+                aiTone = targetTone,
+                aiVariationIndex = 0,
+                hasManualTextEdits = true,
+                generatedBundle = presetBundle,
+                appliedToPoster = true,
+                aiUiState = AiUiState.Success(presetBundle.sourceLabel),
+                draft = current.draft.copy(
+                    category = preset.scenario.defaultCategory,
+                    badge = copy.badge,
+                    title = copy.headline,
+                    message = copy.message,
+                    themeId = preset.themeId,
+                    backdropStyle = preset.backdropStyle,
+                    customPrimaryColorArgb = null,
+                    customSecondaryColorArgb = null,
+                    appliedMoodId = null,
+                    isBrandKitApplied = false,
+                    logoPlaceholderLabel = null,
+                    logoPlaceholderIcon = null
+                ),
+                snackbarMessage = "${preset.emoji} ${copy.chipLabel} preset applied!"
+            )
+        }
     }
 
     fun generateAiBundle(incrementVariation: Boolean) {
@@ -736,6 +848,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 bitmap.recycle()
                 saveRes
             }
+            val wasSuccess = result.isSuccess
+            if (wasSuccess) {
+                prefsRepo.decrementMicroPackExportIfNeeded(1)
+            }
             _uiState.update { current ->
                 current.copy(
                     isExporting = false,
@@ -744,6 +860,151 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                             "Saved ${format.label} (${state.draft.resolvedDimensionsLabel()}): $path"
                         },
                         onFailure = { err -> "Save failed: ${err.localizedMessage ?: "Unknown error"}" }
+                    )
+                )
+            }
+        }
+    }
+
+    fun setBulkCreateVisible(visible: Boolean) {
+        _uiState.update { it.copy(showBulkCreateDialog = visible) }
+    }
+
+    fun openBulkDraftInStudio(bulkDraft: PosterDraft) {
+        preBrandKitSnapshot = null
+        _uiState.update { current ->
+            current.copy(
+                draft = bulkDraft.copy(
+                    showWatermark = if (current.preferences.isProUnlocked) false else true
+                ),
+                hasManualTextEdits = true,
+                showBulkCreateDialog = false,
+                snackbarMessage = "Loaded poster into Studio editor!"
+            )
+        }
+    }
+
+    fun exportSingleBulkPoster(
+        context: Context,
+        draft: PosterDraft,
+        format: ExportImageFormat
+    ) {
+        val state = _uiState.value
+        if (state.isBulkExporting) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBulkExporting = true) }
+            val result = withContext(Dispatchers.IO) {
+                val bitmap = PosterBitmapRenderer.renderHighResBitmap(
+                    context = context,
+                    draft = draft,
+                    language = state.selectedLanguage
+                )
+                val saveRes = PosterBitmapRenderer.saveImageToGallery(
+                    context = context,
+                    bitmap = bitmap,
+                    filenamePrefix = "UtsavBhasha_Bulk_${draft.templateId}",
+                    format = format
+                )
+                bitmap.recycle()
+                saveRes
+            }
+            if (result.isSuccess) {
+                prefsRepo.decrementMicroPackExportIfNeeded(1)
+            }
+            _uiState.update { current ->
+                current.copy(
+                    isBulkExporting = false,
+                    snackbarMessage = result.fold(
+                        onSuccess = { path -> "Saved ${format.label}: $path" },
+                        onFailure = { err -> "Save failed: ${err.localizedMessage ?: "Unknown error"}" }
+                    )
+                )
+            }
+        }
+    }
+
+    fun exportAllBulkPosters(
+        context: Context,
+        items: List<BulkPosterItem>,
+        format: ExportImageFormat
+    ) {
+        val state = _uiState.value
+        if (state.isBulkExporting || items.isEmpty()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBulkExporting = true) }
+            val savedCount = withContext(Dispatchers.IO) {
+                var okCount = 0
+                items.forEach { item ->
+                    val bitmap = PosterBitmapRenderer.renderHighResBitmap(
+                        context = context,
+                        draft = item.draft,
+                        language = state.selectedLanguage
+                    )
+                    val saveRes = PosterBitmapRenderer.saveImageToGallery(
+                        context = context,
+                        bitmap = bitmap,
+                        filenamePrefix = "UtsavBhasha_Bulk_${item.id}",
+                        format = format
+                    )
+                    bitmap.recycle()
+                    if (saveRes.isSuccess) {
+                        okCount++
+                    }
+                }
+                okCount
+            }
+            if (savedCount > 0) {
+                prefsRepo.decrementMicroPackExportIfNeeded(savedCount)
+            }
+            _uiState.update { current ->
+                current.copy(
+                    isBulkExporting = false,
+                    snackbarMessage = if (savedCount == items.size) {
+                        "Saved $savedCount/${items.size} posters to Pictures/UtsavBhasha Studio!"
+                    } else {
+                        "Saved $savedCount of ${items.size} posters."
+                    }
+                )
+            }
+        }
+    }
+
+    fun shareBulkPoster(
+        context: Context,
+        draft: PosterDraft,
+        target: PosterBitmapRenderer.ShareTarget
+    ) {
+        val state = _uiState.value
+        if (state.isBulkExporting) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBulkExporting = true) }
+            val result = withContext(Dispatchers.IO) {
+                val bitmap = PosterBitmapRenderer.renderHighResBitmap(
+                    context = context,
+                    draft = draft,
+                    language = state.selectedLanguage
+                )
+                val caption = PosterBitmapRenderer.buildShareCaption(draft = draft)
+                val shareRes = withContext(Dispatchers.Main) {
+                    PosterBitmapRenderer.sharePoster(
+                        context = context,
+                        bitmap = bitmap,
+                        caption = caption,
+                        title = draft.title,
+                        target = target
+                    )
+                }
+                bitmap.recycle()
+                shareRes
+            }
+            _uiState.update { current ->
+                current.copy(
+                    isBulkExporting = false,
+                    snackbarMessage = result.fold(
+                        onSuccess = { outcome -> outcome.statusMessage },
+                        onFailure = { err ->
+                            "Share failed: ${err.localizedMessage ?: "No compatible app found"}"
+                        }
                     )
                 )
             }
@@ -844,6 +1105,92 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     } else {
                         "Switched to Free mode (watermark enabled)."
                     }
+                )
+            }
+        }
+    }
+
+    fun selectBillingCycle(cycle: BillingCycle) {
+        _uiState.update { it.copy(selectedBillingCycle = cycle) }
+    }
+
+    fun requestPlanActivation(
+        tier: SubscriptionPlanTier,
+        cycle: BillingCycle = _uiState.value.selectedBillingCycle
+    ) {
+        if (tier.isRecurring) {
+            _uiState.update { it.copy(pendingPlanMandate = PendingPlanMandate(tier, cycle)) }
+        } else {
+            activateSubscriptionPlan(tier = tier, cycle = cycle, isDemoSwitch = false)
+        }
+    }
+
+    fun dismissPendingPlanMandate() {
+        _uiState.update { it.copy(pendingPlanMandate = null) }
+    }
+
+    fun confirmPendingPlanMandate(mandateProvider: String = "PhonePe / UPI Auto-Pay") {
+        val pending = _uiState.value.pendingPlanMandate ?: return
+        _uiState.update { it.copy(pendingPlanMandate = null) }
+        activateSubscriptionPlan(
+            tier = pending.tier,
+            cycle = pending.cycle,
+            isDemoSwitch = false,
+            mandateProvider = mandateProvider
+        )
+    }
+
+    fun activateSubscriptionPlan(
+        tier: SubscriptionPlanTier,
+        cycle: BillingCycle = _uiState.value.selectedBillingCycle,
+        isDemoSwitch: Boolean = false,
+        mandateProvider: String = "PhonePe / UPI Auto-Pay"
+    ) {
+        viewModelScope.launch {
+            val newState: ActiveSubscriptionState = SubscriptionCatalog.activateSubscription(
+                tier = tier,
+                selectedCycle = cycle,
+                mandateProvider = mandateProvider
+            )
+            prefsRepo.saveSubscription(newState)
+            val unlocked = newState.isProAccessActive()
+            val message = when {
+                tier == SubscriptionPlanTier.FREE ->
+                    "Switched to Free Mode (banner ad & watermark active)."
+                tier == SubscriptionPlanTier.MICRO_PACK ->
+                    "${if (isDemoSwitch) "Demo: " else ""}Micro-Pack (₹9) active • 5 posters for 24h, no Auto-Pay."
+                tier == SubscriptionPlanTier.TRIAL_297 -> {
+                    val startStr = SubscriptionCatalog.formatDate(newState.activatedAtMillis)
+                    val endStr = SubscriptionCatalog.formatDate(newState.autoPayStartOrNextDateMillis)
+                    "${if (isDemoSwitch) "Demo: " else ""}5-Day Trial Auto-Verified ($startStr – $endStr)! ₹99/mo (₹297/3m) Auto-Pay starts $endStr unless deleted."
+                }
+                else -> {
+                    val quote = SubscriptionCatalog.quoteFor(tier, newState.billingCycle)
+                    val dateStr = SubscriptionCatalog.formatDate(newState.autoPayStartOrNextDateMillis)
+                    "${if (isDemoSwitch) "Demo: " else ""}${tier.title} (${quote.effectiveCycle.label}) Auto-Verified! Next Auto-Pay: $dateStr."
+                }
+            }
+            _uiState.update { current ->
+                current.copy(
+                    draft = current.draft.copy(showWatermark = !unlocked),
+                    snackbarMessage = message
+                )
+            }
+        }
+    }
+
+    fun setCancelAutoPayDialogVisible(visible: Boolean) {
+        _uiState.update { it.copy(showCancelAutoPayDialog = visible) }
+    }
+
+    fun confirmCancelAutoPay() {
+        viewModelScope.launch {
+            val updated = prefsRepo.cancelAutoPay()
+            val untilStr = SubscriptionCatalog.formatDate(updated.currentPeriodEndMillis)
+            _uiState.update { current ->
+                current.copy(
+                    showCancelAutoPayDialog = false,
+                    snackbarMessage = "Auto-Pay बंद/डिलीट हो गया। कोई नया शुल्क नहीं कटेगा — वर्तमान एक्सेस $untilStr तक सक्रिय रहेगा।"
                 )
             }
         }

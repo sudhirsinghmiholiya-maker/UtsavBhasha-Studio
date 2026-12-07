@@ -3,103 +3,282 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="UtsavBhasha Studio — 12-Language Indian Festival Poster, Shop Promo, Wedding Invite &amp; Brand Kit Android App. Transparent INR pricing and instant digital delivery." />
   <title>UtsavBhasha Studio — Official App, Plans &amp; Policies</title>
   <style>
-    :root { --primary: #8E1C1A; --accent: #D97706; --bg: #FFFBF5; --card: #FFFFFF; --text: #1F2937; --muted: #4B5563; --border: #E5E7EB; }
+    :root {
+      --primary: #8E1C1A;
+      --primary-dark: #6D1412;
+      --accent: #D97706;
+      --bg: #FFFBF5;
+      --card: #FFFFFF;
+      --text: #1F2937;
+      --muted: #4B5563;
+      --border: #E5E7EB;
+      --soft-red: #FEF2F2;
+      --soft-amber: #FEF3C7;
+      --soft-green: #ECFDF5;
+      --green: #047857;
+    }
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.65; }
-    header { background: linear-gradient(135deg, #8E1C1A, #B91C1C); color: #fff; padding: 28px 20px; text-align: center; }
-    header h1 { margin: 0 0 6px; font-size: 1.8rem; }
-    header p { margin: 0; opacity: 0.92; }
-    nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; background: #fff; border-bottom: 1px solid var(--border); padding: 12px 16px; }
-    nav a { text-decoration: none; color: var(--primary); font-weight: 600; font-size: 0.92rem; padding: 6px 12px; border-radius: 999px; background: #FEF2F2; }
-    nav a:hover { background: #FEE2E2; }
-    main { max-width: 900px; margin: 24px auto; padding: 0 16px 40px; }
-    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 20px; margin-bottom: 18px; }
-    h2 { color: var(--primary); margin-top: 0; font-size: 1.25rem; }
-    table { width: 100%; border-collapse: collapse; margin-top: 10px; }
-    th, td { border: 1px solid var(--border); padding: 10px 12px; text-align: left; font-size: 0.94rem; }
-    th { background: #FEF3C7; color: #78350F; }
-    footer { text-align: center; padding: 20px 16px; color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--border); background: #fff; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    header {
+      background: linear-gradient(135deg, #8E1C1A, #B91C1C);
+      color: #fff;
+      padding: 36px 20px 30px;
+      text-align: center;
+    }
+    header .pill {
+      display: inline-block;
+      background: rgba(255, 255, 255, 0.16);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      margin-bottom: 10px;
+    }
+    header h1 { margin: 0 0 8px; font-size: 2rem; }
+    header p { margin: 0 auto; max-width: 680px; opacity: 0.94; font-size: 1.02rem; }
+    nav {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+      background: #fff;
+      border-bottom: 1px solid var(--border);
+      padding: 12px 16px;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    nav a {
+      text-decoration: none;
+      color: var(--primary);
+      font-weight: 600;
+      font-size: 0.9rem;
+      padding: 6px 13px;
+      border-radius: 999px;
+      background: var(--soft-red);
+    }
+    nav a.active, nav a:hover { background: #FEE2E2; }
+    main { max-width: 980px; margin: 26px auto; padding: 0 16px 44px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 22px;
+      margin-bottom: 20px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.03);
+    }
+    h2 { color: var(--primary); margin-top: 0; font-size: 1.3rem; }
+    h3 { margin: 0 0 6px; font-size: 1.02rem; color: var(--text); }
+    .feature-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px;
+      margin-top: 14px;
+    }
+    .feature-box {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      background: #FFFCF8;
+    }
+    .feature-box p { margin: 0; font-size: 0.91rem; color: var(--muted); }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; min-width: 680px; }
+    th, td {
+      border: 1px solid var(--border);
+      padding: 11px 12px;
+      text-align: left;
+      font-size: 0.92rem;
+      vertical-align: top;
+    }
+    th { background: var(--soft-amber); color: #78350F; font-weight: 700; }
+    .tag {
+      display: inline-block;
+      font-size: 0.76rem;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      margin-top: 4px;
+    }
+    .tag-green { background: var(--soft-green); color: var(--green); }
+    .tag-amber { background: var(--soft-amber); color: #92400E; }
+    .tag-red { background: var(--soft-red); color: var(--primary); }
+    .policy-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .policy-links a {
+      text-decoration: none;
+      color: var(--primary);
+      border: 1px solid #FCA5A5;
+      background: var(--soft-red);
+      padding: 7px 14px;
+      border-radius: 10px;
+      font-size: 0.88rem;
+      font-weight: 600;
+    }
+    footer {
+      text-align: center;
+      padding: 22px 16px;
+      color: var(--muted);
+      font-size: 0.88rem;
+      border-top: 1px solid var(--border);
+      background: #fff;
+    }
+    footer a { color: var(--primary); text-decoration: none; font-weight: 600; }
   </style>
 </head>
 <body>
   <header>
+    <div class="pill">Android Digital SaaS • Available on Indus Appstore</div>
     <h1>UtsavBhasha Studio</h1>
-    <p>12-Language Indian Festival Poster, Business Promo &amp; Brand Kit App</p>
+    <p>12-Language Indian Festival Poster, Shop Promotion, Wedding Invitation &amp; Brand Kit App for Small Businesses &amp; Creators</p>
   </header>
+
   <nav>
-    <a href="index.html">Home &amp; Pricing</a>
+    <a href="index.html" class="active">Home &amp; Pricing</a>
     <a href="privacy-policy.html">Privacy Policy</a>
     <a href="terms.html">Terms &amp; Conditions</a>
     <a href="refund-cancellation.html">Refund &amp; Cancellation</a>
     <a href="digital-delivery.html">Digital Delivery</a>
     <a href="contact.html">Contact Us</a>
   </nav>
+
   <main>
     <section class="card">
-      <h2>About UtsavBhasha Studio</h2>
-      <p><strong>UtsavBhasha Studio</strong> (operated by <strong>Mr Pravendra Kumar</strong>) is an Android poster creation platform built for Indian households, shops, and small businesses. Users can create custom festival wishes, promotional banners, greetings, and invitations in 12 Indian languages with one-tap Brand Kit styling and high-resolution PNG/JPG export.</p>
+      <h2>About the Product</h2>
+      <p><strong>UtsavBhasha Studio</strong> (operated by <strong>Mr Pravendra Kumar</strong>) is an Android digital design &amp; poster-creation software platform tailored for Indian shopkeepers, local businesses, agencies, and families. Users select from 75+ localized templates, customize business branding and photos in seconds, and export crisp PNG/JPG posters for WhatsApp Status, Instagram, and print banners.</p>
+
+      <div class="feature-grid">
+        <div class="feature-box">
+          <h3>75+ Localized Templates</h3>
+          <p>Covers 27+ Indian festivals, wedding &amp; engagement invites, anniversary cards, daily Bhakti greetings, and 8 shop categories.</p>
+        </div>
+        <div class="feature-box">
+          <h3>12 Indian Languages</h3>
+          <p>Hindi, English, Marathi, Bengali, Tamil, Telugu, Gujarati, Kannada, Malayalam, Punjabi, Odia &amp; Assamese with native typography.</p>
+        </div>
+        <div class="feature-box">
+          <h3>Multi-Shop Brand Kit</h3>
+          <p>Save up to 4 business profiles (logo, phone, address, brand colors &amp; fonts) and auto-apply them in 1 tap across posters.</p>
+        </div>
+        <div class="feature-box">
+          <h3>Bulk Create &amp; 2160px HD</h3>
+          <p>Generate 3–10 branded festival posters in a single batch and export custom sizes up to 2160px for banners and print.</p>
+        </div>
+      </div>
     </section>
 
     <section class="card">
-      <h2>Subscription Plans &amp; Pricing (INR)</h2>
-      <table>
-        <thead>
-          <tr>
-            <th>Plan</th>
-            <th>1 Month</th>
-            <th>3 Months (Default Cycle)</th>
-            <th>1 Year</th>
-            <th>Included Features</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td><strong>Micro-Pack</strong></td>
-            <td colspan="3"><strong>₹9</strong> (24 Hours / up to 5 HD exports)</td>
-            <td>Watermark-free HD exports, 12 languages, 27+ festivals</td>
-          </tr>
-          <tr>
-            <td><strong>5-Day Trial</strong></td>
-            <td colspan="3"><strong>₹0 today</strong> (5 days free trial, then 3-Month Standard ₹249)</td>
-            <td>Full Pro &amp; Bulk Create access during 5-day trial</td>
-          </tr>
-          <tr>
-            <td><strong>Starter</strong></td>
-            <td>₹49</td>
-            <td>₹129</td>
-            <td>₹399</td>
-            <td>Watermark-free HD PNG/JPG, all festivals, Magic Remix &amp; AI Shayari</td>
-          </tr>
-          <tr>
-            <td><strong>Standard</strong></td>
-            <td>₹99</td>
-            <td>₹249</td>
-            <td>₹799</td>
-            <td>Starter features + Ad-Free studio + full Brand Kit auto-apply</td>
-          </tr>
-          <tr>
-            <td><strong>Pro Bundle</strong></td>
-            <td>₹199</td>
-            <td>₹399</td>
-            <td>₹1,199</td>
-            <td>Standard features + Bulk Create (3–10 posters) + Priority HD (up to 2160px)</td>
-          </tr>
-        </tbody>
-      </table>
+      <h2>Transparent Plans &amp; Pricing (INR)</h2>
+      <p style="margin-top: 0; color: var(--muted);">All plans unlock digital software features inside UtsavBhasha Studio instantaneously after checkout. Billing and tax compliance are securely handled by <strong>Dodo Payments</strong> (Merchant of Record).</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Plan Tier</th>
+              <th>1 Month</th>
+              <th>3 Months</th>
+              <th>1 Year</th>
+              <th>Included Software Entitlements</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>
+                <strong>Free Mode</strong><br />
+                <span class="tag tag-amber">Watermark + Banner Ad</span>
+              </td>
+              <td colspan="3"><strong>₹0 / Forever</strong> (No payment required)</td>
+              <td>All 75 templates, 12 languages, 1-tap aspect ratios (9:16, 1:1, 4:5, 16:9), Offer Stamp, CTA strip, AI captions, 1 Brand Kit profile &amp; up to 3 Saved Drafts.</td>
+            </tr>
+            <tr>
+              <td>
+                <strong>Micro-Pack</strong><br />
+                <span class="tag tag-green">24h Ad-Free</span>
+              </td>
+              <td colspan="3"><strong>₹9</strong> (24 Hours / up to 5 HD exports)<br /><small>Renews to 3M Starter (₹129) unless cancelled</small></td>
+              <td>5 watermark-free HD PNG/JPG downloads, 24-hour Ad-Free studio, 1 Brand Kit profile, up to 10 Saved Drafts.</td>
+            </tr>
+            <tr>
+              <td>
+                <strong>5-Day Trial</strong><br />
+                <span class="tag tag-green">Full Pro + Ad-Free</span>
+              </td>
+              <td colspan="3"><strong>₹0 Today</strong> (5-day trial, then 3-Month Standard ₹249)</td>
+              <td>Full Pro access for 5 days: Bulk Create (3–10 posters), Custom 2160px HD, 4-Shop Brand Kit Switcher, Unlimited Drafts &amp; 100% Ad-Free.</td>
+            </tr>
+            <tr>
+              <td>
+                <strong>Starter</strong><br />
+                <span class="tag tag-amber">Watermark-Free • With Banner Ad</span>
+              </td>
+              <td>₹49<br /><small>30 days</small></td>
+              <td>₹129<br /><small>90 days (₹43/mo)</small></td>
+              <td>₹399<br /><small>365 days (₹33/mo)</small></td>
+              <td>Unlimited watermark-free HD PNG/JPG downloads, all 75 templates &amp; 12 languages, Magic Remix, AI Shayari, 1 Brand Kit profile, up to 10 Saved Drafts (includes bottom banner ad).</td>
+            </tr>
+            <tr>
+              <td>
+                <strong>Standard (Most Popular)</strong><br />
+                <span class="tag tag-green">100% Ad-Free + 4-Shop Kit</span>
+              </td>
+              <td>₹99<br /><small>30 days</small></td>
+              <td>₹249<br /><small>90 days (₹83/mo)</small></td>
+              <td>₹799<br /><small>365 days (₹67/mo)</small></td>
+              <td>Everything in Starter + <strong>100% Ad-Free studio</strong> + <strong>Multi-Shop Brand Kit Switcher (4 shop profiles)</strong> + <strong>Unlimited Saved Drafts</strong>.</td>
+            </tr>
+            <tr>
+              <td>
+                <strong>Pro Bundle (Best Value)</strong><br />
+                <span class="tag tag-red">Bulk Create + 2160px HD</span>
+              </td>
+              <td>₹199<br /><small>30 days</small></td>
+              <td>₹399<br /><small>90 days (₹133/mo)</small></td>
+              <td>₹1,199<br /><small>365 days (₹100/mo)</small></td>
+              <td>Everything in Standard + <strong>Bulk Create (3–10 posters at once)</strong> + <strong>Custom Print Size up to 2160px HD</strong> + Priority Studio Export.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </section>
 
     <section class="card">
-      <h2>Merchant &amp; Support Details</h2>
+      <h2>Merchant Verification, Billing &amp; Support</h2>
       <p><strong>Merchant / Proprietor:</strong> Mr Pravendra Kumar<br />
-         <strong>Application:</strong> UtsavBhasha Studio (Android)<br />
-         <strong>Support &amp; Grievance Email:</strong> <a href="mailto:sudhirsinghmiholiya@gmail.com">sudhirsinghmiholiya@gmail.com</a><br />
+         <strong>Application Name:</strong> UtsavBhasha Studio (Android App — Indus Appstore)<br />
+         <strong>Delivery Type:</strong> 100% Instant Digital Software Fulfillment (No physical shipping)<br />
+         <strong>Payment Processor / Merchant of Record:</strong> Dodo Payments (Cards, UPI &amp; Global Checkout)<br />
+         <strong>Support &amp; Billing Email:</strong> <a href="mailto:sudhirsinghmiholiya@gmail.com">sudhirsinghmiholiya@gmail.com</a><br />
          <strong>Support Hours:</strong> Monday to Saturday, 10:00 AM – 6:00 PM IST</p>
+      <div class="policy-links">
+        <a href="privacy-policy.html">Read Privacy Policy</a>
+        <a href="terms.html">Read Terms &amp; Conditions</a>
+        <a href="refund-cancellation.html">Read Refund &amp; Cancellation</a>
+        <a href="digital-delivery.html">Digital Delivery Policy</a>
+        <a href="contact.html">Contact &amp; Grievance</a>
+      </div>
     </section>
   </main>
+
   <footer>
-    &copy; 2026 UtsavBhasha Studio • Operated by Mr Pravendra Kumar • All prices in INR
+    &copy; 2026 UtsavBhasha Studio • Operated by Mr Pravendra Kumar •
+    <a href="privacy-policy.html">Privacy</a> ·
+    <a href="terms.html">Terms</a> ·
+    <a href="refund-cancellation.html">Refunds</a> ·
+    <a href="contact.html">Contact</a>
   </footer>
 </body>
 </html>

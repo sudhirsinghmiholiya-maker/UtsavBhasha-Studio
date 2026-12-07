@@ -35,17 +35,10 @@ enum class SubscriptionPlanTier(
         isRecurring = false,
         supportsCycleSelector = false
     ),
-    MICRO_PACK(
-        id = "micro_pack",
-        title = "Micro-Pack (₹9)",
-        subtitle = "24 घंटे • 5 पोस्टर वॉटरमार्क-फ्री + Ad-Free",
-        isRecurring = true,
-        supportsCycleSelector = false
-    ),
     TRIAL_297(
         id = "trial_297",
-        title = "5-Day Trial",
-        subtitle = "5 दिन फ्री ट्रायल • पूरा Pro + Bulk Create + Ad-Free",
+        title = "5-Day Ultimate Trial",
+        subtitle = "आज ₹99 • 5 दिन सभी Ultimate फीचर्स + Bulk Create + Ad-Free",
         isRecurring = true,
         supportsCycleSelector = false
     ),
@@ -65,7 +58,7 @@ enum class SubscriptionPlanTier(
     ),
     PRO_BUNDLE(
         id = "pro_bundle",
-        title = "Pro Bundle (सबसे फ़ायदेमंद)",
+        title = "Pro Ultimate (सबसे फ़ायदेमंद)",
         subtitle = "100% Ad-Free + Bulk Create (3-10 पोस्टर) + Custom 2160px HD",
         isRecurring = true,
         supportsCycleSelector = true
@@ -73,7 +66,6 @@ enum class SubscriptionPlanTier(
 
     companion object {
         val paidTiers: List<SubscriptionPlanTier> = listOf(
-            MICRO_PACK,
             TRIAL_297,
             STARTER,
             STANDARD,
@@ -110,7 +102,7 @@ data class ActiveSubscriptionState(
     val currentPeriodEndMillis: Long = 0L,
     val autoPayEnabled: Boolean = false,
     val autoPayStartOrNextDateMillis: Long = 0L,
-    val microPackRemainingExports: Int = 5,
+    val microPackRemainingExports: Int = 0,
     val trialEndMillis: Long = 0L,
     val mandateReference: String = "",
     val mandateProvider: String = "UPI / PhonePe",
@@ -127,8 +119,7 @@ data class ActiveSubscriptionState(
     fun isAdFreeActive(nowMillis: Long = System.currentTimeMillis()): Boolean =
         (activeTier == SubscriptionPlanTier.STANDARD ||
             activeTier == SubscriptionPlanTier.PRO_BUNDLE ||
-            activeTier == SubscriptionPlanTier.TRIAL_297 ||
-            activeTier == SubscriptionPlanTier.MICRO_PACK) && isProAccessActive(nowMillis)
+            activeTier == SubscriptionPlanTier.TRIAL_297) && isProAccessActive(nowMillis)
 
     fun hasMultiBrandSwitcherAccess(nowMillis: Long = System.currentTimeMillis()): Boolean =
         (activeTier == SubscriptionPlanTier.STANDARD ||
@@ -140,8 +131,7 @@ data class ActiveSubscriptionState(
 
     fun maxSavedDraftsAllowed(nowMillis: Long = System.currentTimeMillis()): Int = when {
         hasMultiBrandSwitcherAccess(nowMillis) -> Int.MAX_VALUE
-        (activeTier == SubscriptionPlanTier.STARTER || activeTier == SubscriptionPlanTier.MICRO_PACK) &&
-            isProAccessActive(nowMillis) -> 10
+        activeTier == SubscriptionPlanTier.STARTER && isProAccessActive(nowMillis) -> 10
         else -> 3
     }
 
@@ -160,16 +150,15 @@ object SubscriptionCatalog {
 
     fun defaultRenewalTierFor(tier: SubscriptionPlanTier): SubscriptionPlanTier = when (tier) {
         SubscriptionPlanTier.FREE -> SubscriptionPlanTier.FREE
-        SubscriptionPlanTier.MICRO_PACK,
         SubscriptionPlanTier.STARTER -> SubscriptionPlanTier.STARTER
-        SubscriptionPlanTier.TRIAL_297,
         SubscriptionPlanTier.STANDARD -> SubscriptionPlanTier.STANDARD
+        SubscriptionPlanTier.TRIAL_297,
         SubscriptionPlanTier.PRO_BUNDLE -> SubscriptionPlanTier.PRO_BUNDLE
     }
 
     fun defaultRenewalAmountFor(tier: SubscriptionPlanTier): Int = when (defaultRenewalTierFor(tier)) {
         SubscriptionPlanTier.FREE -> 0
-        SubscriptionPlanTier.STARTER -> 129
+        SubscriptionPlanTier.STARTER -> 199
         SubscriptionPlanTier.STANDARD -> 249
         SubscriptionPlanTier.PRO_BUNDLE -> 399
         else -> 0
@@ -197,65 +186,45 @@ object SubscriptionCatalog {
                 keyHighlightLabel = "1 प्रोफ़ाइल • 3 Drafts"
             )
 
-            SubscriptionPlanTier.MICRO_PACK -> PlanPricingQuote(
-                tier = tier,
-                effectiveCycle = BillingCycle.ONE_MONTH,
-                totalPayableInr = 9,
-                dueTodayInr = 9,
-                effectiveMonthlyInr = 9,
-                effectiveMonthlyLabel = "₹9 • 24 घंटे / 5 पोस्टर",
-                discountBadge = "24 घंटे • 5 पोस्टर",
-                autoPayTypeLabel = "आगे 3 महीने Starter (₹129)",
-                includedFeatures = listOf(
-                    "24 घंटे के लिए 5 पोस्टर 100% वॉटरमार्क-फ्री HD (PNG/JPG) डाउनलोड",
-                    "24 घंटे Ad-Free अनुभव (कोई बैनर ऐड नहीं)",
-                    "सभी 75 टेम्पलेट्स (इंगेजमेंट, शादी, सालगिरह, दुकान व सभी त्यौहार) + 12 भाषाएँ",
-                    "Magic Remix, Offer Stamp, CTA पट्टी व 10 Saved Drafts तक"
-                ),
-                watermarkStatusLabel = "5 पोस्टर वॉटरमार्क-फ्री ✓",
-                adStatusLabel = "24h Ad-Free ✓",
-                keyHighlightLabel = "तुरंत काम के लिए बेस्ट"
-            )
-
             SubscriptionPlanTier.TRIAL_297 -> PlanPricingQuote(
                 tier = tier,
                 effectiveCycle = BillingCycle.THREE_MONTHS,
-                totalPayableInr = 249,
-                dueTodayInr = 0,
-                effectiveMonthlyInr = 83,
-                effectiveMonthlyLabel = "₹83/माह (3 महीने ₹249)",
-                discountBadge = "5-Day Trial • आज ₹0",
-                autoPayTypeLabel = "5 दिन बाद 3 महीने Standard (₹249)",
+                totalPayableInr = 399,
+                dueTodayInr = 99,
+                effectiveMonthlyInr = 133,
+                effectiveMonthlyLabel = "आज ₹99 • फिर ₹133/माह",
+                discountBadge = "5-Day Ultimate Trial • आज ₹99",
+                autoPayTypeLabel = "5 दिन बाद 3 महीने Pro Ultimate (₹399)",
                 includedFeatures = listOf(
-                    "आज ₹0 • 5 दिन पूरा Pro + Bulk Create (एक साथ 3-10 पोस्टर) अनलॉक",
-                    "5 दिन 100% Ad-Free स्टूडियो + अनलिमिटेड वॉटरमार्क-फ्री HD (2160px तक)",
-                    "Multi-Shop Brand Kit (4 दुकानें सेव & 1-टैप स्विच) + अनलिमिटेड Drafts",
-                    "5 दिन बाद Standard 3-महीने प्लान ₹249 (₹83/माह • 16% बचत)"
+                    "आज 5-Day Trial ₹99 → 5 दिन बाद 3 महीने Pro Ultimate (₹399 • ₹133/माह)",
+                    "5 दिन सभी Ultimate फीचर्स: Bulk Create (3–10 पोस्टर) + Custom 2160px HD",
+                    "5 दिन 100% Ad-Free स्टूडियो + 4-Shop Brand Kit स्विचर + अनलिमिटेड Drafts",
+                    "सभी 75 टेम्पलेट्स, 12 भाषाएँ, वॉटरमार्क-फ्री HD और AI शायरी"
                 ),
                 trialDays = 5,
-                trialFeeLabel = "₹0 (5 दिन ट्रायल)",
-                postTrialBreakdownLabel = "3 महीने Standard (₹249 • 16% छूट)",
+                trialFeeLabel = "₹99 (5 दिन ट्रायल)",
+                postTrialBreakdownLabel = "5 दिन बाद 3 महीने Pro Ultimate (₹399)",
                 watermarkStatusLabel = "वॉटरमार्क-फ्री ✓",
                 adStatusLabel = "100% Ad-Free ✓",
-                keyHighlightLabel = "5 दिन पूरा Pro एक्सेस"
+                keyHighlightLabel = "5 दिन पूरा Ultimate"
             )
 
             SubscriptionPlanTier.STARTER -> {
                 val total = when (selectedCycle) {
-                    BillingCycle.ONE_MONTH -> 49
-                    BillingCycle.THREE_MONTHS -> 129
+                    BillingCycle.ONE_MONTH -> 129
+                    BillingCycle.THREE_MONTHS -> 199
                     BillingCycle.ONE_YEAR -> 399
                 }
                 val effectiveMo = Math.round(total.toFloat() / selectedCycle.months)
                 val badge = when (selectedCycle) {
                     BillingCycle.ONE_MONTH -> "1 महीना • Starter"
-                    BillingCycle.THREE_MONTHS -> "3 महीने • ₹18 बचत (12% छूट)"
-                    BillingCycle.ONE_YEAR -> "1 साल • ₹189 बचत (32% छूट)"
+                    BillingCycle.THREE_MONTHS -> "3 महीने • ₹188 बचत (49% छूट)"
+                    BillingCycle.ONE_YEAR -> "1 साल • ₹1,149 बचत (74% छूट)"
                 }
                 val cycleBenefitLine = when (selectedCycle) {
-                    BillingCycle.ONE_MONTH -> "30 दिन अनलिमिटेड वॉटरमार्क-फ्री HD PNG & JPG डाउनलोड (₹49/माह)"
-                    BillingCycle.THREE_MONTHS -> "पूरे 90 दिन अनलिमिटेड वॉटरमार्क-फ्री HD डाउनलोड (सिर्फ ₹43/माह • ₹18 बचत)"
-                    BillingCycle.ONE_YEAR -> "पूरे 365 दिन अनलिमिटेड वॉटरमार्क-फ्री HD डाउनलोड (सिर्फ ₹33/माह • ₹189 बचत)"
+                    BillingCycle.ONE_MONTH -> "30 दिन अनलिमिटेड वॉटरमार्क-फ्री HD PNG & JPG डाउनलोड (₹129/माह)"
+                    BillingCycle.THREE_MONTHS -> "पूरे 90 दिन अनलिमिटेड वॉटरमार्क-फ्री HD डाउनलोड (सिर्फ ₹66/माह • ₹188 बचत)"
+                    BillingCycle.ONE_YEAR -> "पूरे 365 दिन अनलिमिटेड वॉटरमार्क-फ्री HD डाउनलोड (सिर्फ ₹33/माह • ₹1,149 बचत)"
                 }
                 PlanPricingQuote(
                     tier = tier,
@@ -280,20 +249,20 @@ object SubscriptionCatalog {
 
             SubscriptionPlanTier.STANDARD -> {
                 val total = when (selectedCycle) {
-                    BillingCycle.ONE_MONTH -> 99
+                    BillingCycle.ONE_MONTH -> 159
                     BillingCycle.THREE_MONTHS -> 249
                     BillingCycle.ONE_YEAR -> 799
                 }
                 val effectiveMo = Math.round(total.toFloat() / selectedCycle.months)
                 val badge = when (selectedCycle) {
                     BillingCycle.ONE_MONTH -> "सबसे लोकप्रिय • 1 महीना"
-                    BillingCycle.THREE_MONTHS -> "सबसे लोकप्रिय • ₹48 बचत (16% छूट)"
-                    BillingCycle.ONE_YEAR -> "सबसे लोकप्रिय • ₹389 बचत (33% छूट)"
+                    BillingCycle.THREE_MONTHS -> "सबसे लोकप्रिय • ₹228 बचत (48% छूट)"
+                    BillingCycle.ONE_YEAR -> "सबसे लोकप्रिय • ₹1,109 बचत (58% छूट)"
                 }
                 val cycleBenefitLine = when (selectedCycle) {
-                    BillingCycle.ONE_MONTH -> "30 दिन 100% Ad-Free स्टूडियो (कोई बैनर ऐड नहीं) + अनलिमिटेड वॉटरमार्क-फ्री HD"
-                    BillingCycle.THREE_MONTHS -> "पूरे 90 दिन 100% Ad-Free (कोई बैनर ऐड नहीं • ₹83/माह • ₹48 बचत)"
-                    BillingCycle.ONE_YEAR -> "पूरे 365 दिन 100% Ad-Free + अनलिमिटेड HD (सिर्फ ₹67/माह • ₹389 बचत)"
+                    BillingCycle.ONE_MONTH -> "30 दिन 100% Ad-Free स्टूडियो (कोई बैनर ऐड नहीं) + अनलिमिटेड वॉटरमार्क-फ्री HD (₹159/माह)"
+                    BillingCycle.THREE_MONTHS -> "पूरे 90 दिन 100% Ad-Free (कोई बैनर ऐड नहीं • ₹83/माह • ₹228 बचत)"
+                    BillingCycle.ONE_YEAR -> "पूरे 365 दिन 100% Ad-Free + अनलिमिटेड HD (सिर्फ ₹67/माह • ₹1,109 बचत)"
                 }
                 PlanPricingQuote(
                     tier = tier,
@@ -329,7 +298,7 @@ object SubscriptionCatalog {
                     BillingCycle.ONE_YEAR -> "सबसे फ़ायदेमंद • ₹1,189 बचत (50% छूट)"
                 }
                 val cycleBenefitLine = when (selectedCycle) {
-                    BillingCycle.ONE_MONTH -> "30 दिन पूरा Pro: Standard के सभी फीचर्स + 100% Ad-Free + वॉटरमार्क-फ्री"
+                    BillingCycle.ONE_MONTH -> "30 दिन पूरा Pro Ultimate: Standard के सभी फीचर्स + 100% Ad-Free + वॉटरमार्क-फ्री"
                     BillingCycle.THREE_MONTHS -> "पूरे 90 दिन Bulk Create + Custom 2160px + 100% Ad-Free (सिर्फ ₹133/माह • 33% बचत)"
                     BillingCycle.ONE_YEAR -> "पूरे 365 दिन Bulk Create + Custom 2160px + 100% Ad-Free (सिर्फ ₹100/माह • 50% बचत)"
                 }
@@ -372,7 +341,6 @@ object SubscriptionCatalog {
     ): Long {
         return when (tier) {
             SubscriptionPlanTier.FREE -> 0L
-            SubscriptionPlanTier.MICRO_PACK -> nowMillis + DAY_MILLIS
             SubscriptionPlanTier.TRIAL_297 -> nowMillis + 5L * DAY_MILLIS
             SubscriptionPlanTier.STARTER,
             SubscriptionPlanTier.STANDARD,
@@ -388,7 +356,6 @@ object SubscriptionCatalog {
 
     fun generateMandateReference(tier: SubscriptionPlanTier, nowMillis: Long): String {
         val code = when (tier) {
-            SubscriptionPlanTier.MICRO_PACK -> "MICR"
             SubscriptionPlanTier.TRIAL_297 -> "TRIAL"
             SubscriptionPlanTier.STARTER -> "STRT"
             SubscriptionPlanTier.STANDARD -> "STND"
@@ -422,7 +389,7 @@ object SubscriptionCatalog {
             currentPeriodEndMillis = periodEnd,
             autoPayEnabled = tier.isRecurring,
             autoPayStartOrNextDateMillis = nextRenewalDate,
-            microPackRemainingExports = if (tier == SubscriptionPlanTier.MICRO_PACK) 5 else 0,
+            microPackRemainingExports = 0,
             trialEndMillis = trialEnd,
             mandateReference = mandateRef,
             mandateProvider = mandateProvider,
@@ -479,7 +446,6 @@ object MerchantUpiConfig {
         nowMillis: Long = System.currentTimeMillis()
     ): String {
         val code = when (tier) {
-            SubscriptionPlanTier.MICRO_PACK -> "MIC"
             SubscriptionPlanTier.TRIAL_297 -> "TRL"
             SubscriptionPlanTier.STARTER -> "STR"
             SubscriptionPlanTier.STANDARD -> "STD"

@@ -1,9 +1,14 @@
 package com.example
 
+import android.Manifest
+import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,7 +54,9 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -66,7 +73,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.ai.configureAppCheck
+import com.example.billing.OccasionReminderScheduler
 import com.example.billing.PlanNotificationHelper
+import com.example.media.WelcomeChimePlayer
 import com.example.model.SubscriptionPlanTier
 import com.example.model.uiStrings
 import com.example.ui.StudioViewModel
@@ -77,6 +86,7 @@ import com.example.ui.components.PlanActivatedNoticeDialog
 import com.example.ui.components.PlanUpiPaymentDialog
 import com.example.ui.components.ProUnlockSheet
 import com.example.ui.components.StudioBannerAd
+import com.example.ui.components.WelcomeGreetingDialog
 import com.example.ui.screens.BrandKitScreen
 import com.example.ui.screens.EditorScreen
 import com.example.ui.screens.InfoComplianceScreen
@@ -97,27 +107,42 @@ private data class StudioDestination(
 )
 
 class MainActivity : ComponentActivity() {
+    private var launchedTemplateIdState = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         // Configure Firebase App Check before Compose UI or ViewModels
         configureAppCheck(this, intent)
+        launchedTemplateIdState.value = intent?.getStringExtra(OccasionReminderScheduler.EXTRA_TEMPLATE_ID)
 
         enableEdgeToEdge()
         setContent {
             val studioViewModel: StudioViewModel = viewModel()
             val state by studioViewModel.uiState.collectAsStateWithLifecycle()
             UtsavBhashaTheme(language = state.selectedLanguage) {
-                UtsavBhashaApp(viewModel = studioViewModel)
+                UtsavBhashaApp(
+                    viewModel = studioViewModel,
+                    launchedTemplateId = launchedTemplateIdState.value,
+                    onConsumeLaunchedTemplate = { launchedTemplateIdState.value = null }
+                )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        launchedTemplateIdState.value = intent.getStringExtra(OccasionReminderScheduler.EXTRA_TEMPLATE_ID)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UtsavBhashaApp(
-    viewModel: StudioViewModel = viewModel()
+    viewModel: StudioViewModel = viewModel(),
+    launchedTemplateId: String? = null,
+    onConsumeLaunchedTemplate: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -130,6 +155,45 @@ fun UtsavBhashaApp(
     val isStarterBannerMode = activeSub.activeTier == SubscriptionPlanTier.STARTER &&
         activeSub.isProAccessActive()
     val showBannerAd = !state.preferences.isProUnlocked || !activeSub.isAdFreeActive()
+    var hasPlayedLaunchChime by remember { mutableStateOf(false) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            viewModel.setOccasionRemindersEnabled(true)
+            OccasionReminderScheduler.schedulePeriodicReminders(context)
+            OccasionReminderScheduler.showSampleReminderNow(context, 0)
+        } else {
+            viewModel.setOccasionRemindersEnabled(false)
+            viewModel.showMessage("सूचना अनुमति अस्वीकृत — फोन Settings से Notifications चालू कर सकते हैं।")
+        }
+    }
+
+    val enableRemindersWithPermission: () -> Unit = {
+        if (PlanNotificationHelper.canPostSystemNotifications(context)) {
+            viewModel.setOccasionRemindersEnabled(true)
+            OccasionReminderScheduler.schedulePeriodicReminders(context)
+            OccasionReminderScheduler.showSampleReminderNow(context, 0)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (!hasPlayedLaunchChime && state.preferences.welcomeSoundEnabled && state.showWelcomeGreeting) {
+            hasPlayedLaunchChime = true
+            WelcomeChimePlayer.playFestiveWelcomeChime(context)
+        }
+    }
+
+    LaunchedEffect(state.preferences.occasionRemindersEnabled) {
+        if (state.preferences.occasionRemindersEnabled && PlanNotificationHelper.canPostSystemNotifications(context)) {
+            OccasionReminderScheduler.schedulePeriodicReminders(context)
+        } else if (!state.preferences.occasionRemindersEnabled) {
+            OccasionReminderScheduler.cancelReminders(context)
+        }
+    }
 
     LaunchedEffect(state.snackbarMessage) {
         val msg = state.snackbarMessage
@@ -184,6 +248,16 @@ fun UtsavBhashaApp(
             }
             launchSingleTop = true
             restoreState = true
+        }
+    }
+
+    LaunchedEffect(launchedTemplateId) {
+        val templateId = launchedTemplateId
+        if (!templateId.isNullOrBlank()) {
+            viewModel.openTemplateById(templateId)
+            viewModel.dismissWelcomeGreeting()
+            navigateTo(ROUTE_STUDIO)
+            onConsumeLaunchedTemplate()
         }
     }
 
@@ -475,12 +549,39 @@ fun UtsavBhashaApp(
                                     activeSubscription = state.preferences.activeSubscription,
                                     selectedBillingCycle = state.selectedBillingCycle,
                                     activeComplianceDoc = state.activeComplianceDoc,
+                                    welcomeSoundEnabled = state.preferences.welcomeSoundEnabled,
+                                    occasionRemindersEnabled = state.preferences.occasionRemindersEnabled,
                                     onSelectBillingCycle = viewModel::selectBillingCycle,
                                     onActivatePlanImmediate = { tier, cycle ->
                                         viewModel.requestPlanActivation(tier, cycle)
                                     },
                                     onDemoSwitchPlan = { tier, cycle ->
                                         viewModel.activateSubscriptionPlan(tier, cycle, isDemoSwitch = true)
+                                    },
+                                    onToggleWelcomeSound = { enabled ->
+                                        viewModel.setWelcomeSoundEnabled(enabled)
+                                        if (enabled) {
+                                            WelcomeChimePlayer.playFestiveWelcomeChime(context)
+                                        }
+                                    },
+                                    onReplayWelcomeSound = {
+                                        WelcomeChimePlayer.playFestiveWelcomeChime(context)
+                                    },
+                                    onToggleOccasionReminders = { enabled ->
+                                        if (enabled) {
+                                            enableRemindersWithPermission()
+                                        } else {
+                                            viewModel.setOccasionRemindersEnabled(false)
+                                            OccasionReminderScheduler.cancelReminders(context)
+                                        }
+                                    },
+                                    onTestOccasionReminder = {
+                                        if (PlanNotificationHelper.canPostSystemNotifications(context)) {
+                                            OccasionReminderScheduler.showSampleReminderNow(context, 1)
+                                            viewModel.showMessage("सैंपल रिमाइंडर सूचना भेजी गई 🔔")
+                                        } else {
+                                            enableRemindersWithPermission()
+                                        }
                                     },
                                     onOpenLanguageSheet = { viewModel.setLanguageSheetVisible(true) },
                                     onOpenBrandKitScreen = { navigateTo(ROUTE_BRAND_KIT) },
@@ -584,6 +685,32 @@ fun UtsavBhashaApp(
         PlanActivatedNoticeDialog(
             activeSubscription = activated,
             onDismiss = viewModel::dismissPlanActivatedNotice
+        )
+    }
+
+    if (state.showWelcomeGreeting) {
+        WelcomeGreetingDialog(
+            welcomeSoundEnabled = state.preferences.welcomeSoundEnabled,
+            occasionRemindersEnabled = state.preferences.occasionRemindersEnabled,
+            onToggleSound = {
+                val next = !state.preferences.welcomeSoundEnabled
+                viewModel.setWelcomeSoundEnabled(next)
+                if (next) {
+                    WelcomeChimePlayer.playFestiveWelcomeChime(context)
+                }
+            },
+            onReplaySound = {
+                WelcomeChimePlayer.playFestiveWelcomeChime(context)
+            },
+            onEnableReminders = {
+                enableRemindersWithPermission()
+            },
+            onSelectQuickOccasion = { templateId ->
+                viewModel.openTemplateById(templateId)
+                viewModel.dismissWelcomeGreeting()
+                navigateTo(ROUTE_STUDIO)
+            },
+            onDismiss = viewModel::dismissWelcomeGreeting
         )
     }
 }

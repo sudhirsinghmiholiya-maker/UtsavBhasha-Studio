@@ -59,12 +59,11 @@ object CompliancePolicies {
                 By downloading or using $MERCHANT_BRAND, you agree to these Terms & Conditions. The app provides digital poster design templates, 12 Indian language fonts, Brand Kit tools, and multi-poster export features for personal and small-business promotional use.
 
                 2. Subscription Plans & Transparent Pricing (INR)
-                • Free Starter: ₹0 — Preview and export standard posters with a small badge and non-intrusive bottom banner.
-                • Micro-Pack: ₹9 — 24-hour pass for up to 5 watermark-free HD exports.
-                • 5-Day Trial: ₹0 upfront for 5 days, continuing into Standard 3-Month plan (₹249) unless the mandate is cancelled directly in your PhonePe / UPI app beforehand.
-                • Starter: ₹49 (1 Month) | ₹129 (3 Months) | ₹399 (1 Year) — Watermark-free HD PNG/JPG, 27+ festivals, Magic Remix.
-                • Standard: ₹99 (1 Month) | ₹249 (3 Months) | ₹799 (1 Year) — Starter features + Ad-Free + Brand Kit auto-apply.
-                • Pro Bundle: ₹199 (1 Month) | ₹399 (3 Months) | ₹1,199 (1 Year) — Standard features + Bulk Create (3–10 posters) + Priority HD export.
+                • Free Mode: ₹0 — Preview and export standard posters with a small badge and non-intrusive bottom banner.
+                • 5-Day Ultimate Trial: ₹99 upfront for 5 full days of Pro Ultimate access (Ad-Free, Bulk Create 3–10, Custom 2160px HD, 4-Shop Brand Kit), continuing into Pro Ultimate 3-Month plan (₹399) unless cancelled beforehand.
+                • Starter: ₹129 (1 Month) | ₹199 (3 Months) | ₹399 (1 Year) — Watermark-free HD PNG/JPG, 75+ templates, Magic Remix (with bottom banner ad).
+                • Standard: ₹159 (1 Month) | ₹249 (3 Months) | ₹799 (1 Year) — Starter features + 100% Ad-Free + 4-Shop Brand Kit Switcher + Unlimited Drafts.
+                • Pro Ultimate: ₹199 (1 Month) | ₹399 (3 Months) | ₹1,199 (1 Year) — Standard features + Bulk Create (3–10 posters) + Custom 2160px HD export.
                 All prices are listed in Indian Rupees (INR). Once a plan is purchased or activated, there is no in-app cancellation and no refund; future renewals can only be stopped directly via your PhonePe / UPI app Mandates section. Merchant UPI: $upiId.
 
                 3. User Content & Acceptable Use

@@ -552,9 +552,9 @@ private fun BrandKitHomeCard(
                 Text(
                     text = if (brandKit.isConfigured) {
                         "${brandKit.brandName.ifBlank { "Brand Kit Ready" }} • " +
-                            if (hasMultiShopAccess) "4-Shop Switcher ✓" else "1 प्रोफ़ाइल फ्री (Standard में 4)"
+                            if (hasMultiShopAccess) "4-Shop Switcher ✓" else "1 प्रोफ़ाइल फ्री (Standard ₹159+ में 4)"
                     } else {
-                        "1 दुकान प्रोफ़ाइल फ्री • Standard में 4 दुकानें सेव"
+                        "1 दुकान प्रोफ़ाइल फ्री • Standard (₹159+) में 4 दुकानें सेव"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -621,7 +621,7 @@ private fun BulkCreateEntryCard(
                     text = if (hasBulkCreateAccess) {
                         "Bulk Create (एक साथ कई पोस्टर) ✓"
                     } else {
-                        "Bulk Create • Pro / 5-Day Trial"
+                        "Bulk Create • Pro Ultimate / ₹99 Trial"
                     },
                     fontFamily = language.fontFamily,
                     style = MaterialTheme.typography.titleSmall,
@@ -1028,7 +1028,7 @@ private fun TemplateSelectionHeroCard(
                             )
                         }
                         Text(
-                            text = if (isProUnlocked) strings.proUnlockedBadge else "5-Day Trial • Pro",
+                            text = if (isProUnlocked) strings.proUnlockedBadge else "5-Day Trial ₹99",
                             color = Color.White,
                             fontFamily = language.fontFamily,
                             fontSize = 11.sp,

@@ -26,15 +26,20 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.CurrencyRupee
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.LocalShipping
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -64,9 +69,15 @@ fun InfoComplianceScreen(
     activeSubscription: ActiveSubscriptionState,
     selectedBillingCycle: BillingCycle,
     activeComplianceDoc: ComplianceDocType?,
+    welcomeSoundEnabled: Boolean = true,
+    occasionRemindersEnabled: Boolean = false,
     onSelectBillingCycle: (BillingCycle) -> Unit,
     onActivatePlanImmediate: (SubscriptionPlanTier, BillingCycle) -> Unit,
     onDemoSwitchPlan: (SubscriptionPlanTier, BillingCycle) -> Unit,
+    onToggleWelcomeSound: (Boolean) -> Unit = {},
+    onReplayWelcomeSound: () -> Unit = {},
+    onToggleOccasionReminders: (Boolean) -> Unit = {},
+    onTestOccasionReminder: () -> Unit = {},
     onOpenLanguageSheet: () -> Unit,
     onOpenBrandKitScreen: () -> Unit,
     onOpenComplianceDoc: (ComplianceDocType?) -> Unit,
@@ -105,6 +116,107 @@ fun InfoComplianceScreen(
             selectedBillingCycle = selectedBillingCycle,
             onDemoSwitchPlan = onDemoSwitchPlan
         )
+
+        // 3b. Welcome Music & Occasion Reminder Notifications Card
+        Card(
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("welcome_and_reminders_card")
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "स्वागत संगीत व कार्ड रिमाइंडर",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.MusicNote,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "ऐप खुलने पर स्वागत धुन",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "खुलते समय मधुर उत्सव संगीत सुनाएं",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = welcomeSoundEnabled,
+                        onCheckedChange = onToggleWelcomeSound,
+                        modifier = Modifier.testTag("welcome_sound_switch")
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onReplayWelcomeSound,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .testTag("replay_welcome_sound_button")
+                ) {
+                    Text("🎵 स्वागत धुन अभी सुनें", fontWeight = FontWeight.SemiBold)
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.NotificationsActive,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.secondary
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "दोस्त आमंत्रण, जन्मदिन व सालगिरह रिमाइंडर",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "समय-समय पर फोन में कार्ड बनाने की सूचना भेजें",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = occasionRemindersEnabled,
+                        onCheckedChange = onToggleOccasionReminders,
+                        modifier = Modifier.testTag("occasion_reminders_switch")
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onTestOccasionReminder,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .testTag("test_occasion_reminder_button")
+                ) {
+                    Text("🔔 सैंपल रिमाइंडर सूचना देखें", fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
 
         // 4. Brand Kit Settings Quick Access (Preserved)
         ComplianceRowCard(

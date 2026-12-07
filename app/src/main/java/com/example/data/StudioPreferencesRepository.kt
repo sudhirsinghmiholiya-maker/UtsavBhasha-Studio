@@ -44,6 +44,8 @@ data class StudioPreferences(
     val customGeminiApiKey: String = "",
     val preferredGeminiModel: String = "gemini-3.8-flash",
     val useFirebaseCloudAi: Boolean = false,
+    val welcomeSoundEnabled: Boolean = true,
+    val occasionRemindersEnabled: Boolean = false,
     val activeSubscription: ActiveSubscriptionState = ActiveSubscriptionState()
 )
 
@@ -60,6 +62,8 @@ class StudioPreferencesRepository(private val context: Context) {
         val GEMINI_API_KEY = stringPreferencesKey("custom_gemini_api_key")
         val GEMINI_MODEL = stringPreferencesKey("preferred_gemini_model")
         val USE_FIREBASE_AI = booleanPreferencesKey("use_firebase_cloud_ai")
+        val WELCOME_SOUND_ENABLED = booleanPreferencesKey("welcome_sound_enabled")
+        val OCCASION_REMINDERS_ENABLED = booleanPreferencesKey("occasion_reminders_enabled")
         val BRAND_KIT_JSON = stringPreferencesKey("brand_kit_profile_json")
         val BRAND_PROFILES_JSON = stringPreferencesKey("saved_brand_profiles_json")
         val SAVED_DRAFTS_JSON = stringPreferencesKey("saved_poster_drafts_json")
@@ -81,11 +85,10 @@ class StudioPreferencesRepository(private val context: Context) {
             ActiveSubscriptionState()
         }
         val decodedSub = SubscriptionManager.evaluateAndAdvanceCycle(rawDecodedSub).state
-        val effectivePro = when (decodedSub.activeTier) {
-            SubscriptionPlanTier.FREE -> legacyPro
-            SubscriptionPlanTier.MICRO_PACK ->
-                decodedSub.isProAccessActive() && decodedSub.microPackRemainingExports > 0
-            else -> decodedSub.isProAccessActive()
+        val effectivePro = if (decodedSub.activeTier == SubscriptionPlanTier.FREE) {
+            legacyPro
+        } else {
+            decodedSub.isProAccessActive()
         }
         StudioPreferences(
             languageCode = prefs[Keys.LANGUAGE] ?: "hi",
@@ -99,6 +102,8 @@ class StudioPreferencesRepository(private val context: Context) {
             customGeminiApiKey = prefs[Keys.GEMINI_API_KEY] ?: "",
             preferredGeminiModel = prefs[Keys.GEMINI_MODEL]?.takeIf { it.isNotBlank() } ?: "gemini-3.8-flash",
             useFirebaseCloudAi = prefs[Keys.USE_FIREBASE_AI] ?: false,
+            welcomeSoundEnabled = prefs[Keys.WELCOME_SOUND_ENABLED] ?: true,
+            occasionRemindersEnabled = prefs[Keys.OCCASION_REMINDERS_ENABLED] ?: false,
             activeSubscription = decodedSub
         )
     }
@@ -257,17 +262,12 @@ class StudioPreferencesRepository(private val context: Context) {
         return updated
     }
 
-    suspend fun decrementMicroPackExportIfNeeded(exportedCount: Int = 1) {
-        if (exportedCount <= 0) return
-        context.studioDataStore.edit { prefs ->
-            val current = decodeSubscription(prefs[Keys.SUBSCRIPTION_JSON])
-            if (current.activeTier == SubscriptionPlanTier.MICRO_PACK && current.microPackRemainingExports > 0) {
-                val nextRemaining = (current.microPackRemainingExports - exportedCount).coerceAtLeast(0)
-                val updated = current.copy(microPackRemainingExports = nextRemaining)
-                prefs[Keys.SUBSCRIPTION_JSON] = encodeSubscription(updated)
-                prefs[Keys.PRO_UNLOCKED] = updated.isProAccessActive() && nextRemaining > 0
-            }
-        }
+    suspend fun setWelcomeSoundEnabled(enabled: Boolean) {
+        context.studioDataStore.edit { it[Keys.WELCOME_SOUND_ENABLED] = enabled }
+    }
+
+    suspend fun setOccasionRemindersEnabled(enabled: Boolean) {
+        context.studioDataStore.edit { it[Keys.OCCASION_REMINDERS_ENABLED] = enabled }
     }
 
     suspend fun updateUpiDetails(upiId: String, merchantName: String) {

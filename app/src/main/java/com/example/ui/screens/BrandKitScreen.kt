@@ -638,7 +638,7 @@ private fun BrandKitConfigCards(
                         text = if (hasMultiBrandAccess) {
                             "Saved Shop Profiles (1-टैप स्विच • max 4)"
                         } else {
-                            "1 प्रोफ़ाइल फ्री • 4 दुकानें (Standard+)"
+                            "1 प्रोफ़ाइल फ्री • 4 दुकानें (Standard ₹159+)"
                         },
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,

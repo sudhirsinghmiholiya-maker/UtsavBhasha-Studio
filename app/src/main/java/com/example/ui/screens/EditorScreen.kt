@@ -474,7 +474,7 @@ private fun CanvasPreviewAndExportSection(
                         text = if (isProUnlocked) {
                             strings.proUnlockedBadge
                         } else {
-                            "${strings.watermarkFreeBadge} • 5-Day Trial / ₹9+"
+                            "${strings.watermarkFreeBadge} • ₹99 Trial / Starter+"
                         },
                         fontFamily = language.fontFamily,
                         style = MaterialTheme.typography.bodyMedium,

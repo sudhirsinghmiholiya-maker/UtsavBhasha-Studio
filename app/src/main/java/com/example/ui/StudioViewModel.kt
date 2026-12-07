@@ -117,6 +117,7 @@ data class StudioUiState(
     val showLanguageSheet: Boolean = false,
     val showProUnlockSheet: Boolean = false,
     val showBulkCreateDialog: Boolean = false,
+    val showWelcomeGreeting: Boolean = true,
     val selectedBillingCycle: BillingCycle = BillingCycle.THREE_MONTHS,
     val planActivatedNotice: ActiveSubscriptionState? = null,
     val pendingPlanMandate: PendingPlanMandate? = null,
@@ -406,7 +407,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             _uiState.update {
                 it.copy(
                     showProUnlockSheet = true,
-                    snackbarMessage = "आपके प्लान में $maxDrafts Saved Drafts की सीमा पूरी हो गई — अनलिमिटेड Drafts के लिए Standard (₹99+) चुनें!"
+                    snackbarMessage = "आपके प्लान में $maxDrafts Saved Drafts की सीमा पूरी हो गई — अनलिमिटेड Drafts के लिए Standard (₹159+) चुनें!"
                 )
             }
             return
@@ -551,7 +552,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             _uiState.update {
                 it.copy(
                     showProUnlockSheet = true,
-                    snackbarMessage = "Custom 2160px प्रिंट साइज Pro Bundle (₹199+) या 5-Day Trial में उपलब्ध है!"
+                    snackbarMessage = "Custom 2160px प्रिंट साइज Pro Ultimate (₹199+) या ₹99 5-Day Trial में उपलब्ध है!"
                 )
             }
             return
@@ -566,7 +567,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             _uiState.update {
                 it.copy(
                     showProUnlockSheet = true,
-                    snackbarMessage = "Custom 2160px प्रिंट साइज Pro Bundle (₹199+) या 5-Day Trial में उपलब्ध है!"
+                    snackbarMessage = "Custom 2160px प्रिंट साइज Pro Ultimate (₹199+) या ₹99 5-Day Trial में उपलब्ध है!"
                 )
             }
             return
@@ -738,7 +739,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             _uiState.update {
                 it.copy(
                     showProUnlockSheet = true,
-                    snackbarMessage = "4 दुकानों का Brand Kit स्विचर Standard (₹99+) व Pro में अनलॉक होता है!"
+                    snackbarMessage = "4 दुकानों का Brand Kit स्विचर Standard (₹159+) व Pro Ultimate में अनलॉक होता है!"
                 )
             }
             return
@@ -1008,10 +1009,6 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 bitmap.recycle()
                 saveRes
             }
-            val wasSuccess = result.isSuccess
-            if (wasSuccess) {
-                prefsRepo.decrementMicroPackExportIfNeeded(1)
-            }
             _uiState.update { current ->
                 current.copy(
                     isExporting = false,
@@ -1068,9 +1065,6 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 bitmap.recycle()
                 saveRes
             }
-            if (result.isSuccess) {
-                prefsRepo.decrementMicroPackExportIfNeeded(1)
-            }
             _uiState.update { current ->
                 current.copy(
                     isBulkExporting = false,
@@ -1112,9 +1106,6 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     }
                 }
                 okCount
-            }
-            if (savedCount > 0) {
-                prefsRepo.decrementMicroPackExportIfNeeded(savedCount)
             }
             _uiState.update { current ->
                 current.copy(
@@ -1337,11 +1328,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             val message = when {
                 tier == SubscriptionPlanTier.FREE ->
                     "Switched to Free Mode (banner ad & watermark active)."
-                tier == SubscriptionPlanTier.MICRO_PACK ->
-                    "${if (isDemoSwitch) "Demo: " else ""}Micro-Pack (₹9) सक्रिय हो गया • 5 पोस्टर 24 घंटे वैध!"
                 tier == SubscriptionPlanTier.TRIAL_297 -> {
                     val startStr = SubscriptionCatalog.formatDate(newState.activatedAtMillis)
-                    "${if (isDemoSwitch) "Demo: " else ""}5-Day Trial सक्रिय हो गया ($startStr – $endStr)!"
+                    "${if (isDemoSwitch) "Demo: " else ""}5-Day Ultimate Trial (₹99) सक्रिय हो गया ($startStr – $endStr)!"
                 }
                 else -> {
                     val quote = SubscriptionCatalog.quoteFor(tier, newState.billingCycle)
@@ -1360,6 +1349,40 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun dismissPlanActivatedNotice() {
         _uiState.update { it.copy(planActivatedNotice = null) }
+    }
+
+    fun dismissWelcomeGreeting() {
+        _uiState.update { it.copy(showWelcomeGreeting = false) }
+    }
+
+    fun setWelcomeSoundEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepo.setWelcomeSoundEnabled(enabled)
+            _uiState.update {
+                it.copy(
+                    snackbarMessage = if (enabled) {
+                        "स्वागत संगीत चालू किया गया 🎵"
+                    } else {
+                        "स्वागत संगीत म्यूट किया गया 🔇"
+                    }
+                )
+            }
+        }
+    }
+
+    fun setOccasionRemindersEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepo.setOccasionRemindersEnabled(enabled)
+            _uiState.update {
+                it.copy(
+                    snackbarMessage = if (enabled) {
+                        "जन्मदिन, सालगिरह व आमंत्रण रिमाइंडर चालू हो गए 🔔"
+                    } else {
+                        "रिमाइंडर सूचनाएँ बंद की गईं।"
+                    }
+                )
+            }
+        }
     }
 
     fun showMessage(message: String) {

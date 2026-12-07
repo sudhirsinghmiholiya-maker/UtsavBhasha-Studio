@@ -465,9 +465,9 @@ fun StudioBannerAd(
                     )
                     Text(
                         text = if (isStarterPlan) {
-                            "100% Ad-Free व 4-Shop Kit के लिए Standard (₹99+) लें"
+                            "100% Ad-Free व 4-Shop Kit के लिए Standard (₹159+) लें"
                         } else {
-                            "कोई पॉप-अप नहीं • वॉटरमार्क हटाने के लिए ₹9+ प्लान देखें"
+                            "कोई पॉप-अप नहीं • वॉटरमार्क हटाने के लिए ₹99 Trial या Starter देखें"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

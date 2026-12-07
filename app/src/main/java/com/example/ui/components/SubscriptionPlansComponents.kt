@@ -162,12 +162,8 @@ fun ActiveSubscriptionStatusCard(
 
                     Text(
                         text = when {
-                            tier == SubscriptionPlanTier.MICRO_PACK && isPaidActive && activeSubscription.autoPayEnabled ->
-                                "${activeSubscription.microPackRemainingExports}/5 पोस्टर शेष • 24 घंटे वैध ($periodEndStr तक)"
-                            tier == SubscriptionPlanTier.MICRO_PACK && isPaidActive ->
-                                "${activeSubscription.microPackRemainingExports}/5 पोस्टर शेष • वैधता: $periodEndStr तक (रिन्यूअल बंद)"
                             isTrial && isPaidActive && activeSubscription.autoPayEnabled ->
-                                "ट्रायल अवधि: $startStr से $periodEndStr (+5 दिन)"
+                                "ट्रायल अवधि: $startStr से $periodEndStr (+5 दिन • आज ₹99)"
                             isTrial && isPaidActive && !activeSubscription.autoPayEnabled ->
                                 "रिन्यूअल बंद किया गया • ट्रायल $periodEndStr तक सक्रिय रहेगा"
                             isPaidActive && tier.isRecurring && activeSubscription.autoPayEnabled ->
@@ -175,7 +171,7 @@ fun ActiveSubscriptionStatusCard(
                             isPaidActive && tier.isRecurring && !activeSubscription.autoPayEnabled ->
                                 "रिन्यूअल बंद किया गया • प्लान $periodEndStr तक सक्रिय रहेगा"
                             else ->
-                                "नीचे से अपना पसंदीदा प्लान या 5-Day Trial चुनें (UPI: $upiId)"
+                                "नीचे से अपना पसंदीदा प्लान या ₹99 का 5-Day Ultimate Trial चुनें (UPI: $upiId)"
                         },
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -218,7 +214,7 @@ fun ActiveSubscriptionStatusCard(
 
                         if (isTrial) {
                             Text(
-                                text = "ट्रायल अवधि: $startStr से $periodEndStr (5 दिन • आज शुल्क ₹0)",
+                                text = "ट्रायल अवधि: $startStr से $periodEndStr (5 दिन • आज ₹99 → फिर ₹399 / 3 महीने)",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.testTag("active_trial_window_text")
@@ -411,7 +407,7 @@ fun MultiTierPricingSection(
                     .testTag("plan_comparison_strip")
             ) {
                 Text(
-                    text = "अंतर समझें: Free (ऐड+वॉटरमार्क) → Starter (वॉटरमार्क-फ्री, ऐड सहित) → Standard (Ad-Free + 4-Shop Kit) → Pro (Bulk Create + 2160px HD)",
+                    text = "अंतर समझें: Free (ऐड+वॉटरमार्क) → Starter (₹129+, वॉटरमार्क-फ्री) → Standard (₹159+, Ad-Free + 4-Shop Kit) → Pro Ultimate (₹199+, Bulk + 2160px)",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -538,8 +534,7 @@ private fun PlanEntitlementBadgesRow(quote: PlanPricingQuote) {
     val isWatermarkFree = quote.tier != SubscriptionPlanTier.FREE
     val isAdFree = quote.tier == SubscriptionPlanTier.STANDARD ||
         quote.tier == SubscriptionPlanTier.PRO_BUNDLE ||
-        quote.tier == SubscriptionPlanTier.TRIAL_297 ||
-        quote.tier == SubscriptionPlanTier.MICRO_PACK
+        quote.tier == SubscriptionPlanTier.TRIAL_297
 
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -657,7 +652,7 @@ private fun PlanPricingCard(
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
                         text = if (tier == SubscriptionPlanTier.TRIAL_297) {
-                            "₹0 आज"
+                            "₹99 आज"
                         } else {
                             SubscriptionCatalog.formatInr(quote.totalPayableInr)
                         },
@@ -741,10 +736,8 @@ private fun PlanPricingCard(
                     )
                     Text(
                         text = when (tier) {
-                            SubscriptionPlanTier.MICRO_PACK ->
-                                "वैधता: 24 घंटे ($endDateStr तक • 5 पोस्टर)"
                             SubscriptionPlanTier.TRIAL_297 ->
-                                "ट्रायल अवधि: $startDateStr से $endDateStr (5 दिन फ्री • बाद में ₹249 / 3 महीने)"
+                                "आज 5-Day Trial ($startDateStr – $endDateStr • ₹99) → 5 दिन बाद 3 महीने Pro Ultimate (₹399)"
                             else ->
                                 "वैधता: $startDateStr से $endDateStr (${quote.effectiveCycle.label})"
                         },
@@ -769,7 +762,7 @@ private fun PlanPricingCard(
                     text = if (isCurrentActive) {
                         "सक्रिय प्लान (Active) ✓"
                     } else {
-                        "पेमेंट करें / प्लान चालू करें (${if (tier == SubscriptionPlanTier.TRIAL_297) "₹0 आज" else SubscriptionCatalog.formatInr(quote.totalPayableInr)})"
+                        "पेमेंट करें / प्लान चालू करें (${if (tier == SubscriptionPlanTier.TRIAL_297) "₹99 आज" else SubscriptionCatalog.formatInr(quote.totalPayableInr)})"
                     },
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold
@@ -960,6 +953,7 @@ fun PlanUpiPaymentDialog(
     val quote = remember(tier, cycle) { SubscriptionCatalog.quoteFor(tier, cycle) }
     val txnRef = remember(tier, cycle) { MerchantUpiConfig.generateTransactionRef(tier) }
     var statusNote by remember(tier, cycle) { mutableStateOf<String?>(null) }
+    val isTrialTier = tier == SubscriptionPlanTier.TRIAL_297
     val isFreeTrialStart = quote.dueTodayInr == 0
 
     val upiLauncher = rememberLauncherForActivityResult(
@@ -1000,8 +994,8 @@ fun PlanUpiPaymentDialog(
                     tint = Color(0xFF15803D)
                 )
                 Text(
-                    text = if (isFreeTrialStart) {
-                        "5-Day Trial सक्रिय करें"
+                    text = if (isTrialTier) {
+                        "5-Day Ultimate Trial (₹99)"
                     } else {
                         "सुरक्षित UPI पेमेंट"
                     },
@@ -1035,8 +1029,8 @@ fun PlanUpiPaymentDialog(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = if (isFreeTrialStart) {
-                                    "5 दिन फ्री • बाद में ₹249 / 3 महीने"
+                                text = if (isTrialTier) {
+                                    "आज ₹99 (5 दिन Ultimate) → फिर ₹399 / 3 महीने"
                                 } else {
                                     quote.effectiveCycle.label
                                 },
@@ -1045,7 +1039,7 @@ fun PlanUpiPaymentDialog(
                             )
                         }
                         Text(
-                            text = if (isFreeTrialStart) "₹0 आज" else SubscriptionCatalog.formatInr(quote.dueTodayInr),
+                            text = if (isTrialTier) "₹99 आज" else SubscriptionCatalog.formatInr(quote.dueTodayInr),
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.primary
@@ -1175,8 +1169,8 @@ fun PlanUpiPaymentDialog(
                         .testTag("confirm_upi_payment_button")
                 ) {
                     Text(
-                        text = if (isFreeTrialStart) {
-                            "अभी 5-Day Trial शुरू करें (₹0 आज)"
+                        text = if (isTrialTier) {
+                            "मैंने ₹99 पेमेंट कर दिया — 5-Day Trial चालू करें"
                         } else {
                             "मैंने पेमेंट कर दिया — प्लान चालू करें"
                         },

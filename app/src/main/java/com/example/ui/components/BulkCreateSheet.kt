@@ -475,7 +475,7 @@ fun BulkCreateDialog(
                                 )
                             } else if (!hasBulkCreateAccess) {
                                 Text(
-                                    text = "एक साथ 3–10 पोस्टर बनाना Pro Bundle (₹199/₹399) व 5-Day Trial में शामिल है।",
+                                    text = "एक साथ 3–10 पोस्टर बनाना Pro Ultimate (₹199/₹399) व ₹99 5-Day Trial में शामिल है।",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.primary,
                                     fontWeight = FontWeight.SemiBold

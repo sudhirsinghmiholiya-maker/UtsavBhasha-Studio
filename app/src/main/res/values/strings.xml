@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">UtsavBhasha Studio</string>
+    <string name="app_name" translatable="false">UtsavBhasha Studio</string>
     <string name="studio_tagline">Create posters &amp; cards in Indian languages</string>
     <string name="label_language_selector">Choose Language</string>
     <string name="label_templates">Templates</string>

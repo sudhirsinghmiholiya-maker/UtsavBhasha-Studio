@@ -52,9 +52,23 @@ object PosterBitmapRenderer {
         context: Context,
         draft: PosterDraft,
         language: StudioLanguage
+    ): Bitmap = renderHighResBitmapForSize(
+        context = context,
+        draft = draft,
+        language = language,
+        targetWidth = draft.resolvedWidthPx(),
+        targetHeight = draft.resolvedHeightPx()
+    )
+
+    fun renderHighResBitmapForSize(
+        context: Context,
+        draft: PosterDraft,
+        language: StudioLanguage,
+        targetWidth: Int,
+        targetHeight: Int
     ): Bitmap {
-        val width = draft.resolvedWidthPx()
-        val height = draft.resolvedHeightPx()
+        val width = targetWidth.coerceAtLeast(320)
+        val height = targetHeight.coerceAtLeast(320)
         val minDim = min(width, height).toFloat()
         val scale = (minDim / 1080f).coerceIn(0.55f, 1.5f)
         val isWideBanner = width.toFloat() / height.toFloat() > 1.25f
@@ -206,7 +220,9 @@ object PosterBitmapRenderer {
         }
 
         // 5. Optional User Photo / Shop Logo / Brand Kit Logo Placeholder
-        val userPhoto = draft.photoUri?.let { loadScaledBitmap(context, it, 420) }
+        val activePhotoUri = draft.effectivePhotoUri()
+        val hasCutoutBgRemoved = !draft.photoRemovedBgUri.isNullOrBlank()
+        val userPhoto = activePhotoUri?.let { loadScaledBitmap(context, it, 480) }
         val hasVisualLogoSlot = userPhoto != null || draft.logoPlaceholderIcon != null
         if (userPhoto != null) {
             val basePhoto = when {
@@ -215,8 +231,18 @@ object PosterBitmapRenderer {
                 else -> 210f
             }
             val photoSize = basePhoto * scale
-            val left = (width - photoSize) / 2f
-            val targetRect = RectF(left, cursorY, left + photoSize, cursorY + photoSize)
+            val dx = draft.photoOffsetX.coerceIn(-0.42f, 0.42f) * width
+            val dy = draft.photoOffsetY.coerceIn(-0.42f, 0.42f) * height
+            val zoom = draft.photoZoom.coerceIn(0.55f, 2.25f)
+            val zoomedSize = photoSize * zoom
+            val centerX = (width / 2f + dx).coerceIn(zoomedSize * 0.35f, width - zoomedSize * 0.35f)
+            val centerY = (cursorY + photoSize / 2f + dy).coerceIn(zoomedSize * 0.35f, height - zoomedSize * 0.55f)
+            val targetRect = RectF(
+                centerX - zoomedSize / 2f,
+                centerY - zoomedSize / 2f,
+                centerX + zoomedSize / 2f,
+                centerY + zoomedSize / 2f
+            )
 
             // Halo border
             val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -225,28 +251,33 @@ object PosterBitmapRenderer {
                 strokeWidth = 6f * scale
             }
 
-            val clipPath = Path().apply {
-                if (draft.photoShapeMode == PhotoShapeMode.CIRCLE) {
-                    addOval(targetRect, Path.Direction.CW)
-                } else {
-                    addRoundRect(targetRect, 28f * scale, 28f * scale, Path.Direction.CW)
-                }
-            }
-
-            canvas.save()
-            canvas.clipPath(clipPath)
-            val backingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = 0xFFFFFFFF.toInt()
-                alpha = 230
-            }
-            canvas.drawRect(targetRect, backingPaint)
-            drawBitmapWithMode(canvas, userPhoto, targetRect, draft.photoCropMode)
-            canvas.restore()
-
-            if (draft.photoShapeMode == PhotoShapeMode.CIRCLE) {
-                canvas.drawOval(targetRect, haloPaint)
+            if (hasCutoutBgRemoved) {
+                // Transparent cutout subject floats cleanly onto the poster without an opaque box
+                drawBitmapWithMode(canvas, userPhoto, targetRect, PhotoCropMode.FIT_INSIDE)
             } else {
-                canvas.drawRoundRect(targetRect, 28f * scale, 28f * scale, haloPaint)
+                val clipPath = Path().apply {
+                    if (draft.photoShapeMode == PhotoShapeMode.CIRCLE) {
+                        addOval(targetRect, Path.Direction.CW)
+                    } else {
+                        addRoundRect(targetRect, 28f * scale, 28f * scale, Path.Direction.CW)
+                    }
+                }
+
+                canvas.save()
+                canvas.clipPath(clipPath)
+                val backingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0xFFFFFFFF.toInt()
+                    alpha = 230
+                }
+                canvas.drawRect(targetRect, backingPaint)
+                drawBitmapWithMode(canvas, userPhoto, targetRect, draft.photoCropMode)
+                canvas.restore()
+
+                if (draft.photoShapeMode == PhotoShapeMode.CIRCLE) {
+                    canvas.drawOval(targetRect, haloPaint)
+                } else {
+                    canvas.drawRoundRect(targetRect, 28f * scale, 28f * scale, haloPaint)
+                }
             }
             userPhoto.recycle()
             cursorY += photoSize + (if (isWideBanner) 16f else 28f) * scale
@@ -467,6 +498,38 @@ object PosterBitmapRenderer {
             canvas.translate(footerRect.left + 30f * scale, footerRect.top + 78f * scale)
             contactLayout.draw(canvas)
             canvas.restore()
+        }
+
+        // 8b. Optional Draggable QR Code Sticker
+        if (draft.qrContent.isNotBlank()) {
+            val qrBaseSize = 188f * scale * draft.qrScale.coerceIn(0.6f, 1.8f)
+            val qrBitmap = QrCodeGenerator.generateQrStickerBitmap(
+                content = draft.qrContent,
+                label = draft.qrLabel.ifBlank { "Scan Me" },
+                accentColorArgb = theme.accentColor.toArgb(),
+                sizePx = qrBaseSize.toInt().coerceIn(120, 420)
+            )
+            if (qrBitmap != null) {
+                val drawW = qrBaseSize
+                val drawH = qrBaseSize * (qrBitmap.height.toFloat() / qrBitmap.width.toFloat().coerceAtLeast(1f))
+                val qCenterX = (width / 2f + draft.qrOffsetX.coerceIn(-0.42f, 0.42f) * width)
+                    .coerceIn(outerInset + drawW / 2f, width - outerInset - drawW / 2f)
+                val qCenterY = (height / 2f + draft.qrOffsetY.coerceIn(-0.42f, 0.42f) * height)
+                    .coerceIn(outerInset + drawH / 2f, height - outerInset - drawH / 2f)
+                val qrRect = RectF(
+                    qCenterX - drawW / 2f,
+                    qCenterY - drawH / 2f,
+                    qCenterX + drawW / 2f,
+                    qCenterY + drawH / 2f
+                )
+                canvas.drawBitmap(
+                    qrBitmap,
+                    Rect(0, 0, qrBitmap.width, qrBitmap.height),
+                    qrRect,
+                    Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                )
+                qrBitmap.recycle()
+            }
         }
 
         // 9. Toggleable Watermark

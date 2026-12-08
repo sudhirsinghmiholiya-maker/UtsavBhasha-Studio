@@ -79,7 +79,7 @@ fun LanguageSelectorSheet(
                         fontFamily = selectedLanguage.fontFamily
                     )
                     Text(
-                        text = "12 Indian Languages • Instant Switch",
+                        text = "${StudioLanguage.entries.size} Global & Indian Languages • Instant Switch",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

@@ -19,6 +19,8 @@ import com.example.data.StudioPreferencesRepository
 import com.example.data.TemplateCatalog
 import com.example.data.UserAccountDoc
 import com.example.export.PosterBitmapRenderer
+import com.example.export.PosterVideoExporter
+import com.example.media.BackgroundRemoverHelper
 import com.example.model.ActiveSubscriptionState
 import com.example.model.BillingCycle
 import com.example.model.BrandKitProfile
@@ -29,6 +31,7 @@ import com.example.model.MerchantUpiConfig
 import com.example.model.MoodPreset
 import com.example.model.PhotoCropMode
 import com.example.model.PhotoShapeMode
+import com.example.model.PosterAnimationStyle
 import com.example.model.PosterAspectRatio
 import com.example.model.PosterBackdropStyle
 import com.example.model.PosterDraft
@@ -56,6 +59,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.UUID
 
 sealed interface AiUiState {
@@ -119,7 +123,10 @@ data class StudioUiState(
     val appliedToPoster: Boolean = false,
     val showAiSettingsSheet: Boolean = false,
     val aiUiState: AiUiState = AiUiState.Idle,
+    val isRemovingBackground: Boolean = false,
     val isExporting: Boolean = false,
+    val isExportingVideo: Boolean = false,
+    val lastExportedVideoFile: File? = null,
     val isBulkExporting: Boolean = false,
     val snackbarMessage: String? = null,
     val showLanguageSheet: Boolean = false,
@@ -503,7 +510,8 @@ class StudioViewModel @JvmOverloads constructor(
                 aiTone = defaultTone,
                 generatedBundle = null,
                 appliedToPoster = false,
-                aiUiState = AiUiState.Idle
+                aiUiState = AiUiState.Idle,
+                lastExportedVideoFile = null
             )
         }
     }
@@ -634,7 +642,117 @@ class StudioViewModel @JvmOverloads constructor(
 
     fun updatePhotoUri(uri: String?) {
         _uiState.update {
-            it.copy(draft = it.draft.copy(photoUri = uri))
+            it.copy(
+                draft = it.draft.copy(
+                    photoUri = uri,
+                    photoRemovedBgUri = null,
+                    photoOffsetX = 0f,
+                    photoOffsetY = 0f,
+                    photoZoom = 1f
+                )
+            )
+        }
+    }
+
+    fun removePhotoBackground(context: Context) {
+        val state = _uiState.value
+        val sourceUri = state.draft.photoUri?.takeIf { it.isNotBlank() } ?: return
+        if (state.isRemovingBackground) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRemovingBackground = true) }
+            val result = BackgroundRemoverHelper.removeBackground(
+                context = context,
+                sourceUriString = sourceUri
+            )
+            _uiState.update { current ->
+                result.fold(
+                    onSuccess = { outcome ->
+                        val engineNote = if (outcome.usedMlKit) "ML Kit AI" else "Smart Cutout"
+                        current.copy(
+                            isRemovingBackground = false,
+                            draft = current.draft.copy(photoRemovedBgUri = outcome.cutoutUriString),
+                            snackbarMessage = "✨ Background removed ($engineNote) — 100% Free On-Device!"
+                        )
+                    },
+                    onFailure = { err ->
+                        current.copy(
+                            isRemovingBackground = false,
+                            snackbarMessage = "Background remover error: ${err.localizedMessage ?: "Try another photo"}"
+                        )
+                    }
+                )
+            }
+        }
+    }
+
+    fun restoreOriginalPhotoBackground() {
+        _uiState.update { current ->
+            current.copy(
+                draft = current.draft.copy(photoRemovedBgUri = null),
+                snackbarMessage = "Original photo background restored."
+            )
+        }
+    }
+
+    fun updatePhotoTransform(dxNorm: Float, dyNorm: Float, zoom: Float) {
+        _uiState.update { current ->
+            val cur = current.draft
+            current.copy(
+                draft = cur.clampedWithTransforms(
+                    photoX = cur.photoOffsetX + dxNorm,
+                    photoY = cur.photoOffsetY + dyNorm,
+                    zoom = cur.photoZoom * zoom
+                )
+            )
+        }
+    }
+
+    fun updateQrSticker(content: String, label: String = _uiState.value.draft.qrLabel) {
+        _uiState.update { current ->
+            current.copy(
+                draft = current.draft.copy(
+                    qrContent = content.take(180),
+                    qrLabel = label.ifBlank { "Scan Me" }.take(18)
+                )
+            )
+        }
+    }
+
+    fun updateQrTransform(dxNorm: Float, dyNorm: Float, scale: Float) {
+        _uiState.update { current ->
+            val cur = current.draft
+            current.copy(
+                draft = cur.clampedWithTransforms(
+                    qrX = cur.qrOffsetX + dxNorm,
+                    qrY = cur.qrOffsetY + dyNorm,
+                    qrSizeScale = cur.qrScale * scale
+                )
+            )
+        }
+    }
+
+    fun resetCanvasTransforms() {
+        _uiState.update { current ->
+            current.copy(
+                draft = current.draft.copy(
+                    photoOffsetX = 0f,
+                    photoOffsetY = 0f,
+                    photoZoom = 1f,
+                    qrOffsetX = 0.34f,
+                    qrOffsetY = -0.32f,
+                    qrScale = 1f
+                ),
+                snackbarMessage = "Photo & QR position reset."
+            )
+        }
+    }
+
+    fun updateAnimationStyle(style: PosterAnimationStyle) {
+        _uiState.update { current ->
+            current.copy(
+                draft = current.draft.copy(animationStyle = style),
+                lastExportedVideoFile = null
+            )
         }
     }
 
@@ -1206,6 +1324,119 @@ class StudioViewModel @JvmOverloads constructor(
                         },
                         onFailure = { err -> "Save failed: ${err.localizedMessage ?: "Unknown error"}" }
                     )
+                )
+            }
+        }
+    }
+
+    fun exportAnimatedReel(context: Context) {
+        val state = _uiState.value
+        if (state.isExportingVideo) return
+        val draftForReel = if (state.draft.animationStyle == PosterAnimationStyle.NONE) {
+            state.draft.copy(animationStyle = PosterAnimationStyle.FESTIVE_SPARKLE)
+        } else {
+            state.draft
+        }
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isExportingVideo = true,
+                    draft = draftForReel
+                )
+            }
+            val result = withContext(Dispatchers.Default) {
+                PosterVideoExporter.exportAnimatedReel(
+                    context = context,
+                    draft = draftForReel,
+                    language = state.selectedLanguage
+                )
+            }
+            _uiState.update { current ->
+                result.fold(
+                    onSuccess = { outcome ->
+                        current.copy(
+                            isExportingVideo = false,
+                            lastExportedVideoFile = outcome.shareCacheFile,
+                            snackbarMessage = "🎬 MP4 Reel saved (${outcome.widthPx}×${outcome.heightPx}): ${outcome.galleryPath}"
+                        )
+                    },
+                    onFailure = { err ->
+                        current.copy(
+                            isExportingVideo = false,
+                            snackbarMessage = "Reel export failed: ${err.localizedMessage ?: "Encoder unavailable"}"
+                        )
+                    }
+                )
+            }
+        }
+    }
+
+    fun shareAnimatedReel(
+        context: Context,
+        target: PosterBitmapRenderer.ShareTarget
+    ) {
+        val state = _uiState.value
+        if (state.isExportingVideo) return
+        val draftForReel = if (state.draft.animationStyle == PosterAnimationStyle.NONE) {
+            state.draft.copy(animationStyle = PosterAnimationStyle.FESTIVE_SPARKLE)
+        } else {
+            state.draft
+        }
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isExportingVideo = true,
+                    draft = draftForReel
+                )
+            }
+            val cached = state.lastExportedVideoFile?.takeIf { it.exists() && it.length() > 0L }
+            val fileResult = if (cached != null) {
+                Result.success(cached)
+            } else {
+                withContext(Dispatchers.Default) {
+                    PosterVideoExporter.exportAnimatedReel(
+                        context = context,
+                        draft = draftForReel,
+                        language = state.selectedLanguage
+                    ).map { it.shareCacheFile }
+                }
+            }
+
+            val aiCaption = if (state.generatedBundle != null && state.appliedToPoster) {
+                state.generatedBundle.whatsappCaption
+            } else {
+                null
+            }
+            val caption = PosterBitmapRenderer.buildShareCaption(
+                draft = draftForReel,
+                aiWhatsappCaption = aiCaption
+            )
+
+            val shareOutcome = fileResult.mapCatching { mp4File ->
+                PosterVideoExporter.shareVideoReel(
+                    context = context,
+                    mp4File = mp4File,
+                    caption = caption,
+                    title = draftForReel.title,
+                    target = target
+                ).getOrThrow() to mp4File
+            }
+
+            _uiState.update { current ->
+                shareOutcome.fold(
+                    onSuccess = { (outcome, mp4File) ->
+                        current.copy(
+                            isExportingVideo = false,
+                            lastExportedVideoFile = mp4File,
+                            snackbarMessage = outcome.statusMessage
+                        )
+                    },
+                    onFailure = { err ->
+                        current.copy(
+                            isExportingVideo = false,
+                            snackbarMessage = "Reel share failed: ${err.localizedMessage ?: "No compatible app found"}"
+                        )
+                    }
                 )
             }
         }

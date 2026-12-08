@@ -16,7 +16,8 @@ object TemplateCatalog {
             Phase2ValueTemplatePack.list +
             AllFestivalsTemplatePack.list +
             CelebrationAndBhaktiPack.list +
-            BusinessCategoryTemplatePack.list
+            BusinessCategoryTemplatePack.list +
+            GlobalTemplatesPack.list
 
     fun templatesFor(category: TemplateCategory?): List<PosterTemplate> =
         if (category == null) allTemplates else allTemplates.filter { it.category == category }

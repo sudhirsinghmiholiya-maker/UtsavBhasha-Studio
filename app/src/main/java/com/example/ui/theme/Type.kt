@@ -16,6 +16,13 @@ val NotoSansFamily = FontFamily(
     Font(R.font.noto_sans, FontWeight.Bold)
 )
 
+val NotoArabicFamily = FontFamily(
+    Font(R.font.noto_sans_arabic, FontWeight.Normal),
+    Font(R.font.noto_sans_arabic, FontWeight.Medium),
+    Font(R.font.noto_sans_arabic, FontWeight.SemiBold),
+    Font(R.font.noto_sans_arabic, FontWeight.Bold)
+)
+
 val PlusJakartaSansFamily = FontFamily(
     Font(R.font.plus_jakarta_sans, FontWeight.Normal),
     Font(R.font.plus_jakarta_sans, FontWeight.Medium),

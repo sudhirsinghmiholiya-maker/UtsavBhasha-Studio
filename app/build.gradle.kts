@@ -107,6 +107,8 @@ dependencies {
   implementation(libs.googleid)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
+  implementation(libs.mlkit.subject.segmentation)
+  implementation(libs.zxing.core)
 
   // Unused template dependencies kept commented out for APK size & build speed
   // implementation(libs.accompanist.permissions)

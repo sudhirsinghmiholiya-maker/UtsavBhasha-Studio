@@ -233,7 +233,7 @@ fun TemplateSelectionScreen(
                                 tint = MaterialTheme.colorScheme.onSecondaryContainer
                             )
                             Text(
-                                text = "12 Languages",
+                                text = "${StudioLanguage.entries.size} Languages",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 fontWeight = FontWeight.Bold
@@ -834,8 +834,16 @@ private fun ShopTypeQuickStrip(
                     selected = isSelected,
                     onClick = { onSelectShopType(shopType) },
                     label = {
+                        val useGlobalLabel = language in setOf(
+                            StudioLanguage.ENGLISH,
+                            StudioLanguage.SPANISH,
+                            StudioLanguage.ARABIC,
+                            StudioLanguage.FRENCH,
+                            StudioLanguage.PORTUGUESE,
+                            StudioLanguage.INDONESIAN
+                        )
                         Text(
-                            text = "${shopType.emoji} ${if (language == StudioLanguage.ENGLISH) shopType.label else shopType.hindiLabel}",
+                            text = "${shopType.emoji} ${if (useGlobalLabel) shopType.label else shopType.hindiLabel}",
                             fontFamily = language.fontFamily,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                         )

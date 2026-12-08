@@ -126,58 +126,89 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Configure Firebase App Check before Compose UI or ViewModels
-        configureAppCheck(this, intent)
+        // Configure Firebase & App Check safely before Compose UI or ViewModels
+        val firebaseInitialized = configureAppCheck(this, intent)
         launchedTemplateIdState.value = intent?.getStringExtra(OccasionReminderScheduler.EXTRA_TEMPLATE_ID)
 
         enableEdgeToEdge()
         setContent {
-            val currentUser by Firebase.auth.authStateFlow()
-                .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+            val firebaseAuth = remember(firebaseInitialized) {
+                if (firebaseInitialized) runCatching { Firebase.auth }.getOrNull() else null
+            }
             val context = LocalContext.current
             val scope = rememberCoroutineScope()
-            val credentialManager = remember(context) { CredentialManager.create(context) }
+            val credentialManager = remember(context) {
+                runCatching { CredentialManager.create(context) }.getOrNull()
+            }
 
-            val user = currentUser
-            if (user == null) {
-                UtsavBhashaTheme(language = StudioLanguage.HINDI) {
-                    AuthScreen(onAuthSuccess = {})
+            if (firebaseAuth == null) {
+                val localViewModel: StudioViewModel = viewModel(
+                    key = "local_offline_studio",
+                    factory = viewModelFactory {
+                        initializer {
+                            val app = checkNotNull(
+                                this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY]
+                            )
+                            StudioViewModel(application = app)
+                        }
+                    }
+                )
+                val state by localViewModel.uiState.collectAsStateWithLifecycle()
+                UtsavBhashaTheme(language = state.selectedLanguage) {
+                    UtsavBhashaApp(
+                        viewModel = localViewModel,
+                        launchedTemplateId = launchedTemplateIdState.value,
+                        onConsumeLaunchedTemplate = { launchedTemplateIdState.value = null }
+                    )
                 }
             } else {
-                key(user.uid) {
-                    val studioViewModel: StudioViewModel = viewModel(
-                        key = user.uid,
-                        factory = viewModelFactory {
-                            initializer {
-                                val app = checkNotNull(
-                                    this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY]
-                                )
-                                val db = FirebaseFirestore.getInstance(
-                                    FirestoreUserSyncRepository.resolveFirestoreDatabaseId(app)
-                                )
-                                StudioViewModel(
-                                    application = app,
-                                    currentUserId = user.uid,
-                                    firestoreSyncRepo = FirestoreUserSyncRepository(db)
-                                )
+                val currentUser by firebaseAuth.authStateFlow()
+                    .collectAsStateWithLifecycle(initialValue = firebaseAuth.currentUser)
+
+                val user = currentUser
+                if (user == null) {
+                    UtsavBhashaTheme(language = StudioLanguage.HINDI) {
+                        AuthScreen(onAuthSuccess = {})
+                    }
+                } else {
+                    key(user.uid) {
+                        val studioViewModel: StudioViewModel = viewModel(
+                            key = user.uid,
+                            factory = viewModelFactory {
+                                initializer {
+                                    val app = checkNotNull(
+                                        this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY]
+                                    )
+                                    val syncRepo = runCatching {
+                                        val db = FirebaseFirestore.getInstance(
+                                            FirestoreUserSyncRepository.resolveFirestoreDatabaseId(app)
+                                        )
+                                        FirestoreUserSyncRepository(db)
+                                    }.getOrNull()
+                                    StudioViewModel(
+                                        application = app,
+                                        currentUserId = user.uid,
+                                        firestoreSyncRepo = syncRepo
+                                    )
+                                }
                             }
-                        }
-                    )
-                    val state by studioViewModel.uiState.collectAsStateWithLifecycle()
-                    UtsavBhashaTheme(language = state.selectedLanguage) {
-                        UtsavBhashaApp(
-                            viewModel = studioViewModel,
-                            accountEmail = user.email.orEmpty(),
-                            fallbackDisplayName = user.displayName.orEmpty(),
-                            onSignOut = {
-                                signOutUser(
-                                    credentialManager = credentialManager,
-                                    scope = scope
-                                )
-                            },
-                            launchedTemplateId = launchedTemplateIdState.value,
-                            onConsumeLaunchedTemplate = { launchedTemplateIdState.value = null }
                         )
+                        val state by studioViewModel.uiState.collectAsStateWithLifecycle()
+                        UtsavBhashaTheme(language = state.selectedLanguage) {
+                            UtsavBhashaApp(
+                                viewModel = studioViewModel,
+                                accountEmail = user.email.orEmpty(),
+                                fallbackDisplayName = user.displayName.orEmpty(),
+                                onSignOut = {
+                                    signOutUser(
+                                        credentialManager = credentialManager,
+                                        scope = scope
+                                    )
+                                },
+                                launchedTemplateId = launchedTemplateIdState.value,
+                                onConsumeLaunchedTemplate = { launchedTemplateIdState.value = null }
+                            )
+                        }
                     }
                 }
             }
@@ -535,7 +566,9 @@ fun UtsavBhashaApp(
                                     customApiKey = state.preferences.customGeminiApiKey,
                                     preferredModel = state.preferences.preferredGeminiModel,
                                     useFirebaseCloudAi = state.preferences.useFirebaseCloudAi,
+                                    isRemovingBackground = state.isRemovingBackground,
                                     isExporting = state.isExporting,
+                                    isExportingVideo = state.isExportingVideo,
                                     onUpdateTitle = viewModel::updateTitle,
                                     onUpdateMessage = viewModel::updateMessage,
                                     onUpdateBadge = viewModel::updateBadge,
@@ -545,8 +578,15 @@ fun UtsavBhashaApp(
                                     onUpdatePhone = viewModel::updatePhone,
                                     onUpdateAddress = viewModel::updateAddress,
                                     onUpdatePhotoUri = viewModel::updatePhotoUri,
+                                    onRemovePhotoBackground = { viewModel.removePhotoBackground(context) },
+                                    onRestoreOriginalPhotoBg = viewModel::restoreOriginalPhotoBackground,
+                                    onPhotoTransform = viewModel::updatePhotoTransform,
+                                    onResetCanvasTransforms = viewModel::resetCanvasTransforms,
                                     onUpdatePhotoCropMode = viewModel::updatePhotoCropMode,
                                     onUpdatePhotoShapeMode = viewModel::updatePhotoShapeMode,
+                                    onUpdateQrSticker = viewModel::updateQrSticker,
+                                    onQrTransform = viewModel::updateQrTransform,
+                                    onUpdateAnimationStyle = viewModel::updateAnimationStyle,
                                     onUpdateTheme = viewModel::updateTheme,
                                     onUpdateFontStyle = viewModel::updateFontStyle,
                                     onUpdateTextScale = viewModel::updateTextScale,
@@ -575,6 +615,8 @@ fun UtsavBhashaApp(
                                     onSaveShopBranding = viewModel::saveCurrentShopBranding,
                                     onDownloadPoster = { format -> viewModel.exportPoster(context, format) },
                                     onShareToTarget = { target -> viewModel.sharePoster(context, target) },
+                                    onExportAnimatedReel = { viewModel.exportAnimatedReel(context) },
+                                    onShareAnimatedReel = { target -> viewModel.shareAnimatedReel(context, target) },
                                     onOpenProUnlock = { viewModel.setProUnlockSheetVisible(true) }
                                 )
                             }

@@ -16,6 +16,7 @@ import com.example.model.MerchantUpiConfig
 import com.example.model.PhotoCropMode
 import com.example.model.PhotoShapeMode
 import com.example.model.PosterAspectRatio
+import com.example.model.PosterAnimationStyle
 import com.example.model.PosterBackdropStyle
 import com.example.model.PosterDraft
 import com.example.model.PosterFontStyle
@@ -486,8 +487,18 @@ class StudioPreferencesRepository(private val context: Context) {
                     put("phone", d.phone)
                     put("addressOrTagline", d.addressOrTagline)
                     put("photoUri", d.photoUri ?: "")
+                    put("photoRemovedBgUri", d.photoRemovedBgUri ?: "")
+                    put("photoOffsetX", d.photoOffsetX.toDouble())
+                    put("photoOffsetY", d.photoOffsetY.toDouble())
+                    put("photoZoom", d.photoZoom.toDouble())
                     put("photoCropMode", d.photoCropMode.id)
                     put("photoShapeMode", d.photoShapeMode.id)
+                    put("qrContent", d.qrContent)
+                    put("qrLabel", d.qrLabel)
+                    put("qrOffsetX", d.qrOffsetX.toDouble())
+                    put("qrOffsetY", d.qrOffsetY.toDouble())
+                    put("qrScale", d.qrScale.toDouble())
+                    put("animationStyle", d.animationStyle.id)
                     put("themeId", d.themeId)
                     put("fontStyle", d.fontStyle.id)
                     put("backdropStyle", d.backdropStyle.id)
@@ -546,10 +557,14 @@ class StudioPreferencesRepository(private val context: Context) {
                             phone = d.optString("phone", ""),
                             addressOrTagline = d.optString("addressOrTagline", ""),
                             photoUri = d.optString("photoUri", "").takeIf { it.isNotBlank() },
+                            photoRemovedBgUri = d.optString("photoRemovedBgUri", "").takeIf { it.isNotBlank() },
                             photoCropMode = PhotoCropMode.entries.firstOrNull { it.id == cropId }
                                 ?: PhotoCropMode.CENTER_CROP,
                             photoShapeMode = PhotoShapeMode.entries.firstOrNull { it.id == shapeId }
                                 ?: PhotoShapeMode.CIRCLE,
+                            qrContent = d.optString("qrContent", ""),
+                            qrLabel = d.optString("qrLabel", "Scan Me"),
+                            animationStyle = PosterAnimationStyle.fromId(d.optString("animationStyle", PosterAnimationStyle.NONE.id)),
                             themeId = d.optString("themeId", "kumkum_gold"),
                             fontStyle = PosterFontStyle.entries.firstOrNull { it.id == fontId }
                                 ?: PosterFontStyle.CLASSIC,
@@ -570,6 +585,13 @@ class StudioPreferencesRepository(private val context: Context) {
                             textScale = PosterTextScale.entries.firstOrNull { it.id == textScaleId }
                                 ?: PosterTextScale.STANDARD,
                             ctaBannerText = d.optString("ctaBannerText", "")
+                        ).clampedWithTransforms(
+                            photoX = d.optDouble("photoOffsetX", 0.0).toFloat(),
+                            photoY = d.optDouble("photoOffsetY", 0.0).toFloat(),
+                            zoom = d.optDouble("photoZoom", 1.0).toFloat(),
+                            qrX = d.optDouble("qrOffsetX", 0.34).toFloat(),
+                            qrY = d.optDouble("qrOffsetY", -0.32).toFloat(),
+                            qrSizeScale = d.optDouble("qrScale", 1.0).toFloat()
                         )
                         add(
                             SavedPosterDraft(

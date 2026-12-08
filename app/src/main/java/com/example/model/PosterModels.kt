@@ -22,6 +22,7 @@ enum class GalleryFilterCategory(
     val label: String
 ) {
     ALL("all", "All"),
+    GLOBAL("global", "Global Pack"),
     DAILY_WISHES("daily_wishes", "Daily Wishes"),
     FESTIVALS("festivals", "Festivals"),
     QUOTES("quotes", "Quotes"),
@@ -113,7 +114,11 @@ enum class ShopBusinessType(
     MOBILE("mobile", "📱", "Mobile & Electronics", "मोबाइल व इलेक्ट्रॉनिक्स", "mobile_electronics_deal", "0% EMI उपलब्ध", "अभी कॉल करें 📞"),
     SALON("salon", "💇", "Salon & Parlour", "सैलून व पार्लर", "salon_parlour_combo", "फ़ैमिली कॉम्बो", "अपॉइंटमेंट बुक करें 📞"),
     COACHING("coaching", "📚", "Coaching & School", "कोचिंग व ट्यूशन", "coaching_admission_open", "नया बैच शुरू", "आज ही रजिस्ट्रेशन करें 📞"),
-    MEDICAL("medical", "🩺", "Medical & Clinic", "मेडिकल व क्लिनिक", "medical_clinic_service", "24x7 सहायता", "फ़्री होम डिलीवरी 🛵")
+    MEDICAL("medical", "🩺", "Medical & Clinic", "मेडिकल व क्लिनिक", "medical_clinic_service", "24x7 सहायता", "फ़्री होम डिलीवरी 🛵"),
+    RESTAURANT("restaurant", "🍽️", "Restaurant & Cafe", "रेस्टोरेंट व कैफे", "global_restaurant_menu", "Fresh Daily Special", "Order / Reserve Table 📱"),
+    REAL_ESTATE("real_estate", "🏡", "Real Estate", "प्रॉपर्टी व रियल एस्टेट", "global_real_estate_listing", "Prime Location", "Book Site Visit Today 📞"),
+    FITNESS("fitness", "💪", "Gym & Fitness", "जिम व फिटनेस", "global_gym_fitness_join", "Free Trial Pass", "Join Transformation Today ⚡"),
+    ECOMMERCE("ecommerce", "🛍️", "Online Store / Global", "ऑनलाइन स्टोर / ग्लोबल", "global_black_friday_sale", "UP TO 60% OFF", "Scan QR or Shop Now 🛒")
 }
 
 enum class PosterBackdropStyle(val id: String, val label: String) {
@@ -521,10 +526,11 @@ data class PosterTemplate(
     val defaultAspectRatio: PosterAspectRatio = PosterAspectRatio.SQUARE
 ) {
     fun copyFor(language: StudioLanguage): LocalizedTemplateCopy =
-        copies[language] ?: copies[StudioLanguage.HINDI] ?: copies.values.first()
+        copies[language] ?: copies[StudioLanguage.ENGLISH] ?: copies[StudioLanguage.HINDI] ?: copies.values.first()
 
     fun matchesFilter(filter: GalleryFilterCategory): Boolean = when (filter) {
         GalleryFilterCategory.ALL -> true
+        GalleryFilterCategory.GLOBAL -> filter in galleryTags || id.startsWith("global_")
         GalleryFilterCategory.GREETINGS -> category == TemplateCategory.GREETINGS || filter in galleryTags
         GalleryFilterCategory.FESTIVALS -> category == TemplateCategory.FESTIVALS || filter in galleryTags
         GalleryFilterCategory.BUSINESS -> category == TemplateCategory.BUSINESS || filter in galleryTags
@@ -556,6 +562,23 @@ data class PosterTemplate(
     }
 }
 
+enum class PosterAnimationStyle(
+    val id: String,
+    val label: String,
+    val emoji: String
+) {
+    NONE("none", "Static", "🖼️"),
+    FESTIVE_SPARKLE("sparkle", "Sparkle", "✨"),
+    ZOOM_GLOW("zoom", "Zoom Pulse", "🌟"),
+    CONFETTI_CELEBRATION("confetti", "Confetti", "🎊"),
+    SLIDE_REVEAL("reveal", "Reel Intro", "🎬");
+
+    companion object {
+        fun fromId(id: String?): PosterAnimationStyle =
+            entries.firstOrNull { it.id == id } ?: NONE
+    }
+}
+
 data class PosterDraft(
     val templateId: String,
     val category: TemplateCategory,
@@ -566,8 +589,18 @@ data class PosterDraft(
     val phone: String,
     val addressOrTagline: String,
     val photoUri: String? = null,
+    val photoRemovedBgUri: String? = null,
+    val photoOffsetX: Float = 0f,
+    val photoOffsetY: Float = 0f,
+    val photoZoom: Float = 1f,
     val photoCropMode: PhotoCropMode = PhotoCropMode.CENTER_CROP,
     val photoShapeMode: PhotoShapeMode = PhotoShapeMode.CIRCLE,
+    val qrContent: String = "",
+    val qrLabel: String = "Scan Me",
+    val qrOffsetX: Float = 0.34f,
+    val qrOffsetY: Float = -0.32f,
+    val qrScale: Float = 1f,
+    val animationStyle: PosterAnimationStyle = PosterAnimationStyle.NONE,
     val themeId: String = "kumkum_gold",
     val fontStyle: PosterFontStyle = PosterFontStyle.CLASSIC,
     val backdropStyle: PosterBackdropStyle = PosterBackdropStyle.MANDALA_FRAME,
@@ -585,6 +618,25 @@ data class PosterDraft(
     val textScale: PosterTextScale = PosterTextScale.STANDARD,
     val ctaBannerText: String = ""
 ) {
+    fun effectivePhotoUri(): String? =
+        photoRemovedBgUri?.takeIf { it.isNotBlank() } ?: photoUri?.takeIf { it.isNotBlank() }
+
+    fun clampedWithTransforms(
+        photoX: Float = photoOffsetX,
+        photoY: Float = photoOffsetY,
+        zoom: Float = photoZoom,
+        qrX: Float = qrOffsetX,
+        qrY: Float = qrOffsetY,
+        qrSizeScale: Float = qrScale
+    ): PosterDraft = copy(
+        photoOffsetX = photoX.coerceIn(-0.42f, 0.42f),
+        photoOffsetY = photoY.coerceIn(-0.42f, 0.42f),
+        photoZoom = zoom.coerceIn(0.55f, 2.25f),
+        qrOffsetX = qrX.coerceIn(-0.42f, 0.42f),
+        qrOffsetY = qrY.coerceIn(-0.42f, 0.42f),
+        qrScale = qrSizeScale.coerceIn(0.6f, 1.8f)
+    )
+
     fun resolvedWidthPx(): Int =
         if (aspectRatio == PosterAspectRatio.CUSTOM) customWidthPx.coerceIn(512, 2160)
         else aspectRatio.widthPx

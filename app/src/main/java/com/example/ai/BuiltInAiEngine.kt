@@ -36,6 +36,11 @@ enum class AiScenario(
             StudioLanguage.ODIA -> "ପାର୍ବଣ ଓ ଦୀପାବଳି ଶୁଭେଚ୍ଛା"
             StudioLanguage.ASSAMESE -> "বিহু আৰু দীপাৱলী শুভেচ্ছা"
             StudioLanguage.ENGLISH -> "Diwali Festival Greetings"
+            StudioLanguage.SPANISH -> "Saludos de Festivales y Navidad"
+            StudioLanguage.ARABIC -> "تهنئة العيد والمناسبات السعيدة"
+            StudioLanguage.FRENCH -> "Vœux de Fête & Célébrations"
+            StudioLanguage.PORTUGUESE -> "Saudações de Festivais e Ano Novo"
+            StudioLanguage.INDONESIAN -> "Ucapan Hari Raya & Festival"
         }
 
         SHOP_OFFER -> when (language) {
@@ -51,6 +56,11 @@ enum class AiScenario(
             StudioLanguage.ODIA -> "ପାର୍ବଣ ମହା ବଚତ୍ ୨୫% ରିହାତି"
             StudioLanguage.ASSAMESE -> "উৎসৱ বিশেষ ২৫% ৰেহাই"
             StudioLanguage.ENGLISH -> "Festive Shop Sale 25% Off"
+            StudioLanguage.SPANISH -> "Gran Oferta Black Friday 50% Descuento"
+            StudioLanguage.ARABIC -> "عروض خاصة وخصم 50% لفترة محدودة"
+            StudioLanguage.FRENCH -> "Méga Promo -50% Boutique"
+            StudioLanguage.PORTUGUESE -> "Mega Oferta Black Friday 50% OFF"
+            StudioLanguage.INDONESIAN -> "Promo Spesial Diskon hingga 50%"
         }
 
         DAILY_MOTIVATION -> when (language) {
@@ -66,6 +76,11 @@ enum class AiScenario(
             StudioLanguage.ODIA -> "ସୁପ୍ରଭାତ ଓ ନୂଆ ପ୍ରେରଣା"
             StudioLanguage.ASSAMESE -> "সুপ্ৰভাত আৰু নতুন উৎসাহ"
             StudioLanguage.ENGLISH -> "Morning Positivity & Growth"
+            StudioLanguage.SPANISH -> "Buenos Días y Energía Positiva"
+            StudioLanguage.ARABIC -> "صباح الخير والتفاؤل والنجاح"
+            StudioLanguage.FRENCH -> "Bonjour & Énergie Positive"
+            StudioLanguage.PORTUGUESE -> "Bom Dia e Motivação Diária"
+            StudioLanguage.INDONESIAN -> "Selamat Pagi & Semangat Baru"
         }
 
         EVENT_INVITE -> when (language) {
@@ -81,6 +96,11 @@ enum class AiScenario(
             StudioLanguage.ODIA -> "ଶୁଭ ଉଦ୍‌ଘାଟନ ନିମନ୍ତ୍ରଣ"
             StudioLanguage.ASSAMESE -> "শুভ উদ্বোধনী নিমন্ত্ৰণ"
             StudioLanguage.ENGLISH -> "Grand Opening Celebration"
+            StudioLanguage.SPANISH -> "Gran Inauguración y Evento Especial"
+            StudioLanguage.ARABIC -> "دعوة افتتاح مميز واحتفال خاص"
+            StudioLanguage.FRENCH -> "Grande Ouverture & Invitation VIP"
+            StudioLanguage.PORTUGUESE -> "Grande Inauguração e Evento Especial"
+            StudioLanguage.INDONESIAN -> "Undangan Grand Opening & Acara Spesial"
         }
     }
 }
@@ -166,6 +186,11 @@ object BuiltInAiEngine {
             StudioLanguage.PUNJABI -> punjabiVariants(topic, hasTopic, tone)
             StudioLanguage.ODIA -> odiaVariants(topic, hasTopic, tone)
             StudioLanguage.ASSAMESE -> assameseVariants(topic, hasTopic, tone)
+            StudioLanguage.SPANISH -> spanishVariants(topic, hasTopic, tone)
+            StudioLanguage.ARABIC -> arabicVariants(topic, hasTopic, tone)
+            StudioLanguage.FRENCH -> frenchVariants(topic, hasTopic, tone)
+            StudioLanguage.PORTUGUESE -> portugueseVariants(topic, hasTopic, tone)
+            StudioLanguage.INDONESIAN -> indonesianVariants(topic, hasTopic, tone)
         }
     }
 
@@ -801,6 +826,161 @@ object BuiltInAiEngine {
                 CopyVariant("🎭 মনৰ কথা: $t ছন্দত", "একাপ গৰম চাহ আৰু আপোনজনৰ মৰম — ইয়াতেই লুকাই আছে জীৱনৰ সকলো ধৰ্ম!", "💛 সদায় হাঁহি থাকক!", "#চাহ #অসমীয়া"),
                 CopyVariant("☕ আনন্দৰ সুৰ: $t!", "চিন্তা পাহৰি মন খুলি হাঁহক — সুখৰ পোহৰেৰে জীৱনটো সজাই ৰাখক!", "✨ দিনটো ফূৰ্তিৰে কটাওক!", "#ফূৰ্তি #উৎসৱভাষা"),
                 CopyVariant("🌟 সুন্দৰ পংক্তি: $t!", "জোনাকৰ কোমলতা আৰু প্ৰভাতৰ পোহৰ আপোনাৰ জীৱনত সদায় বিয়পি থাকক!", "🎉 ষ্টেটাছত দিয়ক!", "#কবিতা #অসমীয়া")
+            )
+        }
+    }
+
+    private fun spanishVariants(topic: String, hasTopic: Boolean, tone: AiTone): List<CopyVariant> {
+        val t = if (hasTopic) topic else "Celebración Especial"
+        return when (tone) {
+            AiTone.FESTIVE -> listOf(
+                CopyVariant("🎉 ¡Felices Fiestas: $t!", "Que la luz, la alegría y los mejores momentos llenen tu hogar de armonía.", "✨ ¡Comparte estos buenos deseos!", "#Celebración #Fiestas #UtsavBhasha"),
+                CopyVariant("✨ Bendiciones de $t", "Celebrando tradiciones, familia y un futuro lleno de esperanza.", "💛 ¡Abrazos para todos!", "#Familia #Alegría"),
+                CopyVariant("🌟 Brilla en este $t", "Te deseamos salud, paz y infinitos motivos para sonreír hoy.", "🙏 ¡Felicidades!", "#BuenosDeseos #Fiesta")
+            )
+            AiTone.PROMOTIONAL -> listOf(
+                CopyVariant("🔥 ¡$t — Oferta Relámpago!", "Calidad premium, nueva colección y precios increíbles por tiempo limitado. ¡Visítanos hoy!", "📲 Escríbenos por WhatsApp para reservar.", "#Oferta #Descuento #Compras"),
+                CopyVariant("🏷️ No te pierdas: $t", "Ahorra en grande con nuestras promociones exclusivas para ti y tu familia.", "🛍️ ¡Stock limitado!", "#MegaPromo #TiendaLocal"),
+                CopyVariant("⭐ Especial Clientes: $t", "Servicio confiable y los mejores precios de la temporada te esperan hoy.", "📍 Mira nuestros datos abajo.", "#Calidad #OfertaEspecial")
+            )
+            AiTone.FRIENDLY -> listOf(
+                CopyVariant("☀️ $t — Nota Positiva", "Una mente tranquila y palabras amables transforman cualquier día en un gran recuerdo.", "🌼 ¡Feliz día!", "#BuenosDías #Positividad"),
+                CopyVariant("💛 Con Cariño: $t", "Que hoy te traiga alegrías sencillas y grandes avances en tus metas.", "😊 ¡Sigue brillando!", "#Motivación #Gratitud"),
+                CopyVariant("🌿 Nuevo Comienzo: $t", "Cada pequeño paso con esfuerzo te acerca a tus sueños.", "✨ ¡Mucho éxito!", "#Inspiración #UtsavBhasha")
+            )
+            AiTone.FORMAL -> listOf(
+                CopyVariant("💌 Cordial Invitación: $t", "Tenemos el honor de invitarle junto a su familia a esta ocasión tan especial.", "📌 Detalles de hora y lugar abajo.", "#Invitación #Evento"),
+                CopyVariant("📜 Aviso Importante: $t", "Se ruega a todos los invitados confirmar su amable asistencia con puntualidad.", "🤝 Agradecemos su presencia.", "#Comunicado #Comunidad"),
+                CopyVariant("🏛️ Evento Oficial: $t", "Su participación hará de este encuentro un momento verdaderamente inolvidable.", "🙏 Le esperamos.", "#EventoEspecial #SaveTheDate")
+            )
+            AiTone.FUN_SHAYARI -> listOf(
+                CopyVariant("✍️ Rima Alegre: $t", "Menos estrés, más café y mil sonrisas hoy — ¡a disfrutar el día con toda la ilusión!", "😄 ¡Compártelo en tu estado!", "#Frases #BuenHumor #Sonríe"),
+                CopyVariant("🎭 Toque Poético: $t", "Los instantes pasan, los recuerdos quedan: ponle alegría y conquista el día.", "✨ ¡Mándalo a tus amigos!", "#Poesía #BuenaVibra"),
+                CopyVariant("☕ Café y Alegría: $t", "Con un buen café y amigos de verdad, cualquier día sabe a fiesta.", "💛 ¡Que siga la buena energía!", "#Café #UtsavBhasha")
+            )
+        }
+    }
+
+    private fun arabicVariants(topic: String, hasTopic: Boolean, tone: AiTone): List<CopyVariant> {
+        val t = if (hasTopic) topic else "مناسبة سعيدة"
+        return when (tone) {
+            AiTone.FESTIVE -> listOf(
+                CopyVariant("🌙 $t — كل عام وأنتم بخير!", "أدام الله عليكم الأفراح والبركات وملأ بيوتكم بالسعادة والسكينة.", "✨ شاركوا التهنئة مع أحبائكم!", "#تهنئة #أفراح #مناسبات"),
+                CopyVariant("✨ أطيب الأمنيات في $t", "نسأل الله أن يرزقكم الصحة والسلام والتوفيق في كل خطوة.", "💛 عيدكم ومناسبتكم مباركة!", "#بركة #عائلة"),
+                CopyVariant("🎊 فرحة $t تجمعنا", "أجمل اللحظات مع الأهل والأصدقاء — كل عام والجميع بخير وسرور.", "🙏 أطيب التحيات!", "#سعادة #سلام")
+            )
+            AiTone.PROMOTIONAL -> listOf(
+                CopyVariant("🔥 $t — عرض لا يُفوّت!", "أفضل جودة وتشكيلة حديثة بأسعار منافسة لفترة محدودة. تفضلوا بزيارتنا اليوم!", "📲 تواصل معنا عبر واتساب للحجز الفوري.", "#عروض #خصومات #تسوق"),
+                CopyVariant("🏷️ تخفيضات الموسم: $t", "استفد من أقوى الخصومات والعروض الحصرية لك ولعائلتك الآن.", "🛍️ الكمية محدودة!", "#عرض_خاص #متجر"),
+                CopyVariant("⭐ هدية لعملائنا: $t", "خدمة موثوقة وأسعار تناسب الجميع — اطلب الآن قبل نفاد العرض.", "📍 التفاصيل بالأسفل.", "#جودة #توفير")
+            )
+            AiTone.FRIENDLY -> listOf(
+                CopyVariant("☀️ $t — كلمة جميلة", "ابتسامة صادقة وكلمة طيبة كفيلة بأن تجعل يومك مليئاً بالخير والأمل.", "🌼 يومكم سعيد ومبارك!", "#صباح_الخير #تفاؤل"),
+                CopyVariant("💛 رسالة محبة: $t", "مع الصبر والتفاؤل والعمل الصالح تتحقق أجمل الأمنيات بإذن الله.", "😊 دمتم بخير وسعادة!", "#إيجابية #أمل"),
+                CopyVariant("🌿 بداية متجددة: $t", "كل خطوة صغيرة نحو هدفك اليوم تصنع نجاحاً كبيراً غداً.", "✨ بالتوفيق دائماً!", "#تحفيز #نجاح")
+            )
+            AiTone.FORMAL -> listOf(
+                CopyVariant("💌 دعوة كريمة: $t", "نتشرف بدعوتكم وعائلتكم الكريمة لحضور هذه المناسبة السعيدة.", "📌 الوقت والمكان موضحان أدناه.", "#دعوة #مناسبة"),
+                CopyVariant("📜 إعلان هام: $t", "نرجو من جميع الضيوف والأعضاء الكرام الحضور في الموعد المحدد.", "🤝 نشكر لكم تعاونكم وحضوركم.", "#إعلان #تنظيم"),
+                CopyVariant("🏛️ تشريفكم يسعدنا: $t", "حضوركم الكريم يضفي على لقائنا البهجة والسرور.", "🙏 أهلاً وسهلاً بكم.", "#افتتاح #تشريف")
+            )
+            AiTone.FUN_SHAYARI -> listOf(
+                CopyVariant("✍️ أبيات جميلة: $t!", "ابتسم للصباح وانسَ الهموم — فرحة اليوم أجمل مع فنجان قهوة وقلوب صافية!", "😄 شاركها في حالتك الآن!", "#شعر #ابتسامة #أجواء_جميلة"),
+                CopyVariant("🎭 همسة لطيفة: $t", "تبقى الذكريات الجميلة والأصدقاء الأوفياء هم سر السعادة الحقيقية.", "✨ أرسلها لصديق عزيز!", "#خواطر #محبة"),
+                CopyVariant("☕ قهوة ومزاج رائق: $t", "فنجان قهوة دافئ وصحبة طيبة تجعل كل يوم كأنه عيد!", "💛 أتمنى لكم يوماً رائعاً!", "#قهوة #تفاؤل")
+            )
+        }
+    }
+
+    private fun frenchVariants(topic: String, hasTopic: Boolean, tone: AiTone): List<CopyVariant> {
+        val t = if (hasTopic) topic else "Belle Célébration"
+        return when (tone) {
+            AiTone.FESTIVE -> listOf(
+                CopyVariant("🎉 Joyeux $t à tous !", "Que la lumière, le bonheur et la sérénité illuminent votre foyer aujourd'hui.", "✨ Partagez ces vœux chaleureux !", "#Fête #Vœux #UtsavBhasha"),
+                CopyVariant("✨ Doux vœux de $t", "Célébrons l'amitié, la famille et de merveilleux nouveaux départs.", "💛 Plein de bonheur à vous !", "#Famille #Partage"),
+                CopyVariant("🌟 Rayonnant $t !", "Nous vous souhaitons santé, paix et mille raisons de sourire.", "🙏 Chaleureuses pensées !", "#Bonheur #Célébration")
+            )
+            AiTone.PROMOTIONAL -> listOf(
+                CopyVariant("🔥 $t — Offre Flash !", "Qualité premium, nouveautés exclusives et prix doux. Passez nous voir dès aujourd'hui !", "📲 Contactez-nous sur WhatsApp pour réserver.", "#Promo #Soldes #Boutique"),
+                CopyVariant("🏷️ À ne pas manquer : $t", "Profitez de remises exceptionnelles pour toute la famille avant la fin de l'offre.", "🛍️ Quantités limitées !", "#BonPlan #OffreSpéciale"),
+                CopyVariant("⭐ Privilège Client : $t", "Service attentif et meilleurs tarifs de la saison rien que pour vous.", "📍 Coordonnées ci-dessous.", "#Qualité #Shopping")
+            )
+            AiTone.FRIENDLY -> listOf(
+                CopyVariant("☀️ $t — Pensée du Jour", "Un esprit serein et un mot gentil transforment chaque matin en beau souvenir.", "🌼 Passez une belle journée !", "#Bonjour #Positif"),
+                CopyVariant("💛 Petit Mot Doux : $t", "Que cette journée vous apporte de simples joies et de beaux progrès.", "😊 Gardez le sourire !", "#Motivation #Gratitude"),
+                CopyVariant("🌿 Nouvel Élan : $t", "Chaque petit effort d'aujourd'hui construit les réussites de demain.", "✨ Belle continuation !", "#Inspiration #UtsavBhasha")
+            )
+            AiTone.FORMAL -> listOf(
+                CopyVariant("💌 Aimable Invitation : $t", "Nous avons l'honneur de vous convier avec vos proches à cet événement spécial.", "📌 Lieu et horaire indiqués ci-dessous.", "#Invitation #Événement"),
+                CopyVariant("📜 Annonce Importante : $t", "Nous remercions l'ensemble des invités de bien vouloir arriver à l'heure prévue.", "🤝 Au plaisir de vous accueillir.", "#Annonce #Communauté"),
+                CopyVariant("🏛️ Invitation Officielle : $t", "Votre présence contribuera pleinement au succès de cette rencontre.", "🙏 Bienvenue à tous.", "#Réception #SaveTheDate")
+            )
+            AiTone.FUN_SHAYARI -> listOf(
+                CopyVariant("✍️ Rime Joyeuse : $t !", "Moins de soucis, plus de café et un grand sourire : croquez la journée avec plaisir !", "😄 Partagez cette rime en statut !", "#Humour #Sourire #BonneHumeur"),
+                CopyVariant("🎭 Touche Poétique : $t", "Les jours passent, les beaux moments restent — mettez de la joie dans chaque geste !", "✨ Envoyez à vos amis !", "#Poésie #Joie"),
+                CopyVariant("☕ Pause Café & $t", "Un bon café chaud et de vrais amis transforment chaque jour en fête.", "💛 Belle énergie à vous !", "#Café #UtsavBhasha")
+            )
+        }
+    }
+
+    private fun portugueseVariants(topic: String, hasTopic: Boolean, tone: AiTone): List<CopyVariant> {
+        val t = if (hasTopic) topic else "Celebração Especial"
+        return when (tone) {
+            AiTone.FESTIVE -> listOf(
+                CopyVariant("🎉 Feliz $t a todos!", "Que a luz, a alegria e a paz preencham o seu lar com momentos inesquecíveis.", "✨ Compartilhe esses votos!", "#Festa #Celebração #UtsavBhasha"),
+                CopyVariant("✨ Carinhosos votos de $t", "Celebrando a união, a família e novos recomeços cheios de esperança.", "💛 Muita alegria para vocês!", "#Família #Gratidão"),
+                CopyVariant("🌟 Brilhe neste $t", "Desejamos saúde, prosperidade e muitos motivos para sorrir hoje.", "🙏 Felicidades!", "#BoasFestas #Alegria")
+            )
+            AiTone.PROMOTIONAL -> listOf(
+                CopyVariant("🔥 $t — Oferta Relâmpago!", "Qualidade premium, novidades e descontos imperdíveis por tempo limitado. Visite-nos hoje!", "📲 Chame no WhatsApp para garantir.", "#Oferta #Promoção #Desconto"),
+                CopyVariant("🏷️ Não perca: $t", "Economize muito com preços especiais preparados para você e sua família.", "🛍️ Aproveite enquanto durar!", "#MegaSaldão #LojaLocal"),
+                CopyVariant("⭐ Especial Clientes: $t", "Atendimento de confiança e os melhores preços da temporada esperando por você.", "📍 Confira nosso contato abaixo.", "#Qualidade #Compras")
+            )
+            AiTone.FRIENDLY -> listOf(
+                CopyVariant("☀️ $t — Pensamento Positivo", "Mente calma e palavras gentis transformam manhãs comuns em lindas memórias.", "🌼 Tenha um ótimo dia!", "#BomDia #Positividade"),
+                CopyVariant("💛 Recado Especial: $t", "Que o dia de hoje traga alegrias simples e grandes conquistas.", "😊 Continue sorrindo!", "#Motivação #Gratidão"),
+                CopyVariant("🌿 Novo Começo: $t", "Cada pequeno passo dado com dedicação aproxima você dos seus sonhos.", "✨ Muito sucesso!", "#Inspiração #UtsavBhasha")
+            )
+            AiTone.FORMAL -> listOf(
+                CopyVariant("💌 Convite Especial: $t", "Temos a honra de convidar você e sua família para celebrar esta ocasião especial.", "📌 Local e horário abaixo.", "#Convite #Evento"),
+                CopyVariant("📜 Comunicado Importante: $t", "Pedimos a todos os convidados a gentileza de comparecer no horário marcado.", "🤝 Agradecemos sua presença.", "#Aviso #Comunidade"),
+                CopyVariant("🏛️ Evento Oficial: $t", "Sua presença tornará este encontro verdadeiramente memorável.", "🙏 Esperamos por você.", "#Inauguração #SaveTheDate")
+            )
+            AiTone.FUN_SHAYARI -> listOf(
+                CopyVariant("✍️ Rima Alegre: $t!", "Menos estresse, mais cafezinho e sorriso largo — aproveite a vida com energia ao máximo!", "😄 Poste no seu status agora!", "#BomHumor #Sorria #Cafezinho"),
+                CopyVariant("🎭 Verso Leve: $t", "Os momentos passam, as lembranças ficam — espalhe alegria por onde passar!", "✨ Mande para seus amigos!", "#Poesia #BoasEnergias"),
+                CopyVariant("☕ Café & Alegria: $t", "Com um bom café e amigos queridos, todo dia vira festa!", "💛 Excelente astral para você!", "#Café #UtsavBhasha")
+            )
+        }
+    }
+
+    private fun indonesianVariants(topic: String, hasTopic: Boolean, tone: AiTone): List<CopyVariant> {
+        val t = if (hasTopic) topic else "Perayaan Spesial"
+        return when (tone) {
+            AiTone.FESTIVE -> listOf(
+                CopyVariant("🎉 Selamat $t!", "Semoga kebahagiaan, kedamaian, dan keberkahan selalu memenuhi rumah Anda.", "✨ Bagikan ucapan hangat ini!", "#Perayaan #Ucapan #UtsavBhasha"),
+                CopyVariant("✨ Salam Hangat $t", "Merayakan kebersamaan keluarga, persahabatan, dan awal baru yang penuh harapan.", "💛 Semoga selalu berbahagia!", "#Keluarga #Berkah"),
+                CopyVariant("🌟 Sukacita $t untuk Semua", "Kami doakan kesehatan, kesuksesan, dan senyum indah sepanjang hari.", "🙏 Salam hangat!", "#Kebersamaan #Kebahagiaan")
+            )
+            AiTone.PROMOTIONAL -> listOf(
+                CopyVariant("🔥 $t — Promo Kilat!", "Kualitas terbaik, koleksi terbaru, dan harga spesial terbatas. Kunjungi toko kami hari ini!", "📲 Hubungi WhatsApp kami untuk pesan cepat.", "#Promo #Diskon #Belanja"),
+                CopyVariant("🏷️ Jangan Lewatkan: $t", "Nikmati hemat besar dengan penawaran eksklusif untuk Anda dan keluarga.", "🛍️ Stok terbatas!", "#MegaSale #TokoLokal"),
+                CopyVariant("⭐ Spesial Pelanggan: $t", "Pelayanan ramah dan harga jujur siap menyambut Anda hari ini.", "📍 Lihat info kontak di bawah.", "#Kualitas #PromoHariIni")
+            )
+            AiTone.FRIENDLY -> listOf(
+                CopyVariant("☀️ $t — Pesan Positif", "Pikiran tenang dan kata-kata baik menjadikan hari biasa terasa begitu indah.", "🌼 Selamat beraktivitas!", "#SelamatPagi #Positif"),
+                CopyVariant("💛 Salam Hangat: $t", "Semoga hari ini membawa kebahagiaan sederhana dan kemajuan besar bagi Anda.", "😊 Tetap tersenyum!", "#Motivasi #Syukur"),
+                CopyVariant("🌿 Semangat Baru: $t", "Setiap langkah kecil dengan ketekunan akan membawa Anda lebih dekat ke impian.", "✨ Sukses selalu!", "#Inspirasi #UtsavBhasha")
+            )
+            AiTone.FORMAL -> listOf(
+                CopyVariant("💌 Undangan Resmi: $t", "Dengan hormat kami mengundang Bapak/Ibu beserta keluarga untuk menghadiri acara spesial ini.", "📌 Detail waktu dan tempat tertera di bawah.", "#Undangan #Acara"),
+                CopyVariant("📜 Pengumuman Penting: $t", "Mohon kehadiran seluruh tamu dan anggota tepat pada waktunya.", "🤝 Terima kasih atas perhatiannya.", "#Pengumuman #Komunitas"),
+                CopyVariant("🏛️ Acara Khusus: $t", "Kehadiran dan doa restu Anda akan membuat acara ini semakin berkesan.", "🙏 Kami tunggu kehadirannya.", "#GrandOpening #SaveTheDate")
+            )
+            AiTone.FUN_SHAYARI -> listOf(
+                CopyVariant("✍️ Pantun Ceria: $t!", "Kurangi stres, seduh kopi hangat, dan tebar senyum manis — jalani hari dengan hati gembira!", "😄 Bagikan ke status WhatsApp sekarang!", "#Pantun #Senyum #Semangat"),
+                CopyVariant("🎭 Kata Puitis: $t", "Waktu berlalu, kenangan indah tinggal — warnai harimu dengan tawa bersama sahabat!", "✨ Kirim ke teman terdekat!", "#Puisi #VibesPositif"),
+                CopyVariant("☕ Kopi & Canda: $t", "Secangkir kopi nikmat dan sahabat sejati membuat setiap hari serasa pesta!", "💛 Semoga harimu menyenangkan!", "#Ngopi #UtsavBhasha")
             )
         }
     }

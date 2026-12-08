@@ -39,8 +39,11 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -81,6 +84,7 @@ import com.example.ai.AiTone
 import com.example.ai.GeneratedPosterBundle
 import com.example.ai.IndianQuickPreset
 import com.example.export.PosterBitmapRenderer.ShareTarget
+import com.example.export.QrCodeGenerator
 import com.example.model.BrandKitProfile
 import com.example.model.BrandLogoPlaceholderIcon
 import com.example.model.CallToActionPresets
@@ -89,6 +93,7 @@ import com.example.model.MoodPreset
 import com.example.model.OfferStampPresets
 import com.example.model.PhotoCropMode
 import com.example.model.PhotoShapeMode
+import com.example.model.PosterAnimationStyle
 import com.example.model.PosterAspectRatio
 import com.example.model.PosterBackdropStyle
 import com.example.model.PosterDraft
@@ -123,7 +128,9 @@ fun EditorScreen(
     customApiKey: String,
     preferredModel: String,
     useFirebaseCloudAi: Boolean,
+    isRemovingBackground: Boolean = false,
     isExporting: Boolean,
+    isExportingVideo: Boolean = false,
     onUpdateTitle: (String) -> Unit,
     onUpdateMessage: (String) -> Unit,
     onUpdateBadge: (String) -> Unit,
@@ -133,8 +140,15 @@ fun EditorScreen(
     onUpdatePhone: (String) -> Unit,
     onUpdateAddress: (String) -> Unit,
     onUpdatePhotoUri: (String?) -> Unit,
+    onRemovePhotoBackground: () -> Unit = {},
+    onRestoreOriginalPhotoBg: () -> Unit = {},
+    onPhotoTransform: (Float, Float, Float) -> Unit = { _, _, _ -> },
+    onResetCanvasTransforms: () -> Unit = {},
     onUpdatePhotoCropMode: (PhotoCropMode) -> Unit,
     onUpdatePhotoShapeMode: (PhotoShapeMode) -> Unit,
+    onUpdateQrSticker: (String, String) -> Unit = { _, _ -> },
+    onQrTransform: (Float, Float, Float) -> Unit = { _, _, _ -> },
+    onUpdateAnimationStyle: (PosterAnimationStyle) -> Unit = {},
     onUpdateTheme: (String) -> Unit,
     onUpdateFontStyle: (PosterFontStyle) -> Unit,
     onUpdateTextScale: (PosterTextScale) -> Unit,
@@ -163,6 +177,8 @@ fun EditorScreen(
     onSaveShopBranding: () -> Unit,
     onDownloadPoster: (ExportImageFormat) -> Unit,
     onShareToTarget: (ShareTarget) -> Unit,
+    onExportAnimatedReel: () -> Unit = {},
+    onShareAnimatedReel: (ShareTarget) -> Unit = {},
     onOpenProUnlock: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -212,6 +228,11 @@ fun EditorScreen(
                         isProUnlocked = isProUnlocked,
                         selectedExportFormat = selectedExportFormat,
                         isExporting = isExporting,
+                        isExportingVideo = isExportingVideo,
+                        onPhotoTransform = onPhotoTransform,
+                        onQrTransform = onQrTransform,
+                        onResetCanvasTransforms = onResetCanvasTransforms,
+                        onUpdateAnimationStyle = onUpdateAnimationStyle,
                         onSelectExportFormat = onSelectExportFormat,
                         onUpdateAspectRatio = onUpdateAspectRatio,
                         onSaveDraft = onSaveDraft,
@@ -219,6 +240,8 @@ fun EditorScreen(
                         onToggleWatermark = onToggleWatermark,
                         onDownloadPoster = onDownloadPoster,
                         onShareToTarget = onShareToTarget,
+                        onExportAnimatedReel = onExportAnimatedReel,
+                        onShareAnimatedReel = onShareAnimatedReel,
                         onOpenProUnlock = onOpenProUnlock
                     )
                 }
@@ -233,6 +256,7 @@ fun EditorScreen(
                         language = language,
                         brandKit = brandKit,
                         hasCustomUltraHdAccess = hasCustomUltraHdAccess,
+                        isRemovingBackground = isRemovingBackground,
                         aiTopic = aiTopic,
                         aiTone = aiTone,
                         aiScenario = aiScenario,
@@ -256,8 +280,12 @@ fun EditorScreen(
                         onUpdateAddress = onUpdateAddress,
                         onPickPhoto = launchPhotoPicker,
                         onRemovePhoto = { onUpdatePhotoUri(null) },
+                        onRemovePhotoBackground = onRemovePhotoBackground,
+                        onRestoreOriginalPhotoBg = onRestoreOriginalPhotoBg,
+                        onResetCanvasTransforms = onResetCanvasTransforms,
                         onUpdatePhotoCropMode = onUpdatePhotoCropMode,
                         onUpdatePhotoShapeMode = onUpdatePhotoShapeMode,
+                        onUpdateQrSticker = onUpdateQrSticker,
                         onUpdateTheme = onUpdateTheme,
                         onUpdateFontStyle = onUpdateFontStyle,
                         onUpdateTextScale = onUpdateTextScale,
@@ -292,6 +320,11 @@ fun EditorScreen(
                     isProUnlocked = isProUnlocked,
                     selectedExportFormat = selectedExportFormat,
                     isExporting = isExporting,
+                    isExportingVideo = isExportingVideo,
+                    onPhotoTransform = onPhotoTransform,
+                    onQrTransform = onQrTransform,
+                    onResetCanvasTransforms = onResetCanvasTransforms,
+                    onUpdateAnimationStyle = onUpdateAnimationStyle,
                     onSelectExportFormat = onSelectExportFormat,
                     onUpdateAspectRatio = onUpdateAspectRatio,
                     onSaveDraft = onSaveDraft,
@@ -299,6 +332,8 @@ fun EditorScreen(
                     onToggleWatermark = onToggleWatermark,
                     onDownloadPoster = onDownloadPoster,
                     onShareToTarget = onShareToTarget,
+                    onExportAnimatedReel = onExportAnimatedReel,
+                    onShareAnimatedReel = onShareAnimatedReel,
                     onOpenProUnlock = onOpenProUnlock
                 )
 
@@ -307,6 +342,7 @@ fun EditorScreen(
                     language = language,
                     brandKit = brandKit,
                     hasCustomUltraHdAccess = hasCustomUltraHdAccess,
+                    isRemovingBackground = isRemovingBackground,
                     aiTopic = aiTopic,
                     aiTone = aiTone,
                     aiScenario = aiScenario,
@@ -330,8 +366,12 @@ fun EditorScreen(
                     onUpdateAddress = onUpdateAddress,
                     onPickPhoto = launchPhotoPicker,
                     onRemovePhoto = { onUpdatePhotoUri(null) },
+                    onRemovePhotoBackground = onRemovePhotoBackground,
+                    onRestoreOriginalPhotoBg = onRestoreOriginalPhotoBg,
+                    onResetCanvasTransforms = onResetCanvasTransforms,
                     onUpdatePhotoCropMode = onUpdatePhotoCropMode,
                     onUpdatePhotoShapeMode = onUpdatePhotoShapeMode,
+                    onUpdateQrSticker = onUpdateQrSticker,
                     onUpdateTheme = onUpdateTheme,
                     onUpdateFontStyle = onUpdateFontStyle,
                     onUpdateTextScale = onUpdateTextScale,
@@ -372,6 +412,11 @@ private fun CanvasPreviewAndExportSection(
     isProUnlocked: Boolean,
     selectedExportFormat: ExportImageFormat,
     isExporting: Boolean,
+    isExportingVideo: Boolean,
+    onPhotoTransform: (Float, Float, Float) -> Unit,
+    onQrTransform: (Float, Float, Float) -> Unit,
+    onResetCanvasTransforms: () -> Unit,
+    onUpdateAnimationStyle: (PosterAnimationStyle) -> Unit,
     onSelectExportFormat: (ExportImageFormat) -> Unit,
     onUpdateAspectRatio: (PosterAspectRatio) -> Unit,
     onSaveDraft: () -> Unit,
@@ -379,6 +424,8 @@ private fun CanvasPreviewAndExportSection(
     onToggleWatermark: (Boolean) -> Unit,
     onDownloadPoster: (ExportImageFormat) -> Unit,
     onShareToTarget: (ShareTarget) -> Unit,
+    onExportAnimatedReel: () -> Unit,
+    onShareAnimatedReel: (ShareTarget) -> Unit,
     onOpenProUnlock: () -> Unit
 ) {
     val strings = language.uiStrings()
@@ -386,8 +433,34 @@ private fun CanvasPreviewAndExportSection(
     PosterPreviewCanvas(
         draft = draft,
         language = language,
+        interactiveGesturesEnabled = true,
+        onPhotoTransform = onPhotoTransform,
+        onQrTransform = onQrTransform,
         modifier = Modifier.testTag("poster_canvas_preview")
     )
+
+    if (!draft.effectivePhotoUri().isNullOrBlank() || draft.qrContent.isNotBlank()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "👆 उंगली से फोटो / QR को खींचें व ज़ूम करें",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(
+                onClick = onResetCanvasTransforms,
+                modifier = Modifier.testTag("reset_canvas_transforms_button")
+            ) {
+                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Reset Position", fontSize = 12.sp)
+            }
+        }
+    }
 
     // 1-Tap Quick Size Switcher (Status / Post / Portrait / Banner) directly below preview
     FlowRow(
@@ -620,6 +693,85 @@ private fun CanvasPreviewAndExportSection(
                 )
             }
 
+            // Animated Video / Reels (MP4) Export Section
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "🎬 Animated Reels / Status Video (MP4)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        PosterAnimationStyle.entries.forEach { animStyle ->
+                            FilterChip(
+                                selected = draft.animationStyle == animStyle,
+                                onClick = { onUpdateAnimationStyle(animStyle) },
+                                label = {
+                                    Text(
+                                        text = "${animStyle.emoji} ${animStyle.label}",
+                                        fontSize = 12.sp
+                                    )
+                                },
+                                modifier = Modifier.testTag("anim_style_${animStyle.id}")
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilledTonalButton(
+                            onClick = onExportAnimatedReel,
+                            enabled = !isExportingVideo && !isExporting,
+                            modifier = Modifier
+                                .weight(1.25f)
+                                .height(48.dp)
+                                .testTag("export_video_reel_button")
+                        ) {
+                            if (isExportingVideo) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(Icons.Default.VideoLibrary, contentDescription = null, modifier = Modifier.size(17.dp))
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (isExportingVideo) "Rendering MP4..." else "Export MP4 Reel",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = { onShareAnimatedReel(ShareTarget.SYSTEM_CHOOSER) },
+                            enabled = !isExportingVideo && !isExporting,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("share_video_reel_button")
+                        ) {
+                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("Share Reel", maxLines = 1)
+                        }
+                    }
+                }
+            }
+
             if (!isProUnlocked) {
                 TextButton(
                     onClick = onOpenProUnlock,
@@ -647,6 +799,7 @@ private fun EditorControlsSection(
     language: StudioLanguage,
     brandKit: BrandKitProfile,
     hasCustomUltraHdAccess: Boolean,
+    isRemovingBackground: Boolean,
     aiTopic: String,
     aiTone: AiTone,
     aiScenario: AiScenario?,
@@ -670,8 +823,12 @@ private fun EditorControlsSection(
     onUpdateAddress: (String) -> Unit,
     onPickPhoto: () -> Unit,
     onRemovePhoto: () -> Unit,
+    onRemovePhotoBackground: () -> Unit,
+    onRestoreOriginalPhotoBg: () -> Unit,
+    onResetCanvasTransforms: () -> Unit,
     onUpdatePhotoCropMode: (PhotoCropMode) -> Unit,
     onUpdatePhotoShapeMode: (PhotoShapeMode) -> Unit,
+    onUpdateQrSticker: (String, String) -> Unit,
     onUpdateTheme: (String) -> Unit,
     onUpdateFontStyle: (PosterFontStyle) -> Unit,
     onUpdateTextScale: (PosterTextScale) -> Unit,
@@ -1032,7 +1189,7 @@ private fun EditorControlsSection(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     AsyncImage(
-                        model = draft.photoUri,
+                        model = draft.effectivePhotoUri(),
                         contentDescription = "Selected logo preview",
                         contentScale = if (draft.photoCropMode == PhotoCropMode.FIT_INSIDE) {
                             ContentScale.Fit
@@ -1066,6 +1223,51 @@ private fun EditorControlsSection(
                     }
                 }
 
+                // 1-Click On-Device Background Remover Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilledTonalButton(
+                        onClick = onRemovePhotoBackground,
+                        enabled = !isRemovingBackground,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("remove_bg_button")
+                    ) {
+                        if (isRemovingBackground) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (isRemovingBackground) {
+                                "Cleaning BG..."
+                            } else if (draft.photoRemovedBgUri != null) {
+                                "✨ BG Removed (Re-run)"
+                            } else {
+                                "✨ 1-Click Remove BG (Free)"
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    if (draft.photoRemovedBgUri != null) {
+                        OutlinedButton(
+                            onClick = onRestoreOriginalPhotoBg,
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("restore_bg_button")
+                        ) {
+                            Text("Undo BG", maxLines = 1)
+                        }
+                    }
+                }
+
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -1085,6 +1287,120 @@ private fun EditorControlsSection(
                         )
                     }
                 }
+            }
+        }
+    }
+
+    // 3b. 1-Tap QR Code Sticker Card (Drag & Pinch-Zoom on Canvas)
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.QrCode2,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "1-Tap QR Code Sticker (स्कैन व ऑर्डर)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                if (draft.qrContent.isNotBlank()) {
+                    TextButton(
+                        onClick = onResetCanvasTransforms,
+                        modifier = Modifier.testTag("qr_reset_pos_button")
+                    ) {
+                        Text("Reset Pos", fontSize = 12.sp)
+                    }
+                }
+            }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FilterChip(
+                    selected = draft.qrContent.startsWith("https://wa.me/"),
+                    onClick = {
+                        onUpdateQrSticker(
+                            QrCodeGenerator.buildWhatsappQrUrl(draft.phone),
+                            "WhatsApp"
+                        )
+                    },
+                    label = { Text("WhatsApp QR") },
+                    modifier = Modifier.testTag("qr_preset_whatsapp")
+                )
+                FilterChip(
+                    selected = draft.qrContent.startsWith("https://www."),
+                    onClick = { onUpdateQrSticker("https://www.yourshop.com", "Visit Site") },
+                    label = { Text("Website") },
+                    modifier = Modifier.testTag("qr_preset_website")
+                )
+                FilterChip(
+                    selected = draft.qrContent.contains("instagram.com"),
+                    onClick = { onUpdateQrSticker("https://instagram.com/yourbrand", "Follow Us") },
+                    label = { Text("Instagram") },
+                    modifier = Modifier.testTag("qr_preset_instagram")
+                )
+                FilterChip(
+                    selected = draft.qrContent.startsWith("upi://"),
+                    onClick = { onUpdateQrSticker("upi://pay?pa=yourupi@bank&pn=Shop", "Pay Now") },
+                    label = { Text("UPI Pay") },
+                    modifier = Modifier.testTag("qr_preset_upi")
+                )
+                if (draft.qrContent.isNotBlank()) {
+                    FilterChip(
+                        selected = false,
+                        onClick = { onUpdateQrSticker("", "Scan Me") },
+                        label = { Text("Remove QR") },
+                        modifier = Modifier.testTag("qr_preset_clear")
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = draft.qrContent,
+                onValueChange = { onUpdateQrSticker(it, draft.qrLabel) },
+                label = { Text("QR Link, WhatsApp URL, Menu or UPI ID") },
+                placeholder = { Text("https://wa.me/9198... or website link") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("qr_content_input")
+            )
+
+            if (draft.qrContent.isNotBlank()) {
+                OutlinedTextField(
+                    value = draft.qrLabel,
+                    onValueChange = { onUpdateQrSticker(draft.qrContent, it) },
+                    label = { Text("Sticker Caption (e.g. Scan Me, Menu, Order)") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("qr_label_input")
+                )
+                Text(
+                    text = "💡 ऊपर पोस्टर पर बने QR स्टीकर को उंगली से खींचकर (Drag) या दो उंगलियों से ज़ूम करें।",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }

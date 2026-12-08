@@ -64,7 +64,9 @@ fun AuthScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) {
+        runCatching { CredentialManager.create(context) }.getOrNull()
+    }
 
     var isCheckingSession by remember { mutableStateOf(true) }
     var isSigningIn by remember { mutableStateOf(false) }
@@ -141,7 +143,7 @@ fun AuthScreen(
             Spacer(modifier = Modifier.height(6.dp))
 
             Text(
-                text = "12 भाषाओं में त्योहार पोस्टर, शादी-बर्थडे कार्ड और दुकान ब्रांडिंग स्टूडियो",
+                text = "17 भाषाओं में त्योहार पोस्टर, शादी-बर्थडे कार्ड और दुकान ब्रांडिंग स्टूडियो",
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color(0xFFFDE68A),
                 textAlign = TextAlign.Center

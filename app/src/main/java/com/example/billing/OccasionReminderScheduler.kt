@@ -111,7 +111,7 @@ object OccasionReminderScheduler {
         )
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_utsav_notification)
             .setContentTitle(copy.title)
             .setContentText(copy.body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(copy.body))

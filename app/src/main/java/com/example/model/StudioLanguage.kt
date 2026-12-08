@@ -3,6 +3,7 @@ package com.example.model
 import androidx.annotation.FontRes
 import androidx.compose.ui.text.font.FontFamily
 import com.example.R
+import com.example.ui.theme.NotoArabicFamily
 import com.example.ui.theme.NotoBengaliFamily
 import com.example.ui.theme.NotoDevanagariFamily
 import com.example.ui.theme.NotoGujaratiFamily
@@ -22,7 +23,8 @@ enum class StudioLanguage(
     val scriptSample: String,
     @FontRes val fontRes: Int,
     val fontFamily: FontFamily,
-    val classicFontFamily: FontFamily = fontFamily
+    val classicFontFamily: FontFamily = fontFamily,
+    val isRtl: Boolean = false
 ) {
     HINDI("hi", "Hindi", "हिन्दी", "शुभ", R.font.noto_sans_devanagari, NotoDevanagariFamily),
     ENGLISH("en", "English", "English", "Aa", R.font.noto_sans, NotoSansFamily, PlayfairDisplayFamily),
@@ -35,7 +37,12 @@ enum class StudioLanguage(
     MALAYALAM("ml", "Malayalam", "മലയാളം", "ശുഭം", R.font.noto_sans_malayalam, NotoMalayalamFamily),
     PUNJABI("pa", "Punjabi", "ਪੰਜਾਬੀ", "ਸ਼ੁਭ", R.font.noto_sans_gurmukhi, NotoGurmukhiFamily),
     ODIA("or", "Odia", "ଓଡ଼ିଆ", "ଶୁଭ", R.font.noto_sans_oriya, NotoOriyaFamily),
-    ASSAMESE("as", "Assamese", "অসমীয়া", "শুভ", R.font.noto_sans_bengali, NotoBengaliFamily);
+    ASSAMESE("as", "Assamese", "অসমীয়া", "শুভ", R.font.noto_sans_bengali, NotoBengaliFamily),
+    SPANISH("es", "Spanish", "Español", "Hola", R.font.noto_sans, NotoSansFamily, PlayfairDisplayFamily),
+    ARABIC("ar", "Arabic", "العربية", "أهلاً", R.font.noto_sans_arabic, NotoArabicFamily, isRtl = true),
+    FRENCH("fr", "French", "Français", "Salut", R.font.noto_sans, NotoSansFamily, PlayfairDisplayFamily),
+    PORTUGUESE("pt", "Portuguese", "Português", "Olá", R.font.noto_sans, NotoSansFamily, PlayfairDisplayFamily),
+    INDONESIAN("id", "Indonesian", "Bahasa Indonesia", "Halo", R.font.noto_sans, NotoSansFamily, PlayfairDisplayFamily);
 
     companion object {
         fun fromCode(code: String?): StudioLanguage =
@@ -83,7 +90,7 @@ data class UiStrings(
 fun StudioLanguage.uiStrings(): UiStrings = when (this) {
     StudioLanguage.HINDI -> UiStrings(
         appTitle = "उत्सवभाषा स्टूडियो",
-        tagline = "12 भारतीय भाषाओं में पोस्टर और कार्ड बनाएं",
+        tagline = "17 भाषाओं में पोस्टर, स्टोरी और रील्स बनाएं",
         navTemplates = "टेम्पलेट्स",
         navStudio = "स्टूडियो",
         navInfo = "जानकारी व प्रो",
@@ -120,7 +127,7 @@ fun StudioLanguage.uiStrings(): UiStrings = when (this) {
 
     StudioLanguage.ENGLISH -> UiStrings(
         appTitle = "UtsavBhasha Studio",
-        tagline = "Create posters & cards in 12 Indian languages",
+        tagline = "Create posters, QR flyers & reels in 17 languages",
         navTemplates = "Templates",
         navStudio = "Studio",
         navInfo = "Info & Pro",
@@ -522,6 +529,191 @@ fun StudioLanguage.uiStrings(): UiStrings = when (this) {
         unlockPro = "প্ৰ’ আনলক / ৱাটাৰমাৰ্ক আঁতৰাওক",
         proUnlockedBadge = "প্ৰ’ সক্ৰিয়",
         saveBranding = "দোকানৰ তথ্য ছেভ কৰক",
+        watermarkText = "Made with UtsavBhasha Studio"
+    )
+
+    StudioLanguage.SPANISH -> UiStrings(
+        appTitle = "UtsavBhasha Studio",
+        tagline = "Crea pósters, QR y reels en 17 idiomas",
+        navTemplates = "Plantillas",
+        navStudio = "Estudio",
+        navInfo = "Info y Pro",
+        chooseLanguage = "Idioma",
+        allCategories = "Todo",
+        categoryGreetings = "Saludos y Frases",
+        categoryFestivals = "Festivales y Eventos",
+        categoryBusiness = "Negocios y Ofertas",
+        categoryInvitations = "Invitaciones",
+        customizeAction = "Editar",
+        editorHeader = "Editor de Póster",
+        fieldTitle = "Título Principal",
+        fieldMessage = "Subtítulo / Mensaje",
+        fieldName = "Tu Nombre / Negocio",
+        fieldPhone = "Teléfono / WhatsApp",
+        fieldAddress = "Dirección / Eslogan",
+        addPhotoLogo = "Añadir Foto o Logo",
+        changePhoto = "Cambiar",
+        removePhoto = "Quitar",
+        aiSuggestTitle = "Ideas de Texto IA",
+        aiTopicHint = "Tema (ej. Black Friday, Buen día)",
+        aiSuggestButton = "Generar Textos IA",
+        aiOfflineFallback = "Frase Rápida Inteligente",
+        styleSection = "Colores, Fuente y Tamaño",
+        watermarkLabel = "Mostrar Marca de Agua",
+        watermarkFreeBadge = "Desbloquear Pro",
+        downloadPng = "Descargar PNG",
+        shareWhatsapp = "Compartir en WhatsApp",
+        unlockPro = "Desbloquear Pro / Sin Marca",
+        proUnlockedBadge = "Pro Activo",
+        saveBranding = "Guardar Datos del Negocio",
+        watermarkText = "Made with UtsavBhasha Studio"
+    )
+
+    StudioLanguage.ARABIC -> UiStrings(
+        appTitle = "UtsavBhasha Studio",
+        tagline = "صمّم ملصقات ورموز QR وفيديوهات ريلز بـ 17 لغة",
+        navTemplates = "القوالب",
+        navStudio = "الاستوديو",
+        navInfo = "الحساب وبرو",
+        chooseLanguage = "اختر اللغة",
+        allCategories = "الكل",
+        categoryGreetings = "تهاني واقتباسات",
+        categoryFestivals = "أعياد ومناسبات",
+        categoryBusiness = "عروض وأعمال",
+        categoryInvitations = "دعوات وإعلانات",
+        customizeAction = "تعديل",
+        editorHeader = "محرر الملصق",
+        fieldTitle = "العنوان الرئيسي",
+        fieldMessage = "النص / التفاصيل",
+        fieldName = "الاسم / اسم المتجر",
+        fieldPhone = "رقم الهاتف / واتساب",
+        fieldAddress = "العنوان / الشعار",
+        addPhotoLogo = "إضافة صورة أو شعار",
+        changePhoto = "تغيير",
+        removePhoto = "حذف",
+        aiSuggestTitle = "اقتراحات الذكاء الاصطناعي",
+        aiTopicHint = "اكتب الموضوع (مثل: خصم الجمعة، تهنئة)",
+        aiSuggestButton = "إنشاء نصوص ذكية",
+        aiOfflineFallback = "نص ذكي فوري",
+        styleSection = "الألوان والخط والمقاس",
+        watermarkLabel = "إظهار العلامة المائية",
+        watermarkFreeBadge = "ترقية إلى برو",
+        downloadPng = "تنزيل PNG",
+        shareWhatsapp = "مشاركة عبر واتساب",
+        unlockPro = "تفعيل برو / إزالة العلامة",
+        proUnlockedBadge = "برو مفعّل",
+        saveBranding = "حفظ بيانات المتجر",
+        watermarkText = "Made with UtsavBhasha Studio"
+    )
+
+    StudioLanguage.FRENCH -> UiStrings(
+        appTitle = "UtsavBhasha Studio",
+        tagline = "Créez affiches, stickers QR et reels en 17 langues",
+        navTemplates = "Modèles",
+        navStudio = "Studio",
+        navInfo = "Infos & Pro",
+        chooseLanguage = "Langue",
+        allCategories = "Tout",
+        categoryGreetings = "Vœux & Citations",
+        categoryFestivals = "Fêtes & Événements",
+        categoryBusiness = "Business & Promos",
+        categoryInvitations = "Invitations",
+        customizeAction = "Personnaliser",
+        editorHeader = "Éditeur d'Affiche",
+        fieldTitle = "Titre Principal",
+        fieldMessage = "Sous-titre / Message",
+        fieldName = "Votre Nom / Boutique",
+        fieldPhone = "Téléphone / WhatsApp",
+        fieldAddress = "Adresse / Slogan",
+        addPhotoLogo = "Ajouter Photo ou Logo",
+        changePhoto = "Changer",
+        removePhoto = "Supprimer",
+        aiSuggestTitle = "Suggestions Texte IA",
+        aiTopicHint = "Sujet (ex. Soldes -50%, Bonjour)",
+        aiSuggestButton = "Générer avec l'IA",
+        aiOfflineFallback = "Suggestion Instantanée",
+        styleSection = "Thème, Police & Format",
+        watermarkLabel = "Afficher le Filigrane",
+        watermarkFreeBadge = "Passer Pro",
+        downloadPng = "Télécharger PNG",
+        shareWhatsapp = "Partager sur WhatsApp",
+        unlockPro = "Débloquer Pro / Sans Filigrane",
+        proUnlockedBadge = "Pro Activé",
+        saveBranding = "Enregistrer Ma Marque",
+        watermarkText = "Made with UtsavBhasha Studio"
+    )
+
+    StudioLanguage.PORTUGUESE -> UiStrings(
+        appTitle = "UtsavBhasha Studio",
+        tagline = "Crie cartazes, QR e reels em 17 idiomas",
+        navTemplates = "Modelos",
+        navStudio = "Estúdio",
+        navInfo = "Info & Pro",
+        chooseLanguage = "Idioma",
+        allCategories = "Todos",
+        categoryGreetings = "Saudações e Frases",
+        categoryFestivals = "Festivais e Datas",
+        categoryBusiness = "Negócios e Ofertas",
+        categoryInvitations = "Convites e Avisos",
+        customizeAction = "Editar",
+        editorHeader = "Editor de Cartaz",
+        fieldTitle = "Título Principal",
+        fieldMessage = "Subtítulo / Mensagem",
+        fieldName = "Seu Nome / Loja",
+        fieldPhone = "Telefone / WhatsApp",
+        fieldAddress = "Endereço / Slogan",
+        addPhotoLogo = "Adicionar Foto ou Logo",
+        changePhoto = "Trocar",
+        removePhoto = "Remover",
+        aiSuggestTitle = "Sugestões de Texto IA",
+        aiTopicHint = "Tema (ex. Black Friday, Bom dia)",
+        aiSuggestButton = "Gerar Textos com IA",
+        aiOfflineFallback = "Frase Inteligente Rápida",
+        styleSection = "Cores, Fonte e Tamanho",
+        watermarkLabel = "Mostrar Marca d'Água",
+        watermarkFreeBadge = "Desbloquear Pro",
+        downloadPng = "Baixar PNG",
+        shareWhatsapp = "Compartilhar no WhatsApp",
+        unlockPro = "Ativar Pro / Remover Marca",
+        proUnlockedBadge = "Pro Ativo",
+        saveBranding = "Salvar Dados da Loja",
+        watermarkText = "Made with UtsavBhasha Studio"
+    )
+
+    StudioLanguage.INDONESIAN -> UiStrings(
+        appTitle = "UtsavBhasha Studio",
+        tagline = "Buat poster, stiker QR & reels dalam 17 bahasa",
+        navTemplates = "Templat",
+        navStudio = "Studio",
+        navInfo = "Info & Pro",
+        chooseLanguage = "Bahasa",
+        allCategories = "Semua",
+        categoryGreetings = "Ucapan & Kutipan",
+        categoryFestivals = "Festival & Hari Spesial",
+        categoryBusiness = "Bisnis & Promo",
+        categoryInvitations = "Undangan & Acara",
+        customizeAction = "Edit",
+        editorHeader = "Editor Poster",
+        fieldTitle = "Judul Utama",
+        fieldMessage = "Subjudul / Pesan",
+        fieldName = "Nama Anda / Nama Toko",
+        fieldPhone = "Nomor Telepon / WA",
+        fieldAddress = "Alamat / Slogan",
+        addPhotoLogo = "Tambah Foto atau Logo",
+        changePhoto = "Ganti",
+        removePhoto = "Hapus",
+        aiSuggestTitle = "Saran Teks AI",
+        aiTopicHint = "Tulis topik (cth: Diskon 50%, Selamat Pagi)",
+        aiSuggestButton = "Buat Teks dengan AI",
+        aiOfflineFallback = "Saran Cepat Pintar",
+        styleSection = "Warna, Font & Ukuran",
+        watermarkLabel = "Tampilkan Watermark",
+        watermarkFreeBadge = "Buka Pro",
+        downloadPng = "Unduh PNG",
+        shareWhatsapp = "Bagikan ke WhatsApp",
+        unlockPro = "Buka Pro / Hapus Watermark",
+        proUnlockedBadge = "Pro Aktif",
+        saveBranding = "Simpan Info Bisnis",
         watermarkText = "Made with UtsavBhasha Studio"
     )
 }

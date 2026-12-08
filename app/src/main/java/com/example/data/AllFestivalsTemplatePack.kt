@@ -30,7 +30,12 @@ internal object AllFestivalsTemplatePack {
         StudioLanguage.MALAYALAM to ("നിങ്ങളുടെ സ്വന്തം സ്ഥാപനം" to "മെയിൻ മാർക്കറ്റ് റോഡ്"),
         StudioLanguage.PUNJABI to ("ਤੁਹਾਡਾ ਆਪਣਾ ਸਟੋਰ" to "ਮੇਨ ਬਾਜ਼ਾਰ ਰੋਡ"),
         StudioLanguage.ODIA to ("ଆପଣଙ୍କ ପ୍ରିୟ ପ୍ରତିଷ୍ଠାନ" to "ମେନ୍ ମାର୍କେଟ୍ ରୋଡ୍"),
-        StudioLanguage.ASSAMESE to ("আপোনাৰ বিশ্বাসী প্ৰতিষ্ঠান" to "মেইন বজাৰ ৰোড")
+        StudioLanguage.ASSAMESE to ("আপোনাৰ বিশ্বাসী প্ৰতিষ্ঠান" to "মেইন বজাৰ ৰোড"),
+        StudioLanguage.SPANISH to ("Tu Tienda de Confianza" to "Calle Principal"),
+        StudioLanguage.ARABIC to ("متجركم المفضل" to "الشارع الرئيسي"),
+        StudioLanguage.FRENCH to ("Votre Boutique Locale" to "Rue Principale"),
+        StudioLanguage.PORTUGUESE to ("Sua Loja de Confiança" to "Avenida Principal"),
+        StudioLanguage.INDONESIAN to ("Toko Pilihan Anda" to "Jalan Utama")
     )
 
     private val converted22Festivals: List<PosterTemplate> = FestivalQuickPresets.all
@@ -76,7 +81,7 @@ internal object AllFestivalsTemplatePack {
             galleryTags = setOf(GalleryFilterCategory.FESTIVALS, GalleryFilterCategory.SOCIAL_POSTS),
             searchKeywords = "pongal harvest makar sankranti thai pongal tamil festival",
             copies = StudioLanguage.entries.associateWith { lang ->
-                val (shopName, addr) = defaultShopByLang[lang]!!
+                val (shopName, addr) = defaultShopByLang[lang] ?: ("Your Shop & Family" to "Main Market Road")
                 when (lang) {
                     StudioLanguage.HINDI -> LocalizedTemplateCopy("🌾 पोंगल शुभकामनाएं", "पोंगल के पावन पर्व की हार्दिक बधाई!", "नई फसल, मीठा गुड़ और समृद्धि आपके घर-आंगन में खुशहाली भर दे।", shopName, "+91 98765 43210", addr)
                     StudioLanguage.TAMIL -> LocalizedTemplateCopy("🌾 இனிய பொங்கல்", "தை பொங்கல் நல்வாழ்த்துக்கள்!", "பொங்கலோ பொங்கல்! உங்கள் இல்லத்தில் மகிழ்ச்சி, வளம் மற்றும் நலம் பொங்கட்டும்.", shopName, "+91 98765 43210", addr)
@@ -95,7 +100,7 @@ internal object AllFestivalsTemplatePack {
             galleryTags = setOf(GalleryFilterCategory.FESTIVALS, GalleryFilterCategory.SOCIAL_POSTS),
             searchKeywords = "lohri punjabi festival bonfire rewri moongfali",
             copies = StudioLanguage.entries.associateWith { lang ->
-                val (shopName, addr) = defaultShopByLang[lang]!!
+                val (shopName, addr) = defaultShopByLang[lang] ?: ("Your Shop & Family" to "Main Market Road")
                 when (lang) {
                     StudioLanguage.HINDI -> LocalizedTemplateCopy("🔥 शुभ लोहड़ी", "लोहड़ी की लख-लख बधाइयां!", "मूंगफली, रेवड़ी और ढोल की थाप के साथ आपके जीवन में खुशियों की गर्माहट बनी रहे।", shopName, "+91 98765 43210", addr)
                     StudioLanguage.PUNJABI -> LocalizedTemplateCopy("🔥 ਲੱਖ-ਲੱਖ ਵਧਾਈਆਂ", "ਸਭ ਨੂੰ ਲੋਹੜੀ ਦੀਆਂ ਲੱਖ-ਲੱਖ ਵਧਾਈਆਂ!", "ਲੋਹੜੀ ਦੀ ਪਵਿੱਤਰ ਅੱਗ ਤੁਹਾਡੇ ਘਰ ਵਿੱਚ ਸੁੱਖ, ਖੁਸ਼ਹਾਲੀ ਅਤੇ ਚੜ੍ਹਦੀ ਕਲਾ ਲੈ ਕੇ ਆਵੇ।", shopName, "+91 98765 43210", addr)
@@ -113,7 +118,7 @@ internal object AllFestivalsTemplatePack {
             galleryTags = setOf(GalleryFilterCategory.FESTIVALS, GalleryFilterCategory.SOCIAL_POSTS),
             searchKeywords = "hanuman jayanti bajrangbali devotional bhakti festival",
             copies = StudioLanguage.entries.associateWith { lang ->
-                val (shopName, addr) = defaultShopByLang[lang]!!
+                val (shopName, addr) = defaultShopByLang[lang] ?: ("Your Shop & Family" to "Main Market Road")
                 when (lang) {
                     StudioLanguage.HINDI -> LocalizedTemplateCopy("🚩 श्री हनुमान जयंती", "हनुमान जयंती की हार्दिक शुभकामनाएं!", "संकट मोचन श्री हनुमान जी आपको शक्ति, साहस, बुद्धि और निडरता प्रदान करें।", shopName, "+91 98765 43210", addr)
                     StudioLanguage.MARATHI -> LocalizedTemplateCopy("🚩 हनुमान जयंती", "हनुमान जयंतीच्या मंगलमय शुभेच्छा!", "बजरंगबलीच्या कृपेने तुम्हाला उत्तम आरोग्य, धैर्य आणि यश लाभो.", shopName, "+91 98765 43210", addr)
@@ -132,7 +137,7 @@ internal object AllFestivalsTemplatePack {
             galleryTags = setOf(GalleryFilterCategory.FESTIVALS, GalleryFilterCategory.GREETINGS, GalleryFilterCategory.SOCIAL_POSTS),
             searchKeywords = "new year nav varsh 2027 celebration wishes",
             copies = StudioLanguage.entries.associateWith { lang ->
-                val (shopName, addr) = defaultShopByLang[lang]!!
+                val (shopName, addr) = defaultShopByLang[lang] ?: ("Your Shop & Family" to "Main Market Road")
                 when (lang) {
                     StudioLanguage.HINDI -> LocalizedTemplateCopy("🎆 नव वर्ष मंगलमय", "नए साल की हार्दिक शुभकामनाएं!", "नया वर्ष आपके और आपके परिवार के लिए नई उम्मीदें, सफलता और खुशियां लेकर आए।", shopName, "+91 98765 43210", addr)
                     StudioLanguage.MARATHI -> LocalizedTemplateCopy("🎆 नवीन वर्ष शुभेच्छा", "नवीन वर्षाच्या हार्दिक शुभेच्छा!", "हे नवे वर्ष तुमच्या आयुष्यात सुख, समृद्धी आणि उत्तम यश घेऊन येवो.", shopName, "+91 98765 43210", addr)

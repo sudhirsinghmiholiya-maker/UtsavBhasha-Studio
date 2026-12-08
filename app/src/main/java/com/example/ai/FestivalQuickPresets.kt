@@ -776,6 +776,81 @@ internal object FestivalQuickPresets {
                 },
                 topic = "$name শুভেচ্ছা"
             )
+
+            StudioLanguage.SPANISH -> QuickPresetCopy(
+                chipLabel = name,
+                badge = badge,
+                headline = "¡Feliz $name!",
+                message = when (spec.moodType) {
+                    FestivalMoodType.HARVEST_KITE -> "Nuevos comienzos, luz y momentos dulces: que $name llene tu hogar de alegría y abundancia."
+                    FestivalMoodType.PATRIOTIC -> "Celebrando la unidad y el orgullo: ¡feliz y memorable $name para todos!"
+                    FestivalMoodType.COLORS_LOVE -> "Colores vivos, abrazos cálidos y sonrisas compartidas en este hermoso $name."
+                    FestivalMoodType.DEVOTIONAL -> "Con fe, gratitud y paz: que $name bendiga tu hogar con salud y serenidad."
+                    FestivalMoodType.LIGHTS_PROSPERITY -> "Luces doradas y prosperidad: te deseamos éxito y armonía en este $name."
+                    FestivalMoodType.HARMONY_PEACE -> "Paz, bondad y unión familiar: ¡que $name ilumine cada rincón de tu vida!"
+                },
+                topic = "Celebración de $name"
+            )
+
+            StudioLanguage.ARABIC -> QuickPresetCopy(
+                chipLabel = name,
+                badge = badge,
+                headline = "أجمل التهاني بمناسبة $name!",
+                message = when (spec.moodType) {
+                    FestivalMoodType.HARVEST_KITE -> "بدايات مباركة وخيرات وفيرة — نتمنى لكم في $name دوام الفرح والبركة."
+                    FestivalMoodType.PATRIOTIC -> "بكل فخر ووحدة — كل عام والجميع بخير وسلام في مناسبة $name."
+                    FestivalMoodType.COLORS_LOVE -> "أجواء من المحبة والبهجة والابتسامة تجمعكم بأحبابكم في $name."
+                    FestivalMoodType.DEVOTIONAL -> "بالسكينة والدعاء والبركة — نسأل الله أن يملأ $name بيوتكم سلاماً وطمأنينة."
+                    FestivalMoodType.LIGHTS_PROSPERITY -> "أنوار وأمل وتوفيق — نتمنى لكم الازدهار والسعادة في $name."
+                    FestivalMoodType.HARMONY_PEACE -> "محبة وسلام وتآلف — كل عام وأنتم وعائلاتكم بخير بمناسبة $name."
+                },
+                topic = "تهنئة $name"
+            )
+
+            StudioLanguage.FRENCH -> QuickPresetCopy(
+                chipLabel = name,
+                badge = badge,
+                headline = "Joyeux $name !",
+                message = when (spec.moodType) {
+                    FestivalMoodType.HARVEST_KITE -> "Nouveaux élans et doux moments : que $name apporte joie et abondance chez vous."
+                    FestivalMoodType.PATRIOTIC -> "Unité, fierté et espérance — très belle fête de $name à toutes et à tous !"
+                    FestivalMoodType.COLORS_LOVE -> "Couleurs éclatantes, sourires et partage pour célébrer ensemble $name."
+                    FestivalMoodType.DEVOTIONAL -> "Paix intérieure, lumière et sérénité : tous nos vœux pour ce beau $name."
+                    FestivalMoodType.LIGHTS_PROSPERITY -> "Éclat, réussite et chaleur familiale : merveilleux $name à vous et vos proches."
+                    FestivalMoodType.HARMONY_PEACE -> "Bienveillance, paix et harmonie — que $name illumine chacun de vos jours."
+                },
+                topic = "Fête de $name"
+            )
+
+            StudioLanguage.PORTUGUESE -> QuickPresetCopy(
+                chipLabel = name,
+                badge = badge,
+                headline = "Feliz $name!",
+                message = when (spec.moodType) {
+                    FestivalMoodType.HARVEST_KITE -> "Novos ciclos e momentos doces: que o $name traga alegria e prosperidade ao seu lar."
+                    FestivalMoodType.PATRIOTIC -> "União, orgulho e esperança — desejamos a todos um feliz $name!"
+                    FestivalMoodType.COLORS_LOVE -> "Cores vibrantes, carinho e sorrisos compartilhados neste lindo $name."
+                    FestivalMoodType.DEVOTIONAL -> "Com fé, gratidão e paz: que o $name abençoe sua família com saúde e luz."
+                    FestivalMoodType.LIGHTS_PROSPERITY -> "Luzes douradas, sucesso e harmonia: desejamos um radiante $name!"
+                    FestivalMoodType.HARMONY_PEACE -> "Paz, bondade e união — que o $name ilumine seu caminho com esperança."
+                },
+                topic = "Celebração de $name"
+            )
+
+            StudioLanguage.INDONESIAN -> QuickPresetCopy(
+                chipLabel = name,
+                badge = badge,
+                headline = "Selamat $name!",
+                message = when (spec.moodType) {
+                    FestivalMoodType.HARVEST_KITE -> "Harapan baru dan momen manis — semoga $name membawa kebahagiaan dan keberkahan."
+                    FestivalMoodType.PATRIOTIC -> "Salam persatuan dan kebanggaan — selamat merayakan $name bersama orang tercinta!"
+                    FestivalMoodType.COLORS_LOVE -> "Penuh warna, kehangatan, dan senyuman indah di hari spesial $name."
+                    FestivalMoodType.DEVOTIONAL -> "Dengan doa, ketulusan, dan kedamaian — semoga $name membawa berkah bagi keluarga Anda."
+                    FestivalMoodType.LIGHTS_PROSPERITY -> "Cahaya kebaikan dan kesuksesan — selamat merayakan $name dengan penuh suka cita."
+                    FestivalMoodType.HARMONY_PEACE -> "Kedamaian, kasih sayang, dan kebersamaan di hari bahagia $name."
+                },
+                topic = "Perayaan $name"
+            )
         }
     }
 

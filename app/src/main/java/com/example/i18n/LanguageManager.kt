@@ -117,7 +117,12 @@ object LanguageManager {
     fun fontFamilyFor(language: StudioLanguage): FontFamily = when (language) {
         StudioLanguage.HINDI, StudioLanguage.MARATHI -> NotoDevanagariFamily
         StudioLanguage.BENGALI, StudioLanguage.ASSAMESE -> NotoBengaliFamily
-        StudioLanguage.ENGLISH -> NotoSansFamily
+        StudioLanguage.ENGLISH,
+        StudioLanguage.SPANISH,
+        StudioLanguage.FRENCH,
+        StudioLanguage.PORTUGUESE,
+        StudioLanguage.INDONESIAN -> NotoSansFamily
+        StudioLanguage.ARABIC -> com.example.ui.theme.NotoArabicFamily
         StudioLanguage.TAMIL -> NotoTamilFamily
         StudioLanguage.TELUGU -> NotoTeluguFamily
         StudioLanguage.GUJARATI -> NotoGujaratiFamily
@@ -131,7 +136,12 @@ object LanguageManager {
     fun fontResFor(language: StudioLanguage): Int = when (language) {
         StudioLanguage.HINDI, StudioLanguage.MARATHI -> R.font.noto_sans_devanagari
         StudioLanguage.BENGALI, StudioLanguage.ASSAMESE -> R.font.noto_sans_bengali
-        StudioLanguage.ENGLISH -> R.font.noto_sans
+        StudioLanguage.ENGLISH,
+        StudioLanguage.SPANISH,
+        StudioLanguage.FRENCH,
+        StudioLanguage.PORTUGUESE,
+        StudioLanguage.INDONESIAN -> R.font.noto_sans
+        StudioLanguage.ARABIC -> R.font.noto_sans_arabic
         StudioLanguage.TAMIL -> R.font.noto_sans_tamil
         StudioLanguage.TELUGU -> R.font.noto_sans_telugu
         StudioLanguage.GUJARATI -> R.font.noto_sans_gujarati
@@ -144,7 +154,12 @@ object LanguageManager {
     fun fontKeyFor(language: StudioLanguage): String = when (language) {
         StudioLanguage.HINDI, StudioLanguage.MARATHI -> "noto_sans_devanagari"
         StudioLanguage.BENGALI, StudioLanguage.ASSAMESE -> "noto_sans_bengali"
-        StudioLanguage.ENGLISH -> "noto_sans"
+        StudioLanguage.ENGLISH,
+        StudioLanguage.SPANISH,
+        StudioLanguage.FRENCH,
+        StudioLanguage.PORTUGUESE,
+        StudioLanguage.INDONESIAN -> "noto_sans"
+        StudioLanguage.ARABIC -> "noto_sans_arabic"
         StudioLanguage.TAMIL -> "noto_sans_tamil"
         StudioLanguage.TELUGU -> "noto_sans_telugu"
         StudioLanguage.GUJARATI -> "noto_sans_gujarati"

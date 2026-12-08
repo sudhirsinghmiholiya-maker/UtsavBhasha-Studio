@@ -31,10 +31,10 @@ import java.util.Calendar
 class ExampleUnitTest {
 
     @Test
-    fun `all 12 Indian languages and 75 templates have complete localized copy`() {
-        assertEquals(12, StudioLanguage.entries.size)
+    fun `all 17 languages and 83 templates have complete localized copy`() {
+        assertEquals(17, StudioLanguage.entries.size)
         assertEquals(StudioLanguage.HINDI, StudioLanguage.fromCode(null))
-        assertEquals(75, TemplateCatalog.allTemplates.size)
+        assertEquals(83, TemplateCatalog.allTemplates.size)
 
         StudioLanguage.entries.forEach { lang ->
             val strings = lang.uiStrings()
@@ -185,7 +185,7 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun `BuiltInAiEngine generates distinct variations and WhatsApp captions across all 12 languages and 5 tones`() {
+    fun `BuiltInAiEngine generates distinct variations and WhatsApp captions across all 17 languages and 5 tones`() {
         assertEquals(5, com.example.ai.AiTone.entries.size)
         StudioLanguage.entries.forEach { lang ->
             com.example.ai.AiScenario.entries.forEach { scenario ->
@@ -235,7 +235,7 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun `IndianQuickPresets include all 27 festivals plus shop, motivation, and invite presets in 12 languages`() {
+    fun `IndianQuickPresets include all 27 festivals plus shop, motivation, and invite presets in 17 languages`() {
         val festivalPresets = com.example.ai.IndianQuickPresets.presetsFor(com.example.ai.AiScenario.FESTIVAL_WISH)
         assertEquals(27, festivalPresets.size)
         val expectedFestivalIds = listOf(
@@ -657,9 +657,9 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun `expanded 75 templates include engagement, wedding, anniversary, bhakti, all festivals, shop types, calendar and CTA`() {
+    fun `expanded 83 templates include engagement, wedding, anniversary, bhakti, all festivals, shop types, calendar and CTA`() {
         val ids = TemplateCatalog.allTemplates.map { it.id }.toSet()
-        assertEquals(75, ids.size)
+        assertEquals(83, ids.size)
 
         listOf(
             "engagement_ring_invite",
@@ -886,5 +886,105 @@ class ExampleUnitTest {
         assertEquals("Diwali Sale", saved.savedTitle)
         assertTrue(saved.draft.isBrandKitApplied)
         assertEquals("शुभ दीपावली", saved.draft.title)
+    }
+
+    @Test
+    fun `global languages RTL support, 8 global templates, QR URLs, canvas transforms, and video dimensions work properly`() {
+        val globalCodes = listOf("es", "ar", "fr", "pt", "id")
+        globalCodes.forEach { code ->
+            val lang = StudioLanguage.fromCode(code)
+            assertEquals(code, lang.code)
+            assertEquals(code == "ar", lang.isRtl)
+            val strings = lang.uiStrings()
+            assertTrue(strings.tagline.isNotBlank())
+            assertTrue(strings.appTitle.isNotBlank())
+            assertTrue(strings.customizeAction.isNotBlank())
+            assertTrue(strings.shareWhatsapp.isNotBlank())
+            assertEquals(code, com.example.i18n.LanguageManager.localeFor(lang).language)
+        }
+        assertEquals("noto_sans_arabic", com.example.i18n.LanguageManager.fontKeyFor(StudioLanguage.ARABIC))
+        assertEquals(R.font.noto_sans_arabic, com.example.i18n.LanguageManager.fontResFor(StudioLanguage.ARABIC))
+
+        val globalTemplates = TemplateCatalog.searchAndFilter("", GalleryFilterCategory.GLOBAL, StudioLanguage.ENGLISH)
+        val expectedGlobalIds = listOf(
+            "global_black_friday_sale",
+            "global_cyber_monday_deal",
+            "global_valentines_special",
+            "global_restaurant_menu",
+            "global_real_estate_listing",
+            "global_gym_fitness_join",
+            "global_salon_spa_luxury",
+            "global_new_year_gala"
+        )
+        assertEquals(8, globalTemplates.size)
+        val foundIds = globalTemplates.map { it.id }.toSet()
+        expectedGlobalIds.forEach { id ->
+            assertTrue("Missing global template $id", id in foundIds)
+            val template = TemplateCatalog.findById(id)
+            assertTrue(template.copyFor(StudioLanguage.SPANISH).title.isNotBlank())
+            assertTrue(template.copyFor(StudioLanguage.ARABIC).title.isNotBlank())
+            assertTrue(template.copyFor(StudioLanguage.FRENCH).title.isNotBlank())
+            assertTrue(template.copyFor(StudioLanguage.PORTUGUESE).title.isNotBlank())
+            assertTrue(template.copyFor(StudioLanguage.INDONESIAN).title.isNotBlank())
+        }
+
+        assertEquals("https://wa.me/919876543210", com.example.export.QrCodeGenerator.buildWhatsappQrUrl("+91 98765 43210"))
+        assertEquals("https://wa.me/919876543210", com.example.export.QrCodeGenerator.buildWhatsappQrUrl("9876543210"))
+        assertEquals("https://wa.me/14155550199", com.example.export.QrCodeGenerator.buildWhatsappQrUrl("+1 415 555 0199"))
+        assertEquals("https://wa.me/", com.example.export.QrCodeGenerator.buildWhatsappQrUrl("123"))
+
+        val baseDraft = TemplateCatalog.createDraftFromTemplate(
+            template = TemplateCatalog.findById("global_black_friday_sale"),
+            language = StudioLanguage.ENGLISH,
+            savedName = "Global Mart",
+            savedPhone = "9876543210",
+            savedAddress = "NYC",
+            savedLogoUri = null,
+            isProUnlocked = true
+        ).copy(
+            photoUri = "content://photo/orig.jpg",
+            photoRemovedBgUri = "file:///cache/cutout.png"
+        ).clampedWithTransforms(
+            photoX = 1.5f,
+            photoY = -2.0f,
+            zoom = 5.0f,
+            qrX = -1.2f,
+            qrY = 0.9f,
+            qrSizeScale = 3.0f
+        )
+        assertEquals("file:///cache/cutout.png", baseDraft.effectivePhotoUri())
+        assertEquals(0.42f, baseDraft.photoOffsetX, 0.0001f)
+        assertEquals(-0.42f, baseDraft.photoOffsetY, 0.0001f)
+        assertEquals(2.25f, baseDraft.photoZoom, 0.0001f)
+        assertEquals(-0.42f, baseDraft.qrOffsetX, 0.0001f)
+        assertEquals(0.42f, baseDraft.qrOffsetY, 0.0001f)
+        assertEquals(1.8f, baseDraft.qrScale, 0.0001f)
+        assertEquals(
+            "content://photo/orig.jpg",
+            baseDraft.copy(photoRemovedBgUri = null).effectivePhotoUri()
+        )
+
+        assertEquals(
+            com.example.model.PosterAnimationStyle.CONFETTI_CELEBRATION,
+            com.example.model.PosterAnimationStyle.fromId("confetti")
+        )
+        assertEquals(
+            com.example.model.PosterAnimationStyle.NONE,
+            com.example.model.PosterAnimationStyle.fromId("unknown")
+        )
+
+        listOf(
+            1080 to 1080,
+            1080 to 1350,
+            1080 to 1920,
+            1920 to 1080,
+            512 to 2160
+        ).forEach { (rawW, rawH) ->
+            val (w, h) = com.example.export.PosterVideoExporter.resolveEvenVideoDimensions(rawW, rawH)
+            assertTrue("Width $w out of range", w in 512..1280)
+            assertTrue("Height $h out of range", h in 512..1280)
+            assertEquals("Width $w not multiple of 16", 0, w % 16)
+            assertEquals("Height $h not multiple of 16", 0, h % 16)
+        }
     }
 }

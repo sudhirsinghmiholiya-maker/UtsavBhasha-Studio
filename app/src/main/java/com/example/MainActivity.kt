@@ -97,6 +97,7 @@ import com.example.ui.components.PlanUpiPaymentDialog
 import com.example.ui.components.ProUnlockSheet
 import com.example.ui.components.StudioBannerAd
 import com.example.ui.components.WelcomeGreetingDialog
+import com.example.ui.components.detectDevicePricingRegion
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.BrandKitScreen
 import com.example.ui.screens.EditorScreen
@@ -794,8 +795,11 @@ fun UtsavBhashaApp(
     }
 
     state.planActivatedNotice?.let { activated ->
+        val activeRegion = state.selectedPricingRegion
+            ?: detectDevicePricingRegion(context, state.selectedLanguage)
         PlanActivatedNoticeDialog(
             activeSubscription = activated,
+            pricingRegion = activeRegion,
             onDismiss = viewModel::dismissPlanActivatedNotice
         )
     }

@@ -242,8 +242,14 @@ fun TemplateSelectionScreen(
                     }
                 }
 
+                Text(
+                    text = "🇮🇳 भारतीय भाषाएँ (Indian Languages)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold
+                )
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(StudioLanguage.entries) { lang ->
+                    items(StudioLanguage.indianLanguages) { lang ->
                         val active = lang == selectedLanguage
                         FilterChip(
                             selected = active,
@@ -258,6 +264,34 @@ fun TemplateSelectionScreen(
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.primary,
                                 selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                            ),
+                            modifier = Modifier.testTag("quick_lang_${lang.code}")
+                        )
+                    }
+                }
+
+                Text(
+                    text = "🌍 International Languages",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary,
+                    fontWeight = FontWeight.Bold
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(StudioLanguage.internationalLanguages) { lang ->
+                        val active = lang == selectedLanguage
+                        FilterChip(
+                            selected = active,
+                            onClick = { onSelectLanguage(lang) },
+                            label = {
+                                Text(
+                                    text = lang.nativeName,
+                                    fontFamily = lang.fontFamily,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.secondary,
+                                selectedLabelColor = MaterialTheme.colorScheme.onSecondary
                             ),
                             modifier = Modifier.testTag("quick_lang_${lang.code}")
                         )

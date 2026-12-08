@@ -45,8 +45,9 @@ enum class PricingRegion(
 
     companion object {
         private val VALUE_MARKET_COUNTRY_CODES = setOf(
-            "IN", "NP", "BD", "LK", "PK", "ID", "VN", "PH", "MM", "KH", "LA",
-            "NG", "KE", "TZ", "UG", "GH", "ZA", "ET", "EG"
+            "IN", "NP", "BD", "LK", "PK", "BT", "AF", "MM", "ID", "VN", "PH",
+            "KH", "LA", "NG", "KE", "TZ", "UG", "GH", "ZM", "ZW", "ET", "EG",
+            "SD", "MA", "DZ", "TN"
         )
 
         private val VALUE_MARKET_LANGUAGE_CODES = setOf(
@@ -58,19 +59,17 @@ enum class PricingRegion(
             language: StudioLanguage = StudioLanguage.HINDI
         ): PricingRegion {
             val normalizedCountry = countryCode?.trim()?.uppercase(Locale.ENGLISH).orEmpty()
-            if (normalizedCountry in VALUE_MARKET_COUNTRY_CODES) {
-                return INDIA_INR
-            }
-            if (normalizedCountry.isNotEmpty() && language == StudioLanguage.ENGLISH) {
-                return GLOBAL_USD
+            if (normalizedCountry.isNotEmpty()) {
+                return if (normalizedCountry in VALUE_MARKET_COUNTRY_CODES) {
+                    INDIA_INR
+                } else {
+                    GLOBAL_USD
+                }
             }
             if (language.code in VALUE_MARKET_LANGUAGE_CODES) {
                 return INDIA_INR
             }
-            if (language.code in setOf("es", "ar", "fr", "pt")) {
-                return GLOBAL_USD
-            }
-            return INDIA_INR
+            return GLOBAL_USD
         }
     }
 }
@@ -178,7 +177,7 @@ data class ActiveSubscriptionState(
     val microPackRemainingExports: Int = 0,
     val trialEndMillis: Long = 0L,
     val mandateReference: String = "",
-    val mandateProvider: String = "UPI / PhonePe",
+    val mandateProvider: String = MerchantUpiConfig.PAYMENT_PROVIDER,
     val autoVerified: Boolean = false,
     val renewalTier: SubscriptionPlanTier = SubscriptionCatalog.defaultRenewalTierFor(activeTier),
     val renewalCycle: BillingCycle = BillingCycle.THREE_MONTHS,
@@ -744,7 +743,7 @@ object SubscriptionCatalog {
         tier: SubscriptionPlanTier,
         selectedCycle: BillingCycle,
         nowMillis: Long = System.currentTimeMillis(),
-        mandateProvider: String = "UPI / PhonePe"
+        mandateProvider: String = MerchantUpiConfig.PAYMENT_PROVIDER
     ): ActiveSubscriptionState {
         if (tier == SubscriptionPlanTier.FREE) {
             return ActiveSubscriptionState()
@@ -808,11 +807,17 @@ enum class UpiPaymentCallbackStatus {
 }
 
 object MerchantUpiConfig {
-    const val LOCKED_UPI_ID = "9454174724@ybl"
-    const val LOCKED_MERCHANT_NAME = "Mr PRAVENDRA KUMAR"
+    const val MERCHANT_NAME = "Sudhir Singh (UtsavBhasha Studio)"
+    const val PAYMENT_PROVIDER = "Dodo Payments"
+    const val LOCKED_MERCHANT_NAME = MERCHANT_NAME
+    const val LOCKED_UPI_ID = ""
 
     fun lockedPayableAmountInr(tier: SubscriptionPlanTier, cycle: BillingCycle): Int {
-        return SubscriptionCatalog.quoteFor(tier, cycle).dueTodayInr
+        return SubscriptionCatalog.quoteFor(tier, cycle, PricingRegion.INDIA_INR).dueTodayInr
+    }
+
+    fun lockedPayableAmountUsdCents(tier: SubscriptionPlanTier, cycle: BillingCycle): Int {
+        return SubscriptionCatalog.quoteFor(tier, cycle, PricingRegion.GLOBAL_USD).dueTodayUsdCents
     }
 
     fun generateTransactionRef(

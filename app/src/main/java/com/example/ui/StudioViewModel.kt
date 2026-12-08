@@ -1670,7 +1670,7 @@ class StudioViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             prefsRepo.updateUpiDetails(upiId, merchantName)
             _uiState.update {
-                it.copy(snackbarMessage = "UPI ID लॉक है: ${MerchantUpiConfig.LOCKED_UPI_ID}")
+                it.copy(snackbarMessage = "पेमेंट पार्टनर सक्रिय: ${MerchantUpiConfig.PAYMENT_PROVIDER}")
             }
         }
     }
@@ -1735,7 +1735,7 @@ class StudioViewModel @JvmOverloads constructor(
         _uiState.update { it.copy(pendingPlanMandate = null) }
     }
 
-    fun confirmPendingPlanMandate(mandateProvider: String = "UPI / PhonePe") {
+    fun confirmPendingPlanMandate(mandateProvider: String = MerchantUpiConfig.PAYMENT_PROVIDER) {
         val pending = _uiState.value.pendingPlanMandate ?: return
         _uiState.update { it.copy(pendingPlanMandate = null) }
         activateSubscriptionPlan(
@@ -1750,7 +1750,7 @@ class StudioViewModel @JvmOverloads constructor(
         tier: SubscriptionPlanTier,
         cycle: BillingCycle = _uiState.value.selectedBillingCycle,
         isDemoSwitch: Boolean = false,
-        mandateProvider: String = "UPI / PhonePe"
+        mandateProvider: String = MerchantUpiConfig.PAYMENT_PROVIDER
     ) {
         viewModelScope.launch {
             val newState: ActiveSubscriptionState = subscriptionManager.activatePlanAndInitiateMandate(

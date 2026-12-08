@@ -1,15 +1,8 @@
 package com.example.ui.components
 
-import android.app.Activity
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import android.telephony.TelephonyManager
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -31,7 +24,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
@@ -39,47 +31,54 @@ import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.R
 import com.example.model.ActiveSubscriptionState
 import com.example.model.BillingCycle
+import com.example.model.CompliancePolicies
 import com.example.model.MerchantUpiConfig
 import com.example.model.PlanPricingQuote
 import com.example.model.PricingRegion
 import com.example.model.StudioLanguage
 import com.example.model.SubscriptionCatalog
 import com.example.model.SubscriptionPlanTier
-import com.example.model.UpiPaymentCallbackStatus
 import java.util.Locale
+
+fun detectDevicePricingRegion(
+    context: Context,
+    language: StudioLanguage
+): PricingRegion {
+    val telephonyCountry = runCatching {
+        val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+        tm?.networkCountryIso?.takeIf { it.isNotBlank() }
+            ?: tm?.simCountryIso?.takeIf { it.isNotBlank() }
+    }.getOrNull()
+    val localeCountry = runCatching { Locale.getDefault().country }.getOrNull()
+    val resolvedCountry = telephonyCountry ?: localeCountry
+    return PricingRegion.detectDefault(
+        countryCode = resolvedCountry,
+        language = language
+    )
+}
 
 @Composable
 fun ActiveSubscriptionStatusCard(
@@ -87,16 +86,36 @@ fun ActiveSubscriptionStatusCard(
     isProUnlocked: Boolean,
     upiId: String,
     activeSubscription: ActiveSubscriptionState,
+    pricingRegion: PricingRegion? = null,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val effectiveRegion = pricingRegion ?: remember(context, selectedLanguage) {
+        detectDevicePricingRegion(context, selectedLanguage)
+    }
+    val isGlobalUsd = effectiveRegion == PricingRegion.GLOBAL_USD
     val tier = activeSubscription.activeTier
     val isPaidActive = tier != SubscriptionPlanTier.FREE && activeSubscription.isProAccessActive()
     val startStr = SubscriptionCatalog.formatDate(activeSubscription.activatedAtMillis)
     val periodEndStr = SubscriptionCatalog.formatDate(activeSubscription.currentPeriodEndMillis)
     val nextAutoPayStr = SubscriptionCatalog.formatDate(activeSubscription.autoPayStartOrNextDateMillis)
     val isTrial = tier == SubscriptionPlanTier.TRIAL_297
+
+    val renewalQuote = remember(activeSubscription.renewalTier, activeSubscription.renewalCycle, effectiveRegion) {
+        SubscriptionCatalog.quoteFor(
+            tier = activeSubscription.renewalTier,
+            selectedCycle = activeSubscription.renewalCycle,
+            region = effectiveRegion
+        )
+    }
+    val trialQuote = remember(effectiveRegion) {
+        SubscriptionCatalog.quoteFor(
+            tier = SubscriptionPlanTier.TRIAL_297,
+            selectedCycle = BillingCycle.THREE_MONTHS,
+            region = effectiveRegion
+        )
+    }
 
     Card(
         shape = RoundedCornerShape(18.dp),
@@ -134,10 +153,10 @@ fun ActiveSubscriptionStatusCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = if (isPaidActive) {
-                                "सक्रिय प्लान: ${tier.title}"
-                            } else {
-                                "Free Starter Mode"
+                            text = when {
+                                isPaidActive && isGlobalUsd -> "Active Plan: ${tier.globalTitle}"
+                                isPaidActive -> "सक्रिय प्लान: ${tier.title}"
+                                else -> "Free Starter Mode"
                             },
                             fontFamily = selectedLanguage.fontFamily,
                             style = MaterialTheme.typography.titleMedium,
@@ -150,7 +169,7 @@ fun ActiveSubscriptionStatusCard(
                                 shape = RoundedCornerShape(50)
                             ) {
                                 Text(
-                                    text = "Auto-Verified ✓",
+                                    text = "Active ✓",
                                     color = Color.White,
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
@@ -164,6 +183,16 @@ fun ActiveSubscriptionStatusCard(
 
                     Text(
                         text = when {
+                            isGlobalUsd && isTrial && isPaidActive && activeSubscription.autoPayEnabled ->
+                                "Trial Period: $startStr to $periodEndStr (+5 days • ${trialQuote.displayButtonPrice})"
+                            isGlobalUsd && isTrial && isPaidActive ->
+                                "Renewal paused • Trial remains active until $periodEndStr"
+                            isGlobalUsd && isPaidActive && tier.isRecurring && activeSubscription.autoPayEnabled ->
+                                "${activeSubscription.billingCycle.englishLabel} (+${activeSubscription.billingCycle.days} days) • Valid until $periodEndStr"
+                            isGlobalUsd && isPaidActive && tier.isRecurring ->
+                                "Renewal paused • Plan active until $periodEndStr"
+                            isGlobalUsd ->
+                                "Pick your preferred plan or ${trialQuote.displayButtonPrice} 5-Day Ultimate Trial below (${MerchantUpiConfig.PAYMENT_PROVIDER})"
                             isTrial && isPaidActive && activeSubscription.autoPayEnabled ->
                                 "ट्रायल अवधि: $startStr से $periodEndStr (+5 दिन • आज ₹99)"
                             isTrial && isPaidActive && !activeSubscription.autoPayEnabled ->
@@ -173,7 +202,7 @@ fun ActiveSubscriptionStatusCard(
                             isPaidActive && tier.isRecurring && !activeSubscription.autoPayEnabled ->
                                 "रिन्यूअल बंद किया गया • प्लान $periodEndStr तक सक्रिय रहेगा"
                             else ->
-                                "नीचे से अपना पसंदीदा प्लान या ₹99 का 5-Day Ultimate Trial चुनें (UPI: $upiId)"
+                                "नीचे से अपना पसंदीदा प्लान या ₹99 का 5-Day Ultimate Trial चुनें (${MerchantUpiConfig.PAYMENT_PROVIDER})"
                         },
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -181,8 +210,12 @@ fun ActiveSubscriptionStatusCard(
             }
 
             if (isPaidActive && tier.isRecurring) {
-                val renewalAmountStr = SubscriptionCatalog.formatInr(activeSubscription.renewalAmountInr)
-                val renewalTierName = activeSubscription.renewalTier.title
+                val renewalAmountStr = renewalQuote.displayPrimaryPrice
+                val renewalTierName = if (isGlobalUsd) {
+                    activeSubscription.renewalTier.globalTitle
+                } else {
+                    activeSubscription.renewalTier.title
+                }
                 Surface(
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
                     shape = RoundedCornerShape(14.dp),
@@ -200,7 +233,7 @@ fun ActiveSubscriptionStatusCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = activeSubscription.mandateProvider,
+                                text = MerchantUpiConfig.PAYMENT_PROVIDER,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
@@ -216,7 +249,11 @@ fun ActiveSubscriptionStatusCard(
 
                         if (isTrial) {
                             Text(
-                                text = "ट्रायल अवधि: $startStr से $periodEndStr (5 दिन • आज ₹99 → फिर ₹399 / 3 महीने)",
+                                text = if (isGlobalUsd) {
+                                    "Trial window: $startStr to $periodEndStr (5 days • ${trialQuote.displayButtonPrice} → ${renewalQuote.displayPrimaryPrice} / 3M)"
+                                } else {
+                                    "ट्रायल अवधि: $startStr से $periodEndStr (5 दिन • आज ₹99 → फिर ₹399 / 3 महीने)"
+                                },
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.testTag("active_trial_window_text")
@@ -242,43 +279,20 @@ fun ActiveSubscriptionStatusCard(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = if (activeSubscription.autoPayEnabled) {
-                                    "अगला 3-महीने रिन्यूअल ($renewalTierName): $nextAutoPayStr ($renewalAmountStr / 3 महीने)"
-                                } else {
-                                    "रिन्यूअल बंद किया गया • कोई आगामी शुल्क नहीं ($periodEndStr तक सक्रिय)"
+                                text = when {
+                                    isGlobalUsd && activeSubscription.autoPayEnabled ->
+                                        "Next 3M renewal ($renewalTierName): $nextAutoPayStr ($renewalAmountStr / 3 Months)"
+                                    isGlobalUsd ->
+                                        "Renewal paused • No upcoming charge (Active until $periodEndStr)"
+                                    activeSubscription.autoPayEnabled ->
+                                        "अगला 3-महीने रिन्यूअल ($renewalTierName): $nextAutoPayStr ($renewalAmountStr / 3 महीने)"
+                                    else ->
+                                        "रिन्यूअल बंद किया गया • कोई आगामी शुल्क नहीं ($periodEndStr तक सक्रिय)"
                                 },
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.testTag("active_autopay_date_text")
                             )
-                        }
-
-                        if (activeSubscription.autoPayEnabled) {
-                            OutlinedButton(
-                                onClick = {
-                                    val ok = launchPhonePeOrUpiMandates(context, upiId)
-                                    if (!ok) {
-                                        onShowMessage("इस डिवाइस पर PhonePe / UPI ऐप नहीं मिला — कृपया अपने PhonePe / UPI ऐप के Mandates सेक्शन से रिन्यूअल बंद करें।")
-                                    }
-                                },
-                                contentPadding = PaddingValues(horizontal = 12.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("open_phonepe_autopay_button")
-                            ) {
-                                Icon(
-                                    Icons.Default.AccountBalanceWallet,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "PhonePe / UPI ऐप खोलें (मैंडेट प्रबंधन)",
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 12.sp
-                                )
-                            }
                         }
                     }
                 }
@@ -298,18 +312,14 @@ fun MultiTierPricingSection(
     onActivatePlanImmediate: (SubscriptionPlanTier, BillingCycle, PricingRegion) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val previewStartMillis = remember(activeSubscription.activatedAtMillis) {
         System.currentTimeMillis()
     }
-    var localRegionFallback by remember(selectedLanguage) {
-        mutableStateOf(
-            PricingRegion.detectDefault(
-                countryCode = Locale.getDefault().country,
-                language = selectedLanguage
-            )
-        )
+    // Single Market Auto-Detection (no manual switcher shown to users)
+    val activeRegion = selectedPricingRegion ?: remember(context, selectedLanguage) {
+        detectDevicePricingRegion(context, selectedLanguage)
     }
-    val activeRegion = selectedPricingRegion ?: localRegionFallback
     val isGlobalUsd = activeRegion == PricingRegion.GLOBAL_USD
 
     Card(
@@ -327,7 +337,7 @@ fun MultiTierPricingSection(
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     text = if (isGlobalUsd) {
-                        "Choose Your Global Plan & Billing Cycle"
+                        "Choose Your Plan & Billing Cycle"
                     } else {
                         "अपना प्लान और अवधि चुनें"
                     },
@@ -343,74 +353,6 @@ fun MultiTierPricingSection(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            }
-
-            // Dual-Market Switcher: India & Value Markets (₹ INR) vs Global Markets ($ USD)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("pricing_region_switcher"),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                PricingRegion.entries.forEach { region ->
-                    val selected = region == activeRegion
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.secondary
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                        },
-                        border = BorderStroke(
-                            width = if (selected) 1.5.dp else 1.dp,
-                            color = if (selected) {
-                                MaterialTheme.colorScheme.secondary
-                            } else {
-                                MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
-                            }
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("pricing_region_${region.id}")
-                            .clickable {
-                                localRegionFallback = region
-                                onSelectPricingRegion(region)
-                            }
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Text(
-                                text = region.shortLabel,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.onSecondary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                                maxLines = 1
-                            )
-                            Text(
-                                text = if (region == PricingRegion.INDIA_INR) {
-                                    "भारत व Asia/Value Markets"
-                                } else {
-                                    "2x Cheaper vs $120/yr Pro"
-                                },
-                                fontSize = 9.sp,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.onSecondary.copy(alpha = 0.88f)
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
             }
 
             // Duration Switcher at Top: "1 महीना" / "1 Month" | "3 महीने" / "3 Months" | "1 साल" / "1 Year"
@@ -1106,11 +1048,19 @@ fun DemoPlanSwitcherCard(
 @Composable
 fun PlanActivatedNoticeDialog(
     activeSubscription: ActiveSubscriptionState,
+    pricingRegion: PricingRegion = PricingRegion.INDIA_INR,
     onDismiss: () -> Unit
 ) {
+    val isGlobalUsd = pricingRegion == PricingRegion.GLOBAL_USD
     val activeUntilStr = SubscriptionCatalog.formatDate(activeSubscription.currentPeriodEndMillis)
     val nextChargeStr = SubscriptionCatalog.formatDate(activeSubscription.autoPayStartOrNextDateMillis)
-    val renewalAmtStr = SubscriptionCatalog.formatInr(activeSubscription.renewalAmountInr)
+    val renewalQuote = remember(activeSubscription.renewalTier, activeSubscription.renewalCycle, pricingRegion) {
+        SubscriptionCatalog.quoteFor(
+            tier = activeSubscription.renewalTier,
+            selectedCycle = activeSubscription.renewalCycle,
+            region = pricingRegion
+        )
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1123,7 +1073,7 @@ fun PlanActivatedNoticeDialog(
         },
         title = {
             Text(
-                text = "बधाई हो! प्लान सक्रिय हो गया ✓",
+                text = if (isGlobalUsd) "Plan Activated Successfully ✓" else "बधाई हो! प्लान सक्रिय हो गया ✓",
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.testTag("plan_activated_notice_title")
             )
@@ -1131,11 +1081,19 @@ fun PlanActivatedNoticeDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "आपका ${activeSubscription.activeTier.title} प्लान $activeUntilStr तक सक्रिय है। अब सभी प्रीमियम त्योहार पोस्टर, HD एक्सपोर्ट और स्टूडियो फीचर्स अनलॉक हो गए हैं।",
+                    text = if (isGlobalUsd) {
+                        "Your ${activeSubscription.activeTier.globalTitle} plan is active until $activeUntilStr. All premium templates, HD exports, and Reels are now unlocked."
+                    } else {
+                        "आपका ${activeSubscription.activeTier.title} प्लान $activeUntilStr तक सक्रिय है। अब सभी प्रीमियम त्योहार पोस्टर, HD एक्सपोर्ट और स्टूडियो फीचर्स अनलॉक हो गए हैं।"
+                    },
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Text(
-                    text = "अगला रिन्यूअल: $nextChargeStr ($renewalAmtStr / 3 महीने)",
+                    text = if (isGlobalUsd) {
+                        "Next renewal: $nextChargeStr (${renewalQuote.displayPrimaryPrice} / 3 Months)"
+                    } else {
+                        "अगला रिन्यूअल: $nextChargeStr (${renewalQuote.displayPrimaryPrice} / 3 महीने)"
+                    },
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.SemiBold
@@ -1147,56 +1105,10 @@ fun PlanActivatedNoticeDialog(
                 onClick = onDismiss,
                 modifier = Modifier.testTag("acknowledge_plan_notice_button")
             ) {
-                Text("स्टूडियो इस्तेमाल करें")
+                Text(if (isGlobalUsd) "Open Studio" else "स्टूडियो इस्तेमाल करें")
             }
         }
     )
-}
-
-fun launchPhonePeOrUpiMandates(context: Context, upiId: String): Boolean {
-    val lockedUpi = MerchantUpiConfig.LOCKED_UPI_ID
-    val upiUri = Uri.parse(
-        "upi://pay?pa=${Uri.encode(lockedUpi)}&pn=${Uri.encode(MerchantUpiConfig.LOCKED_MERCHANT_NAME)}&cu=INR&tn=${Uri.encode("UtsavBhasha Studio Subscription")}"
-    )
-    val phonePeIntent = Intent(Intent.ACTION_VIEW, upiUri).apply {
-        setPackage("com.phonepe.app")
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
-    return try {
-        context.startActivity(phonePeIntent)
-        true
-    } catch (_: Exception) {
-        val genericUpi = Intent(Intent.ACTION_VIEW, upiUri).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        try {
-            context.startActivity(genericUpi)
-            true
-        } catch (_: Exception) {
-            false
-        }
-    }
-}
-
-fun buildPlanUpiPaymentIntent(
-    tier: SubscriptionPlanTier,
-    cycle: BillingCycle,
-    txnRef: String
-): Intent {
-    val quote = SubscriptionCatalog.quoteFor(tier, cycle)
-    val amountDecimal = "${quote.dueTodayInr}.00"
-    val note = "UtsavBhasha ${tier.title} ${quote.effectiveCycle.label}"
-    val upiUri = Uri.Builder()
-        .scheme("upi")
-        .authority("pay")
-        .appendQueryParameter("pa", MerchantUpiConfig.LOCKED_UPI_ID)
-        .appendQueryParameter("pn", MerchantUpiConfig.LOCKED_MERCHANT_NAME)
-        .appendQueryParameter("am", amountDecimal)
-        .appendQueryParameter("cu", "INR")
-        .appendQueryParameter("tr", txnRef)
-        .appendQueryParameter("tn", note)
-        .build()
-    return Intent(Intent.ACTION_VIEW, upiUri)
 }
 
 @Composable
@@ -1208,40 +1120,12 @@ fun PlanUpiPaymentDialog(
     onShowMessage: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val context = LocalContext.current
     val quote = remember(tier, cycle, pricingRegion) {
         SubscriptionCatalog.quoteFor(tier, cycle, pricingRegion)
     }
     val txnRef = remember(tier, cycle) { MerchantUpiConfig.generateTransactionRef(tier) }
-    var statusNote by remember(tier, cycle) { mutableStateOf<String?>(null) }
     val isTrialTier = tier == SubscriptionPlanTier.TRIAL_297
     val isGlobalUsd = pricingRegion == PricingRegion.GLOBAL_USD
-    val isFreeTrialStart = quote.dueTodayInr == 0
-
-    val upiLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { activityResult ->
-        val rawResponse = activityResult.data?.getStringExtra("response")
-            ?: activityResult.data?.dataString
-        when (MerchantUpiConfig.parseUpiResponseStatus(rawResponse)) {
-            UpiPaymentCallbackStatus.SUCCESS -> {
-                onPaymentVerified(tier, quote.effectiveCycle)
-            }
-            UpiPaymentCallbackStatus.SUBMITTED -> {
-                statusNote = "पेमेंट प्रोसेस हो रहा है — कन्फर्म होने पर नीचे 'पेमेंट सत्यापित करें' दबाएं।"
-            }
-            UpiPaymentCallbackStatus.FAILURE -> {
-                statusNote = "UPI पेमेंट पूरा नहीं हो सका। कृपया पुनः प्रयास करें।"
-            }
-            UpiPaymentCallbackStatus.CANCELLED -> {
-                if (activityResult.resultCode == Activity.RESULT_OK && rawResponse.isNullOrBlank()) {
-                    statusNote = "यदि आपका पेमेंट सफल हो गया है, तो नीचे 'मैंने पेमेंट कर दिया — प्लान चालू करें' दबाएं।"
-                } else {
-                    statusNote = "पेमेंट रद्द किया गया या पूरा नहीं हुआ।"
-                }
-            }
-        }
-    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1257,10 +1141,10 @@ fun PlanUpiPaymentDialog(
                 )
                 Text(
                     text = when {
-                        isGlobalUsd && isTrialTier -> "5-Day Ultimate Trial (${SubscriptionCatalog.formatUsdCents(quote.dueTodayUsdCents)})"
-                        isGlobalUsd -> "Global Checkout (${SubscriptionCatalog.formatUsdCents(quote.dueTodayUsdCents)})"
+                        isGlobalUsd && isTrialTier -> "5-Day Ultimate Trial (${quote.displayButtonPrice})"
+                        isGlobalUsd -> "${MerchantUpiConfig.PAYMENT_PROVIDER} Checkout (${quote.displayButtonPrice})"
                         isTrialTier -> "5-Day Ultimate Trial (₹99)"
-                        else -> "सुरक्षित UPI पेमेंट"
+                        else -> "${MerchantUpiConfig.PAYMENT_PROVIDER} चेकआउट"
                     },
                     fontWeight = FontWeight.Bold
                 )
@@ -1314,136 +1198,48 @@ fun PlanUpiPaymentDialog(
                     }
                 }
 
-                if (isGlobalUsd) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = "Global USD Mode (${SubscriptionCatalog.formatUsdCents(quote.dueTodayUsdCents)} • Eq. ${SubscriptionCatalog.formatInr(quote.dueTodayInr)} INR). International Google Play Billing / Cards supported on Play release; verify via Merchant UPI / International Remittance below.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(10.dp)
-                        )
-                    }
-                }
-
-                // Locked Merchant Details — non-editable
+                // Merchant & Dodo Payments Integration Status Card
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("locked_upi_card")
+                        .testTag("dodo_checkout_card")
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AccountBalanceWallet,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
                             Text(
-                                text = MerchantUpiConfig.LOCKED_MERCHANT_NAME,
+                                text = "${MerchantUpiConfig.PAYMENT_PROVIDER} • ${MerchantUpiConfig.MERCHANT_NAME}",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold
                             )
-                            Text(
-                                text = "UPI ID: ${MerchantUpiConfig.LOCKED_UPI_ID} (Verified & Locked)",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                         }
-                        IconButton(
-                            onClick = {
-                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                cm?.setPrimaryClip(ClipData.newPlainText("UPI ID", MerchantUpiConfig.LOCKED_UPI_ID))
-                                onShowMessage("UPI ID कॉपी की गई: ${MerchantUpiConfig.LOCKED_UPI_ID}")
+                        Text(
+                            text = if (isGlobalUsd) {
+                                "Dodo Payments international checkout (${quote.displayButtonPrice}, Cards & Global wallets) is being connected. Ref: $txnRef"
+                            } else {
+                                "Dodo Payments चेकआउट (UPI व कार्ड्स, ${quote.displayButtonPrice}) का इंटीग्रेशन अभी सेटअप में है। Ref: $txnRef • सपोर्ट: ${CompliancePolicies.SUPPORT_EMAIL}"
                             },
-                            modifier = Modifier.testTag("copy_locked_upi_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.ContentCopy,
-                                contentDescription = "Copy UPI ID"
-                            )
-                        }
-                    }
-                }
-
-                if (!isFreeTrialStart) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color.White)
-                            .padding(10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.phonepe_merchant_qr),
-                            contentDescription = "PhonePe QR for ${MerchantUpiConfig.LOCKED_MERCHANT_NAME}",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(180.dp)
-                                .testTag("merchant_qr_image")
-                        )
-                        Text(
-                            text = "PhonePe / GPay / Paytm से स्कैन करें या नीचे बटन दबाएं",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFF334155),
-                            textAlign = TextAlign.Center
-                        )
-                    }
-
-                    Button(
-                        onClick = {
-                            val intent = buildPlanUpiPaymentIntent(tier, quote.effectiveCycle, txnRef)
-                            val chooser = Intent.createChooser(intent, "UPI ऐप से पेमेंट करें")
-                            try {
-                                upiLauncher.launch(chooser)
-                            } catch (_: Exception) {
-                                statusNote = "इस डिवाइस पर UPI ऐप नहीं मिला — ऊपर PhonePe QR स्कैन करें या UPI ID कॉपी करके पेमेंट करें।"
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("launch_upi_pay_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.AccountBalanceWallet,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "PhonePe / UPI ऐप से पेमेंट करें (${SubscriptionCatalog.formatInr(quote.dueTodayInr)})",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-
-                if (!statusNote.isNullOrBlank()) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = statusNote.orEmpty(),
                             style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(10.dp)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
 
-                OutlinedButton(
+                Button(
                     onClick = { onPaymentVerified(tier, quote.effectiveCycle) },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1451,10 +1247,12 @@ fun PlanUpiPaymentDialog(
                         .testTag("confirm_upi_payment_button")
                 ) {
                     Text(
-                        text = if (isTrialTier) {
-                            "मैंने ₹99 पेमेंट कर दिया — 5-Day Trial चालू करें"
+                        text = if (isGlobalUsd) {
+                            "Activate ${tier.globalTitle} Now (Preview)"
+                        } else if (isTrialTier) {
+                            "5-Day Trial अभी चालू करें (टेस्ट)"
                         } else {
-                            "मैंने पेमेंट कर दिया — प्लान चालू करें"
+                            "प्लान अभी चालू करें (टेस्ट)"
                         },
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
@@ -1468,7 +1266,7 @@ fun PlanUpiPaymentDialog(
                 onClick = onDismiss,
                 modifier = Modifier.testTag("dismiss_upi_payment_dialog")
             ) {
-                Text("बंद करें")
+                Text(if (isGlobalUsd) "Close" else "बंद करें")
             }
         }
     )

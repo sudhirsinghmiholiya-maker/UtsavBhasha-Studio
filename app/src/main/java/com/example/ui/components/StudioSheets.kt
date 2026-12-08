@@ -4,17 +4,14 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -32,6 +29,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -95,74 +93,140 @@ fun LanguageSelectorSheet(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(bottom = 8.dp),
+            val indianLangs = StudioLanguage.indianLanguages
+            val internationalLangs = StudioLanguage.internationalLanguages
+
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(420.dp)
+                    .heightIn(max = 460.dp)
+                    .verticalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.Top
             ) {
-                items(StudioLanguage.entries) { lang ->
-                    val isSelected = lang == selectedLanguage
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("indian_languages_column"),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (isSelected) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                        },
-                        border = BorderStroke(
-                            width = if (isSelected) 2.dp else 1.dp,
-                            color = if (isSelected) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
-                            }
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("lang_option_${lang.code}")
-                            .clickable { onSelectLanguage(lang) }
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = lang.nativeName,
-                                    fontFamily = lang.fontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 15.sp,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${lang.englishName} • ${lang.scriptSample}",
-                                    fontFamily = lang.fontFamily,
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            if (isSelected) {
-                                Icon(
-                                    imageVector = Icons.Default.CheckCircle,
-                                    contentDescription = "Selected",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
+                        Text(
+                            text = "🇮🇳 भारतीय (${indianLangs.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    indianLangs.forEach { lang ->
+                        LanguageOptionCard(
+                            lang = lang,
+                            isSelected = lang == selectedLanguage,
+                            onSelect = { onSelectLanguage(lang) }
+                        )
                     }
                 }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("international_languages_column"),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "🌍 International (${internationalLangs.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    internationalLangs.forEach { lang ->
+                        LanguageOptionCard(
+                            lang = lang,
+                            isSelected = lang == selectedLanguage,
+                            onSelect = { onSelectLanguage(lang) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LanguageOptionCard(
+    lang: StudioLanguage,
+    isSelected: Boolean,
+    onSelect: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = if (isSelected) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+        },
+        border = BorderStroke(
+            width = if (isSelected) 2.dp else 1.dp,
+            color = if (isSelected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+            }
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("lang_option_${lang.code}")
+            .clickable(onClick = onSelect)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = lang.nativeName,
+                    fontFamily = lang.fontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${lang.englishName} • ${lang.scriptSample}",
+                    fontFamily = lang.fontFamily,
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (isSelected) {
+                Icon(
+                    imageVector = Icons.Default.CheckCircle,
+                    contentDescription = "Selected",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
     }
@@ -185,6 +249,10 @@ fun ProUnlockSheet(
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val resolvedRegion = selectedPricingRegion ?: remember(context, selectedLanguage) {
+        detectDevicePricingRegion(context, selectedLanguage)
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -215,7 +283,12 @@ fun ProUnlockSheet(
                         tint = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = if (isProUnlocked) "UtsavBhasha प्रो प्लान" else "UtsavBhasha प्रो व 5-Day Trial",
+                        text = when {
+                            resolvedRegion == PricingRegion.GLOBAL_USD && isProUnlocked -> "UtsavBhasha Pro Plan"
+                            resolvedRegion == PricingRegion.GLOBAL_USD -> "UtsavBhasha Pro & 5-Day Trial"
+                            isProUnlocked -> "UtsavBhasha प्रो प्लान"
+                            else -> "UtsavBhasha प्रो व 5-Day Trial"
+                        },
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
@@ -233,6 +306,7 @@ fun ProUnlockSheet(
                 isProUnlocked = isProUnlocked,
                 upiId = upiId,
                 activeSubscription = activeSubscription,
+                pricingRegion = resolvedRegion,
                 onShowMessage = onShowMessage
             )
 
@@ -240,7 +314,7 @@ fun ProUnlockSheet(
                 activeSubscription = activeSubscription,
                 selectedBillingCycle = selectedBillingCycle,
                 selectedLanguage = selectedLanguage,
-                selectedPricingRegion = selectedPricingRegion,
+                selectedPricingRegion = resolvedRegion,
                 onSelectPricingRegion = onSelectPricingRegion,
                 onSelectBillingCycle = onSelectBillingCycle,
                 onActivatePlanImmediate = { tier, cycle, region ->

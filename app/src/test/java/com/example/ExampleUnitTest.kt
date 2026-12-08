@@ -35,6 +35,12 @@ class ExampleUnitTest {
     fun `all 17 languages and 83 templates have complete localized copy`() {
         assertEquals(17, StudioLanguage.entries.size)
         assertEquals(StudioLanguage.HINDI, StudioLanguage.fromCode(null))
+        assertEquals(11, StudioLanguage.indianLanguages.size)
+        assertEquals(6, StudioLanguage.internationalLanguages.size)
+        assertEquals(StudioLanguage.HINDI, StudioLanguage.indianLanguages.first())
+        assertEquals(StudioLanguage.ENGLISH, StudioLanguage.internationalLanguages.first())
+        assertTrue(StudioLanguage.indianLanguages.none { it.isInternational })
+        assertTrue(StudioLanguage.internationalLanguages.all { it.isInternational })
         assertEquals(83, TemplateCatalog.allTemplates.size)
 
         StudioLanguage.entries.forEach { lang ->
@@ -325,7 +331,7 @@ class ExampleUnitTest {
             template = TemplateCatalog.findById("flash_sale_offer"),
             language = StudioLanguage.HINDI,
             savedName = "सुपर मार्ट",
-            savedPhone = "+91 9454174724",
+            savedPhone = "+91 9811122233",
             savedAddress = "मेन रोड",
             savedLogoUri = null,
             isProUnlocked = true
@@ -403,7 +409,7 @@ class ExampleUnitTest {
         assertTrue(trialActive.autoPayEnabled)
         assertTrue(trialActive.autoVerified)
         assertTrue(trialActive.mandateReference.startsWith("UB-UPI-TRIAL-"))
-        assertEquals("UPI / PhonePe", trialActive.mandateProvider)
+        assertEquals(com.example.model.MerchantUpiConfig.PAYMENT_PROVIDER, trialActive.mandateProvider)
         assertEquals(SubscriptionPlanTier.PRO_BUNDLE, trialActive.renewalTier)
         assertEquals(BillingCycle.THREE_MONTHS, trialActive.renewalCycle)
         assertEquals(399, trialActive.renewalAmountInr)
@@ -591,9 +597,10 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun `MerchantUpiConfig locks UPI ID to 9454174724 at ybl and parses UPI callback statuses accurately`() {
-        assertEquals("9454174724@ybl", com.example.model.MerchantUpiConfig.LOCKED_UPI_ID)
-        assertEquals("Mr PRAVENDRA KUMAR", com.example.model.MerchantUpiConfig.LOCKED_MERCHANT_NAME)
+    fun `MerchantUpiConfig uses Dodo Payments merchant identity and resolves INR and USD quotes accurately`() {
+        assertEquals("", com.example.model.MerchantUpiConfig.LOCKED_UPI_ID)
+        assertEquals("Sudhir Singh (UtsavBhasha Studio)", com.example.model.MerchantUpiConfig.LOCKED_MERCHANT_NAME)
+        assertEquals("Dodo Payments", com.example.model.MerchantUpiConfig.PAYMENT_PROVIDER)
 
         assertEquals(99, com.example.model.MerchantUpiConfig.lockedPayableAmountInr(SubscriptionPlanTier.TRIAL_297, BillingCycle.THREE_MONTHS))
         assertEquals(129, com.example.model.MerchantUpiConfig.lockedPayableAmountInr(SubscriptionPlanTier.STARTER, BillingCycle.ONE_MONTH))
@@ -602,6 +609,10 @@ class ExampleUnitTest {
         assertEquals(249, com.example.model.MerchantUpiConfig.lockedPayableAmountInr(SubscriptionPlanTier.STANDARD, BillingCycle.THREE_MONTHS))
         assertEquals(399, com.example.model.MerchantUpiConfig.lockedPayableAmountInr(SubscriptionPlanTier.PRO_BUNDLE, BillingCycle.THREE_MONTHS))
         assertEquals(1199, com.example.model.MerchantUpiConfig.lockedPayableAmountInr(SubscriptionPlanTier.PRO_BUNDLE, BillingCycle.ONE_YEAR))
+
+        assertEquals(299, com.example.model.MerchantUpiConfig.lockedPayableAmountUsdCents(SubscriptionPlanTier.TRIAL_297, BillingCycle.THREE_MONTHS))
+        assertEquals(399, com.example.model.MerchantUpiConfig.lockedPayableAmountUsdCents(SubscriptionPlanTier.STARTER, BillingCycle.ONE_MONTH))
+        assertEquals(5999, com.example.model.MerchantUpiConfig.lockedPayableAmountUsdCents(SubscriptionPlanTier.PRO_BUNDLE, BillingCycle.ONE_YEAR))
 
         assertEquals(
             com.example.model.UpiPaymentCallbackStatus.SUCCESS,
@@ -622,10 +633,10 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun `CompliancePolicies exposes complete PG disclosures with locked merchant details`() {
+    fun `CompliancePolicies exposes complete PG disclosures without wrong personal UPI details`() {
         val docs = listOf(
             com.example.model.CompliancePolicies.privacyPolicy(),
-            com.example.model.CompliancePolicies.termsOfUse(),
+            com.example.model.CompliancePolicies.termsOfUse(region = PricingRegion.INDIA_INR),
             com.example.model.CompliancePolicies.refundAndCancellation(),
             com.example.model.CompliancePolicies.digitalDeliveryPolicy(),
             com.example.model.CompliancePolicies.contactAndSupport()
@@ -633,25 +644,28 @@ class ExampleUnitTest {
         assertEquals(5, docs.size)
         docs.forEach { doc ->
             assertTrue(doc.title.isNotBlank())
-            assertTrue(doc.body.contains("Mr PRAVENDRA KUMAR"))
+            assertTrue(doc.body.contains("Sudhir Singh (UtsavBhasha Studio)"))
             assertTrue(doc.body.contains("sudhirsinghmiholiya@gmail.com"))
             assertTrue(doc.body.contains("UtsavBhasha Studio"))
             assertFalse(doc.body.contains("Auto-Pay", ignoreCase = true))
+            assertFalse(doc.body.contains("PRAVENDRA", ignoreCase = true))
+            assertFalse(doc.body.contains("9454174724"))
         }
 
         val privacy = docs[0].body
-        assertTrue(privacy.contains("9454174724@ybl"))
+        assertTrue(privacy.contains("Dodo Payments"))
 
-        val terms = docs[1].body
+        val termsInr = docs[1].body
         listOf("₹99", "₹129", "₹159", "₹199", "₹249", "₹399", "₹799", "₹1,199").forEach { rate ->
-            assertTrue("Missing rate $rate in Terms", terms.contains(rate))
+            assertTrue("Missing rate $rate in India Terms", termsInr.contains(rate))
         }
+        assertFalse("India Terms must not expose USD prices", termsInr.contains("$59.99"))
+        assertFalse("India Terms must not expose USD prices", termsInr.contains("$2.99"))
 
         val refund = docs[2].body
         assertTrue(refund.contains("NON-REFUNDABLE"))
         assertTrue(refund.contains("NO cancel button"))
-        assertTrue(refund.contains("PhonePe / UPI app's Mandates"))
-        assertTrue(refund.contains("9454174724@ybl"))
+        assertTrue(refund.contains("Dodo Payments"))
 
         val delivery = docs[3].body
         assertTrue(delivery.contains("No Physical Shipping"))
@@ -990,18 +1004,20 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun `dual market Global USD pricing is half of 120yr competitors and routes India vs Global accurately`() {
-        // India & value markets stay on INR
+    fun `dual market Global USD pricing is half of 120yr competitors and routes strictly by country`() {
+        // India & value-market countries stay on INR regardless of app UI language
         assertEquals(PricingRegion.INDIA_INR, PricingRegion.detectDefault("IN", StudioLanguage.ENGLISH))
         assertEquals(PricingRegion.INDIA_INR, PricingRegion.detectDefault("NP", StudioLanguage.ENGLISH))
         assertEquals(PricingRegion.INDIA_INR, PricingRegion.detectDefault("BD", StudioLanguage.BENGALI))
         assertEquals(PricingRegion.INDIA_INR, PricingRegion.detectDefault("ID", StudioLanguage.INDONESIAN))
         assertEquals(PricingRegion.INDIA_INR, PricingRegion.detectDefault("", StudioLanguage.HINDI))
 
-        // Tier-1 / Global languages route to USD
+        // Strong-currency countries strictly route to USD even if user browses in Hindi
         assertEquals(PricingRegion.GLOBAL_USD, PricingRegion.detectDefault("US", StudioLanguage.ENGLISH))
+        assertEquals(PricingRegion.GLOBAL_USD, PricingRegion.detectDefault("US", StudioLanguage.HINDI))
         assertEquals(PricingRegion.GLOBAL_USD, PricingRegion.detectDefault("GB", StudioLanguage.ENGLISH))
         assertEquals(PricingRegion.GLOBAL_USD, PricingRegion.detectDefault("AE", StudioLanguage.ARABIC))
+        assertEquals(PricingRegion.GLOBAL_USD, PricingRegion.detectDefault("", StudioLanguage.ENGLISH))
         assertEquals(PricingRegion.GLOBAL_USD, PricingRegion.detectDefault("", StudioLanguage.SPANISH))
         assertEquals(PricingRegion.GLOBAL_USD, PricingRegion.detectDefault("", StudioLanguage.FRENCH))
 
@@ -1026,7 +1042,7 @@ class ExampleUnitTest {
         assertEquals("$12.99", SubscriptionCatalog.quoteFor(SubscriptionPlanTier.STANDARD, BillingCycle.THREE_MONTHS, PricingRegion.GLOBAL_USD).displayPrimaryPrice)
         assertEquals("$39.99", SubscriptionCatalog.quoteFor(SubscriptionPlanTier.STANDARD, BillingCycle.ONE_YEAR, PricingRegion.GLOBAL_USD).displayPrimaryPrice)
 
-        // Pro Ultimate USD ($7.99 / $17.99 / $59.99 — exactly 2x cheaper than $120/yr competitors)
+        // Pro Ultimate USD ($7.99 / $17.99 / $59.99 — 2x cheaper than $120/yr competitors)
         assertEquals("$7.99", SubscriptionCatalog.quoteFor(SubscriptionPlanTier.PRO_BUNDLE, BillingCycle.ONE_MONTH, PricingRegion.GLOBAL_USD).displayPrimaryPrice)
         assertEquals("$17.99", SubscriptionCatalog.quoteFor(SubscriptionPlanTier.PRO_BUNDLE, BillingCycle.THREE_MONTHS, PricingRegion.GLOBAL_USD).displayPrimaryPrice)
         val usdProYearly = SubscriptionCatalog.quoteFor(SubscriptionPlanTier.PRO_BUNDLE, BillingCycle.ONE_YEAR, PricingRegion.GLOBAL_USD)
@@ -1034,10 +1050,11 @@ class ExampleUnitTest {
         assertEquals(5999, usdProYearly.totalPayableUsdCents)
         assertEquals("$5.00/mo", usdProYearly.effectiveMonthlyLabel)
 
-        // Compliance Terms include both India INR and Global USD disclosures
-        val termsBody = com.example.model.CompliancePolicies.termsOfUse().body
+        // Strict Single-Market Terms Isolation: Global USD Terms NEVER expose ₹ INR prices
+        val usdTermsBody = com.example.model.CompliancePolicies.termsOfUse(region = PricingRegion.GLOBAL_USD).body
         listOf("$2.99", "$3.99", "$8.99", "$24.99", "$5.99", "$12.99", "$39.99", "$7.99", "$17.99", "$59.99").forEach { usdRate ->
-            assertTrue("Missing USD rate $usdRate in Terms", termsBody.contains(usdRate))
+            assertTrue("Missing USD rate $usdRate in Global Terms", usdTermsBody.contains(usdRate))
         }
+        assertFalse("Global USD Terms must never expose INR symbol", usdTermsBody.contains("₹"))
     }
 }

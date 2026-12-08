@@ -126,7 +126,7 @@ data class UserAccountDoc(
             microPackRemainingExports = 0,
             trialEndMillis = if (tier == SubscriptionPlanTier.TRIAL_297) periodEndMillis else 0L,
             mandateReference = mandateReference,
-            mandateProvider = "UPI / PhonePe",
+            mandateProvider = com.example.model.MerchantUpiConfig.PAYMENT_PROVIDER,
             autoVerified = tier != SubscriptionPlanTier.FREE,
             renewalTier = if (renewalTier == SubscriptionPlanTier.FREE) SubscriptionCatalog.defaultRenewalTierFor(tier) else renewalTier,
             renewalCycle = BillingCycle.THREE_MONTHS,

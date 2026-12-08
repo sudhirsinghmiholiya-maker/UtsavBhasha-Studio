@@ -2,6 +2,7 @@ package com.example.billing
 
 import com.example.model.ActiveSubscriptionState
 import com.example.model.BillingCycle
+import com.example.model.MerchantUpiConfig
 import com.example.model.PlanPricingQuote
 import com.example.model.SubscriptionCatalog
 import com.example.model.SubscriptionPlanTier
@@ -46,7 +47,7 @@ object AutoPaySubscriptionManager {
         tier: SubscriptionPlanTier,
         selectedCycle: BillingCycle = defaultBillingCycle,
         nowMillis: Long = System.currentTimeMillis(),
-        mandateProvider: String = "UPI / PhonePe"
+        mandateProvider: String = MerchantUpiConfig.PAYMENT_PROVIDER
     ): ActiveSubscriptionState = SubscriptionManager.initiateSubscription(
         tier = tier,
         selectedCycle = selectedCycle,

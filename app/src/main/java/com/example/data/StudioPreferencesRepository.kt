@@ -36,8 +36,8 @@ private val Context.studioDataStore by preferencesDataStore(name = "utsav_bhasha
 data class StudioPreferences(
     val languageCode: String = "hi",
     val isProUnlocked: Boolean = false,
-    val upiId: String = MerchantUpiConfig.LOCKED_UPI_ID,
-    val upiMerchantName: String = MerchantUpiConfig.LOCKED_MERCHANT_NAME,
+    val upiId: String = MerchantUpiConfig.PAYMENT_PROVIDER,
+    val upiMerchantName: String = MerchantUpiConfig.MERCHANT_NAME,
     val savedShopName: String = "",
     val savedPhone: String = "",
     val savedAddress: String = "",
@@ -94,8 +94,8 @@ class StudioPreferencesRepository(private val context: Context) {
         StudioPreferences(
             languageCode = prefs[Keys.LANGUAGE] ?: "hi",
             isProUnlocked = effectivePro,
-            upiId = MerchantUpiConfig.LOCKED_UPI_ID,
-            upiMerchantName = MerchantUpiConfig.LOCKED_MERCHANT_NAME,
+            upiId = MerchantUpiConfig.PAYMENT_PROVIDER,
+            upiMerchantName = MerchantUpiConfig.MERCHANT_NAME,
             savedShopName = prefs[Keys.SHOP_NAME] ?: "",
             savedPhone = prefs[Keys.PHONE] ?: "",
             savedAddress = prefs[Keys.ADDRESS] ?: "",
@@ -168,7 +168,7 @@ class StudioPreferencesRepository(private val context: Context) {
         tier: SubscriptionPlanTier,
         cycle: BillingCycle = SubscriptionManager.DEFAULT_BILLING_CYCLE,
         nowMillis: Long = System.currentTimeMillis(),
-        mandateProvider: String = "UPI / PhonePe"
+        mandateProvider: String = MerchantUpiConfig.PAYMENT_PROVIDER
     ): ActiveSubscriptionState {
         val newState = SubscriptionManager.initiateSubscription(
             tier = tier,
@@ -272,10 +272,9 @@ class StudioPreferencesRepository(private val context: Context) {
     }
 
     suspend fun updateUpiDetails(upiId: String, merchantName: String) {
-        // Merchant UPI details are permanently locked to prevent tampering.
         context.studioDataStore.edit { prefs ->
-            prefs[Keys.UPI_ID] = MerchantUpiConfig.LOCKED_UPI_ID
-            prefs[Keys.UPI_MERCHANT] = MerchantUpiConfig.LOCKED_MERCHANT_NAME
+            prefs[Keys.UPI_ID] = MerchantUpiConfig.PAYMENT_PROVIDER
+            prefs[Keys.UPI_MERCHANT] = MerchantUpiConfig.MERCHANT_NAME
         }
     }
 
@@ -399,7 +398,7 @@ class StudioPreferencesRepository(private val context: Context) {
                     microPackRemainingExports = obj.optInt("microPackRemainingExports", 5).coerceIn(0, 5),
                     trialEndMillis = obj.optLong("trialEndMillis", defaultTrialEnd),
                     mandateReference = obj.optString("mandateReference", ""),
-                    mandateProvider = obj.optString("mandateProvider", "UPI / PhonePe"),
+                    mandateProvider = obj.optString("mandateProvider", MerchantUpiConfig.PAYMENT_PROVIDER),
                     autoVerified = obj.optBoolean("autoVerified", tier != SubscriptionPlanTier.FREE),
                     renewalTier = renewalTier,
                     renewalCycle = renewalCycle,
@@ -656,7 +655,7 @@ class StudioPreferencesRepository(private val context: Context) {
                                 nextBillingAtMillis = obj.optLong("nextBillingAtMillis", 0L),
                                 lastRolledOverAtMillis = obj.optLong("lastRolledOverAtMillis", 0L),
                                 cycleCount = obj.optInt("cycleCount", 1).coerceAtLeast(1),
-                                provider = obj.optString("provider", "UPI / PhonePe")
+                                provider = obj.optString("provider", MerchantUpiConfig.PAYMENT_PROVIDER)
                             )
                         )
                     }

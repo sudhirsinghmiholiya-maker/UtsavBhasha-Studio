@@ -72,6 +72,7 @@ import com.example.ui.ComplianceDocType
 import com.example.ui.components.ActiveSubscriptionStatusCard
 import com.example.ui.components.DemoPlanSwitcherCard
 import com.example.ui.components.MultiTierPricingSection
+import com.example.ui.components.detectDevicePricingRegion
 
 @Composable
 fun InfoComplianceScreen(
@@ -107,6 +108,10 @@ fun InfoComplianceScreen(
     modifier: Modifier = Modifier
 ) {
     val strings = selectedLanguage.uiStrings()
+    val context = LocalContext.current
+    val detectedRegion = selectedPricingRegion ?: remember(context, selectedLanguage) {
+        detectDevicePricingRegion(context, selectedLanguage)
+    }
 
     var nameInput by remember(accountDisplayName) { mutableStateOf(accountDisplayName) }
     var phoneInput by remember(accountPhoneNumber) { mutableStateOf(accountPhoneNumber) }
@@ -274,21 +279,22 @@ fun InfoComplianceScreen(
             }
         }
 
-        // 1. Active Plan & PhonePe / UPI Mandate Card
+        // 1. Active Plan & Subscription Status Card
         ActiveSubscriptionStatusCard(
             selectedLanguage = selectedLanguage,
             isProUnlocked = isProUnlocked,
             upiId = upiId,
             activeSubscription = activeSubscription,
+            pricingRegion = detectedRegion,
             onShowMessage = onShowMessage
         )
 
-        // 2. Duration Switcher + India (INR) / Global (USD) Dual Pricing + Super-App Comparison
+        // 2. Duration Switcher + Auto-Detected Single Market Pricing + Super-App Comparison
         MultiTierPricingSection(
             activeSubscription = activeSubscription,
             selectedBillingCycle = selectedBillingCycle,
             selectedLanguage = selectedLanguage,
-            selectedPricingRegion = selectedPricingRegion,
+            selectedPricingRegion = detectedRegion,
             onSelectPricingRegion = onSelectPricingRegion,
             onSelectBillingCycle = onSelectBillingCycle,
             onActivatePlanImmediate = onActivatePlanImmediate
@@ -439,7 +445,7 @@ fun InfoComplianceScreen(
         ComplianceRowCard(
             icon = Icons.Default.Description,
             title = "Terms & Conditions",
-            subtitle = "India (INR) & Global (USD) plan pricing, permitted rights & merchant terms",
+            subtitle = "Local plan pricing, permitted poster rights & merchant terms",
             tag = "terms_of_use_row",
             onClick = { onOpenComplianceDoc(ComplianceDocType.TERMS_OF_USE) }
         )
@@ -552,6 +558,7 @@ fun InfoComplianceScreen(
         ComplianceDocDialog(
             docType = activeComplianceDoc,
             upiId = upiId,
+            pricingRegion = detectedRegion,
             onCopyPolicy = { label ->
                 onShowMessage("$label copied to clipboard.")
             },
@@ -615,13 +622,14 @@ private fun ComplianceRowCard(
 private fun ComplianceDocDialog(
     docType: ComplianceDocType,
     upiId: String,
+    pricingRegion: PricingRegion,
     onCopyPolicy: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val policy = when (docType) {
         ComplianceDocType.PRIVACY_POLICY -> CompliancePolicies.privacyPolicy(upiId)
-        ComplianceDocType.TERMS_OF_USE -> CompliancePolicies.termsOfUse(upiId)
+        ComplianceDocType.TERMS_OF_USE -> CompliancePolicies.termsOfUse(upiId, pricingRegion)
         ComplianceDocType.REFUND_CANCELLATION -> CompliancePolicies.refundAndCancellation(upiId)
         ComplianceDocType.DIGITAL_DELIVERY -> CompliancePolicies.digitalDeliveryPolicy()
         ComplianceDocType.HELP_SUPPORT -> CompliancePolicies.contactAndSupport(upiId)

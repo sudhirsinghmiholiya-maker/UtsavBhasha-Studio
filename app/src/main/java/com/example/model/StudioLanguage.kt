@@ -24,10 +24,11 @@ enum class StudioLanguage(
     @FontRes val fontRes: Int,
     val fontFamily: FontFamily,
     val classicFontFamily: FontFamily = fontFamily,
-    val isRtl: Boolean = false
+    val isRtl: Boolean = false,
+    val isInternational: Boolean = false
 ) {
     HINDI("hi", "Hindi", "हिन्दी", "शुभ", R.font.noto_sans_devanagari, NotoDevanagariFamily),
-    ENGLISH("en", "English", "English", "Aa", R.font.noto_sans, NotoSansFamily, PlayfairDisplayFamily),
+    ENGLISH("en", "English", "English", "Aa", R.font.noto_sans, NotoSansFamily, PlayfairDisplayFamily, isInternational = true),
     MARATHI("mr", "Marathi", "मराठी", "शुभ", R.font.noto_sans_devanagari, NotoDevanagariFamily),
     BENGALI("bn", "Bengali", "বাংলা", "শুভ", R.font.noto_sans_bengali, NotoBengaliFamily),
     TAMIL("ta", "Tamil", "தமிழ்", "வாழ்க", R.font.noto_sans_tamil, NotoTamilFamily),
@@ -38,13 +39,19 @@ enum class StudioLanguage(
     PUNJABI("pa", "Punjabi", "ਪੰਜਾਬੀ", "ਸ਼ੁਭ", R.font.noto_sans_gurmukhi, NotoGurmukhiFamily),
     ODIA("or", "Odia", "ଓଡ଼ିଆ", "ଶୁଭ", R.font.noto_sans_oriya, NotoOriyaFamily),
     ASSAMESE("as", "Assamese", "অসমীয়া", "শুভ", R.font.noto_sans_bengali, NotoBengaliFamily),
-    SPANISH("es", "Spanish", "Español", "Hola", R.font.noto_sans, NotoSansFamily, PlayfairDisplayFamily),
-    ARABIC("ar", "Arabic", "العربية", "أهلاً", R.font.noto_sans_arabic, NotoArabicFamily, isRtl = true),
-    FRENCH("fr", "French", "Français", "Salut", R.font.noto_sans, NotoSansFamily, PlayfairDisplayFamily),
-    PORTUGUESE("pt", "Portuguese", "Português", "Olá", R.font.noto_sans, NotoSansFamily, PlayfairDisplayFamily),
-    INDONESIAN("id", "Indonesian", "Bahasa Indonesia", "Halo", R.font.noto_sans, NotoSansFamily, PlayfairDisplayFamily);
+    SPANISH("es", "Spanish", "Español", "Hola", R.font.noto_sans, NotoSansFamily, PlayfairDisplayFamily, isInternational = true),
+    ARABIC("ar", "Arabic", "العربية", "أهلاً", R.font.noto_sans_arabic, NotoArabicFamily, isRtl = true, isInternational = true),
+    FRENCH("fr", "French", "Français", "Salut", R.font.noto_sans, NotoSansFamily, PlayfairDisplayFamily, isInternational = true),
+    PORTUGUESE("pt", "Portuguese", "Português", "Olá", R.font.noto_sans, NotoSansFamily, PlayfairDisplayFamily, isInternational = true),
+    INDONESIAN("id", "Indonesian", "Bahasa Indonesia", "Halo", R.font.noto_sans, NotoSansFamily, PlayfairDisplayFamily, isInternational = true);
 
     companion object {
+        val indianLanguages: List<StudioLanguage>
+            get() = entries.filter { !it.isInternational }
+
+        val internationalLanguages: List<StudioLanguage>
+            get() = entries.filter { it.isInternational }
+
         fun fromCode(code: String?): StudioLanguage =
             entries.firstOrNull { it.code == code } ?: HINDI
     }

@@ -3,6 +3,7 @@ package com.example.billing
 import com.example.data.StudioPreferencesRepository
 import com.example.model.ActiveSubscriptionState
 import com.example.model.BillingCycle
+import com.example.model.MerchantUpiConfig
 import com.example.model.PlanPricingQuote
 import com.example.model.SubscriptionCatalog
 import com.example.model.SubscriptionPlanTier
@@ -29,7 +30,7 @@ data class RecurringMandateRecord(
     val nextBillingAtMillis: Long,
     val lastRolledOverAtMillis: Long = 0L,
     val cycleCount: Int = 1,
-    val provider: String = "UPI / PhonePe"
+    val provider: String = MerchantUpiConfig.PAYMENT_PROVIDER
 )
 
 /**
@@ -54,7 +55,7 @@ class SubscriptionManager(
         tier: SubscriptionPlanTier,
         selectedCycle: BillingCycle = DEFAULT_BILLING_CYCLE,
         nowMillis: Long = System.currentTimeMillis(),
-        mandateProvider: String = "UPI / PhonePe"
+        mandateProvider: String = MerchantUpiConfig.PAYMENT_PROVIDER
     ): ActiveSubscriptionState {
         return preferencesRepository.initiatePlan(
             tier = tier,
@@ -122,7 +123,7 @@ class SubscriptionManager(
             tier: SubscriptionPlanTier,
             selectedCycle: BillingCycle = DEFAULT_BILLING_CYCLE,
             nowMillis: Long = System.currentTimeMillis(),
-            mandateProvider: String = "UPI / PhonePe"
+            mandateProvider: String = MerchantUpiConfig.PAYMENT_PROVIDER
         ): ActiveSubscriptionState {
             return SubscriptionCatalog.activateSubscription(
                 tier = tier,

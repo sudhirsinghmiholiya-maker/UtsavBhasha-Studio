@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import com.example.model.ActiveSubscriptionState
 import com.example.model.BillingCycle
 import com.example.model.CompliancePolicies
+import com.example.model.PricingRegion
 import com.example.model.StudioLanguage
 import com.example.model.SubscriptionPlanTier
 import com.example.model.uiStrings
@@ -79,6 +80,7 @@ fun InfoComplianceScreen(
     upiId: String,
     activeSubscription: ActiveSubscriptionState,
     selectedBillingCycle: BillingCycle,
+    selectedPricingRegion: PricingRegion? = null,
     activeComplianceDoc: ComplianceDocType?,
     welcomeSoundEnabled: Boolean = true,
     occasionRemindersEnabled: Boolean = false,
@@ -91,7 +93,8 @@ fun InfoComplianceScreen(
     onSaveCloudProfile: (displayName: String, phoneNumber: String, shopName: String, address: String) -> Unit = { _, _, _, _ -> },
     onSignOut: () -> Unit = {},
     onSelectBillingCycle: (BillingCycle) -> Unit,
-    onActivatePlanImmediate: (SubscriptionPlanTier, BillingCycle) -> Unit,
+    onSelectPricingRegion: (PricingRegion) -> Unit = {},
+    onActivatePlanImmediate: (SubscriptionPlanTier, BillingCycle, PricingRegion) -> Unit,
     onDemoSwitchPlan: (SubscriptionPlanTier, BillingCycle) -> Unit,
     onToggleWelcomeSound: (Boolean) -> Unit = {},
     onReplayWelcomeSound: () -> Unit = {},
@@ -280,10 +283,13 @@ fun InfoComplianceScreen(
             onShowMessage = onShowMessage
         )
 
-        // 2. Duration Switcher (1 महीना | 3 महीने | 1 साल) + All 5 Plans + 5-Day Trial
+        // 2. Duration Switcher + India (INR) / Global (USD) Dual Pricing + Super-App Comparison
         MultiTierPricingSection(
             activeSubscription = activeSubscription,
             selectedBillingCycle = selectedBillingCycle,
+            selectedLanguage = selectedLanguage,
+            selectedPricingRegion = selectedPricingRegion,
+            onSelectPricingRegion = onSelectPricingRegion,
             onSelectBillingCycle = onSelectBillingCycle,
             onActivatePlanImmediate = onActivatePlanImmediate
         )
@@ -409,7 +415,7 @@ fun InfoComplianceScreen(
         ComplianceRowCard(
             icon = Icons.Default.Translate,
             title = "${strings.chooseLanguage} (${selectedLanguage.nativeName})",
-            subtitle = "Switch between all 12 Indian languages with bundled Noto scripts",
+            subtitle = "Switch between all 17 Indian & Global languages (incl. RTL Arabic) with bundled fonts",
             tag = "info_language_row",
             onClick = onOpenLanguageSheet
         )
@@ -433,7 +439,7 @@ fun InfoComplianceScreen(
         ComplianceRowCard(
             icon = Icons.Default.Description,
             title = "Terms & Conditions",
-            subtitle = "INR plan pricing, permitted poster rights & merchant terms",
+            subtitle = "India (INR) & Global (USD) plan pricing, permitted rights & merchant terms",
             tag = "terms_of_use_row",
             onClick = { onOpenComplianceDoc(ComplianceDocType.TERMS_OF_USE) }
         )

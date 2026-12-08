@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.ActiveSubscriptionState
 import com.example.model.BillingCycle
+import com.example.model.PricingRegion
 import com.example.model.StudioLanguage
 import com.example.model.SubscriptionPlanTier
 import com.example.model.uiStrings
@@ -175,8 +176,10 @@ fun ProUnlockSheet(
     upiId: String,
     activeSubscription: ActiveSubscriptionState,
     selectedBillingCycle: BillingCycle,
+    selectedPricingRegion: PricingRegion? = null,
     onSelectBillingCycle: (BillingCycle) -> Unit,
-    onActivatePlan: (SubscriptionPlanTier, BillingCycle) -> Unit,
+    onSelectPricingRegion: (PricingRegion) -> Unit = {},
+    onActivatePlan: (SubscriptionPlanTier, BillingCycle, PricingRegion) -> Unit,
     onDemoSwitchPlan: (SubscriptionPlanTier, BillingCycle) -> Unit,
     onShowMessage: (String) -> Unit,
     onDismiss: () -> Unit
@@ -236,9 +239,12 @@ fun ProUnlockSheet(
             MultiTierPricingSection(
                 activeSubscription = activeSubscription,
                 selectedBillingCycle = selectedBillingCycle,
+                selectedLanguage = selectedLanguage,
+                selectedPricingRegion = selectedPricingRegion,
+                onSelectPricingRegion = onSelectPricingRegion,
                 onSelectBillingCycle = onSelectBillingCycle,
-                onActivatePlanImmediate = { tier, cycle ->
-                    onActivatePlan(tier, cycle)
+                onActivatePlanImmediate = { tier, cycle, region ->
+                    onActivatePlan(tier, cycle, region)
                 }
             )
 

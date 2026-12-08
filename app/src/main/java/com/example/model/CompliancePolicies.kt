@@ -56,21 +56,27 @@ object CompliancePolicies {
                 Support Email: $SUPPORT_EMAIL
 
                 1. Acceptance & Scope
-                By downloading or using $MERCHANT_BRAND, you agree to these Terms & Conditions. The app provides digital poster design templates, 12 Indian language fonts, Brand Kit tools, and multi-poster export features for personal and small-business promotional use.
+                By downloading or using $MERCHANT_BRAND, you agree to these Terms & Conditions. The app provides 83+ digital poster templates (festivals + global business packs), 17 Indian & Global language fonts (including RTL Arabic), on-device Background Remover, QR sticker tools, Animated HD MP4 Reels export, Brand Kit tools, and multi-poster export features for personal and business promotional use.
 
-                2. Subscription Plans & Transparent Pricing (INR)
-                • Free Mode: ₹0 — Preview and export standard posters with a small badge and non-intrusive bottom banner.
-                • 5-Day Ultimate Trial: ₹99 upfront for 5 full days of Pro Ultimate access (Ad-Free, Bulk Create 3–10, Custom 2160px HD, 4-Shop Brand Kit), continuing into Pro Ultimate 3-Month plan (₹399) unless cancelled beforehand.
-                • Starter: ₹129 (1 Month) | ₹199 (3 Months) | ₹399 (1 Year) — Watermark-free HD PNG/JPG, 75+ templates, Magic Remix (with bottom banner ad).
-                • Standard: ₹159 (1 Month) | ₹249 (3 Months) | ₹799 (1 Year) — Starter features + 100% Ad-Free + 4-Shop Brand Kit Switcher + Unlimited Drafts.
-                • Pro Ultimate: ₹199 (1 Month) | ₹399 (3 Months) | ₹1,199 (1 Year) — Standard features + Bulk Create (3–10 posters) + Custom 2160px HD export.
-                All prices are listed in Indian Rupees (INR). Once a plan is purchased or activated, there is no in-app cancellation and no refund; future renewals can only be stopped directly via your PhonePe / UPI app Mandates section. Merchant UPI: $upiId.
+                2. Subscription Plans & Dual-Market Pricing (India INR & Global USD)
+                India & Value Markets (INR):
+                • Free Mode: ₹0 — Export standard posters with a small badge and non-intrusive bottom banner.
+                • 5-Day Ultimate Trial: ₹99 upfront for 5 full days of Pro Ultimate access (Ad-Free, Bulk Create 3–10, Custom 2160px HD, 30fps HD Reels, 4-Shop Brand Kit), continuing into Pro Ultimate 3-Month plan (₹399) unless cancelled beforehand.
+                • Starter: ₹129 (1 Month) | ₹199 (3 Months) | ₹399 (1 Year) — Watermark-free HD PNG/JPG, 83+ templates, BG Remover & QR Sticker (with bottom banner ad).
+                • Standard: ₹159 (1 Month) | ₹249 (3 Months) | ₹799 (1 Year) — Starter features + 100% Ad-Free + 30fps Animated MP4 Reels + 4-Shop Brand Kit Switcher + Unlimited Drafts.
+                • Pro Ultimate: ₹199 (1 Month) | ₹399 (3 Months) | ₹1,199 (1 Year) — Standard features + Bulk Create (3–10 posters) + Custom 2160px Ultra-HD export.
+                Global Markets (USD — 50% Lower Than $120/yr Global Competitors):
+                • 5-Day Ultimate Trial: $2.99 upfront → $17.99 / 3 Months Pro Ultimate.
+                • Starter: $3.99 (1 Month) | $8.99 (3 Months) | $24.99 (1 Year).
+                • Standard: $5.99 (1 Month) | $12.99 (3 Months) | $39.99 (1 Year).
+                • Pro Ultimate: $7.99 (1 Month) | $17.99 (3 Months) | $59.99 (1 Year — 50% lower than $120/yr design tools).
+                Once a plan is purchased or activated, there is no in-app cancellation and no refund; future renewals can only be stopped directly via your PhonePe / UPI app Mandates section or Google Play Subscriptions. Merchant UPI: $upiId.
 
                 3. User Content & Acceptable Use
                 You are solely responsible for logos, images, business phone numbers, and offer claims placed in your posters. Content that is unlawful, defamatory, deceptive, or infringes third-party trademarks/copyrights is prohibited.
 
                 4. Intellectual Property
-                App software, UI, bundled templates, and design layouts remain the property of $MERCHANT_BRAND ($PROPRIETOR_NAME). You receive a non-exclusive license to share exported posters for personal greetings and legitimate business marketing.
+                App software, UI, bundled templates, and design layouts remain the property of $MERCHANT_BRAND ($PROPRIETOR_NAME). You receive a non-exclusive license to share exported posters and MP4 Reels for personal greetings and legitimate business marketing.
 
                 5. Limitation of Liability & Governing Law
                 These terms are governed by the laws of India. Any dispute shall be subject to the jurisdiction of competent courts in India. For support or compliance queries, contact $SUPPORT_EMAIL.
@@ -92,7 +98,7 @@ object CompliancePolicies {
                 • To stop future recurring renewals before the next billing date, you must directly cancel your recurring mandate inside your PhonePe / UPI app's Mandates / Subscriptions section. Only when you directly cancel the mandate in your UPI / PhonePe app will future renewals stop.
 
                 2. Strict No-Refund Policy
-                • $MERCHANT_BRAND provides instant digital software unlocks (watermark removal, Ad-Free studio, Brand Kit, Bulk Create). Once a plan or pack is purchased or activated, ALL SALES ARE FINAL AND NON-REFUNDABLE.
+                • $MERCHANT_BRAND provides instant digital software unlocks (watermark removal, Ad-Free studio, 30fps HD Reels, Brand Kit, Bulk Create). Once a plan or pack is purchased or activated, ALL SALES ARE FINAL AND NON-REFUNDABLE.
 
                 3. Technical Activation Assistance
                 • If funds were debited at $upiId and your plan failed to unlock inside the app, email $SUPPORT_EMAIL with your Transaction Reference ID, UTR number, and payment screenshot within 7 days for technical activation support.
@@ -112,8 +118,8 @@ object CompliancePolicies {
                 $MERCHANT_BRAND is a 100% digital Android mobile application. There are no physical goods, printed posters, or courier shipments.
 
                 2. Instant Digital Fulfillment
-                • Upon successful payment confirmation or trial activation, all entitled features (watermark-free HD PNG/JPG downloads, Ad-Free experience, Brand Kit auto-apply, and Bulk Create 3–10 poster generation) are unlocked immediately inside the app.
-                • Exported posters are generated instantaneously on-device and saved directly to your phone's Pictures/$MERCHANT_BRAND directory or shared directly to WhatsApp and social apps.
+                • Upon successful payment confirmation or trial activation, all entitled features (watermark-free HD PNG/JPG downloads, 30fps MP4 Reels, Ad-Free experience, Brand Kit auto-apply, and Bulk Create 3–10 poster generation) are unlocked immediately inside the app.
+                • Exported posters and MP4 videos are generated instantaneously on-device and saved directly to your phone's Pictures/$MERCHANT_BRAND or Movies/$MERCHANT_BRAND directory or shared directly to WhatsApp, Instagram Reels, and social apps.
 
                 3. Delays or Activation Issues
                 In case payment is debited and your plan status does not update immediately inside the "जानकारी व प्रो" tab, please contact $SUPPORT_EMAIL with your transaction reference / UTR ID. Activation issues are resolved within 24 business hours.
@@ -133,11 +139,12 @@ object CompliancePolicies {
                 Response SLA: Within 24–48 business hours
 
                 Quick Start Guide:
-                • Switch Languages: Tap any of the 12 Indian languages at the top of the Templates screen (Hindi, English, Marathi, Bengali, Tamil, Telugu, Gujarati, Kannada, Malayalam, Punjabi, Odia, Assamese).
+                • Switch Languages: Tap any of the 17 languages at the top of the Templates screen (11 Indian regional languages, English, Spanish, Arabic RTL, French, Portuguese, and Indonesian).
+                • 1-Click BG Remover & QR Sticker: Upload any product/person photo in Studio and tap BG Remove, or add a WhatsApp/Shop link QR Sticker and drag or pinch-zoom on the canvas.
+                • Animated Reels Export: Pick Festive Sparkle, Confetti, Zoom Glow, or Slide Reveal and export a 30fps HD MP4 Reel for WhatsApp Status or Instagram Reels.
                 • Bulk Create: Tap "Bulk Create (एक साथ कई पोस्टर)" on the Templates screen to select 3–10 festivals/occasions, auto-apply your Brand Kit, and download or share all ready-made posters.
                 • Save Brand Kit: Define your primary & secondary colors, font style, shop info, and logo in the Brand Kit tab for 1-tap branding everywhere.
-                • AI Text & Fun Shayari: Choose a tone (including Fun & Shayari) or tap one of 27+ festival Quick Presets in Studio.
-                • Plans & Renewals: Pick 1 महीना, 3 महीने, or 1 साल in Info & Pro and complete secure UPI payment. Once activated, plans are non-refundable and cannot be cancelled inside the app; manage or cancel future renewals directly from your PhonePe / UPI app's Mandates section.
+                • Plans & Renewals: Switch between India (INR) & Global (USD) pricing, pick 1 Month, 3 Months, or 1 Year in Info & Pro, and complete secure payment. Once activated, plans are non-refundable and cannot be cancelled inside the app; manage or cancel future renewals directly from your PhonePe / UPI app's Mandates section.
             """.trimIndent()
         )
 }

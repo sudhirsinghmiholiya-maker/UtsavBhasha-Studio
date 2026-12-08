@@ -39,6 +39,7 @@ import com.example.model.PosterFontStyle
 import com.example.model.PosterTemplate
 import com.example.model.PosterTextScale
 import com.example.model.PosterThemes
+import com.example.model.PricingRegion
 import com.example.model.SavedPosterDraft
 import com.example.model.ShopBusinessType
 import com.example.model.StudioLanguage
@@ -134,6 +135,7 @@ data class StudioUiState(
     val showBulkCreateDialog: Boolean = false,
     val showWelcomeGreeting: Boolean = true,
     val selectedBillingCycle: BillingCycle = BillingCycle.THREE_MONTHS,
+    val selectedPricingRegion: PricingRegion? = null,
     val planActivatedNotice: ActiveSubscriptionState? = null,
     val pendingPlanMandate: PendingPlanMandate? = null,
     val activeComplianceDoc: ComplianceDocType? = null,
@@ -144,7 +146,8 @@ data class StudioUiState(
 
 data class PendingPlanMandate(
     val tier: SubscriptionPlanTier,
-    val cycle: BillingCycle
+    val cycle: BillingCycle,
+    val region: PricingRegion = PricingRegion.INDIA_INR
 )
 
 internal data class RemixRecipe(
@@ -1706,14 +1709,25 @@ class StudioViewModel @JvmOverloads constructor(
         _uiState.update { it.copy(selectedBillingCycle = cycle) }
     }
 
+    fun selectPricingRegion(region: PricingRegion) {
+        _uiState.update { it.copy(selectedPricingRegion = region) }
+    }
+
     fun requestPlanActivation(
         tier: SubscriptionPlanTier,
-        cycle: BillingCycle = _uiState.value.selectedBillingCycle
+        cycle: BillingCycle = _uiState.value.selectedBillingCycle,
+        region: PricingRegion = _uiState.value.selectedPricingRegion
+            ?: PricingRegion.detectDefault(language = _uiState.value.selectedLanguage)
     ) {
         if (tier == SubscriptionPlanTier.FREE) {
             activateSubscriptionPlan(tier = tier, cycle = cycle, isDemoSwitch = false)
         } else {
-            _uiState.update { it.copy(pendingPlanMandate = PendingPlanMandate(tier, cycle)) }
+            _uiState.update {
+                it.copy(
+                    selectedPricingRegion = region,
+                    pendingPlanMandate = PendingPlanMandate(tier, cycle, region)
+                )
+            }
         }
     }
 

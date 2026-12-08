@@ -74,10 +74,12 @@ import com.example.model.ActiveSubscriptionState
 import com.example.model.BillingCycle
 import com.example.model.MerchantUpiConfig
 import com.example.model.PlanPricingQuote
+import com.example.model.PricingRegion
 import com.example.model.StudioLanguage
 import com.example.model.SubscriptionCatalog
 import com.example.model.SubscriptionPlanTier
 import com.example.model.UpiPaymentCallbackStatus
+import java.util.Locale
 
 @Composable
 fun ActiveSubscriptionStatusCard(
@@ -289,13 +291,26 @@ fun ActiveSubscriptionStatusCard(
 fun MultiTierPricingSection(
     activeSubscription: ActiveSubscriptionState,
     selectedBillingCycle: BillingCycle,
+    selectedLanguage: StudioLanguage = StudioLanguage.HINDI,
+    selectedPricingRegion: PricingRegion? = null,
+    onSelectPricingRegion: (PricingRegion) -> Unit = {},
     onSelectBillingCycle: (BillingCycle) -> Unit,
-    onActivatePlanImmediate: (SubscriptionPlanTier, BillingCycle) -> Unit,
+    onActivatePlanImmediate: (SubscriptionPlanTier, BillingCycle, PricingRegion) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val previewStartMillis = remember(activeSubscription.activatedAtMillis) {
         System.currentTimeMillis()
     }
+    var localRegionFallback by remember(selectedLanguage) {
+        mutableStateOf(
+            PricingRegion.detectDefault(
+                countryCode = Locale.getDefault().country,
+                language = selectedLanguage
+            )
+        )
+    }
+    val activeRegion = selectedPricingRegion ?: localRegionFallback
+    val isGlobalUsd = activeRegion == PricingRegion.GLOBAL_USD
 
     Card(
         shape = RoundedCornerShape(18.dp),
@@ -311,18 +326,94 @@ fun MultiTierPricingSection(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
-                    text = "अपना प्लान और अवधि चुनें",
+                    text = if (isGlobalUsd) {
+                        "Choose Your Global Plan & Billing Cycle"
+                    } else {
+                        "अपना प्लान और अवधि चुनें"
+                    },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "तुरंत सक्रियण • सभी भारतीय त्योहार, Brand Kit और HD एक्सपोर्ट",
+                    text = if (isGlobalUsd) {
+                        "Half the price of $120/yr design tools • 83 Templates, 17 Languages (RTL), BG Remover, QR & 30fps HD Reels"
+                    } else {
+                        "तुरंत सक्रियण • 83 टेम्पलेट, 17 भाषाएँ (RTL), Free BG Remover, QR व 30fps HD Reels"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
-            // Duration Switcher at Top: "1 महीना" | "3 महीने" | "1 साल" (highlighted 50% savings)
+            // Dual-Market Switcher: India & Value Markets (₹ INR) vs Global Markets ($ USD)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("pricing_region_switcher"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PricingRegion.entries.forEach { region ->
+                    val selected = region == activeRegion
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.secondary
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                        },
+                        border = BorderStroke(
+                            width = if (selected) 1.5.dp else 1.dp,
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.secondary
+                            } else {
+                                MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                            }
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("pricing_region_${region.id}")
+                            .clickable {
+                                localRegionFallback = region
+                                onSelectPricingRegion(region)
+                            }
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text(
+                                text = region.shortLabel,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.onSecondary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                maxLines = 1
+                            )
+                            Text(
+                                text = if (region == PricingRegion.INDIA_INR) {
+                                    "भारत व Asia/Value Markets"
+                                } else {
+                                    "2x Cheaper vs $120/yr Pro"
+                                },
+                                fontSize = 9.sp,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.onSecondary.copy(alpha = 0.88f)
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Duration Switcher at Top: "1 महीना" / "1 Month" | "3 महीने" / "3 Months" | "1 साल" / "1 Year"
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -357,7 +448,7 @@ fun MultiTierPricingSection(
                             verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             Text(
-                                text = cycle.label,
+                                text = if (isGlobalUsd) cycle.englishLabel else cycle.label,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp,
                                 textAlign = TextAlign.Center,
@@ -373,7 +464,7 @@ fun MultiTierPricingSection(
                                     shape = RoundedCornerShape(50)
                                 ) {
                                     Text(
-                                        text = "सबसे फ़ायदेमंद • 50% तक बचत",
+                                        text = if (isGlobalUsd) "Best Value • Save ~50%" else "सबसे फ़ायदेमंद • 50% तक बचत",
                                         fontSize = 9.sp,
                                         lineHeight = 11.sp,
                                         fontWeight = FontWeight.ExtraBold,
@@ -384,7 +475,11 @@ fun MultiTierPricingSection(
                                 }
                             } else {
                                 Text(
-                                    text = if (cycle == BillingCycle.ONE_MONTH) "+30 दिन" else "+90 दिन",
+                                    text = if (isGlobalUsd) {
+                                        "+${cycle.days} days"
+                                    } else {
+                                        if (cycle == BillingCycle.ONE_MONTH) "+30 दिन" else "+90 दिन"
+                                    },
                                     fontSize = 10.sp,
                                     color = if (selected) {
                                         MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
@@ -407,7 +502,11 @@ fun MultiTierPricingSection(
                     .testTag("plan_comparison_strip")
             ) {
                 Text(
-                    text = "अंतर समझें: Free (ऐड+वॉटरमार्क) → Starter (₹129+, वॉटरमार्क-फ्री) → Standard (₹159+, Ad-Free + 4-Shop Kit) → Pro Ultimate (₹199+, Bulk + 2160px)",
+                    text = if (isGlobalUsd) {
+                        "Compare Tiers: Free ($0) → Starter ($3.99+, No Watermark) → Standard ($5.99+, Ad-Free + Reels + 4 Brands) → Pro Ultimate ($7.99+, Bulk 10x + 2160px HD)"
+                    } else {
+                        "अंतर समझें: Free (ऐड+वॉटरमार्क) → Starter (₹129+, वॉटरमार्क-फ्री) → Standard (₹159+, Ad-Free + Reels + 4-Shop Kit) → Pro Ultimate (₹199+, Bulk + 2160px)"
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -416,14 +515,18 @@ fun MultiTierPricingSection(
                 )
             }
 
+            // Competitor Comparison Matrix: Why No Poster/Video App Beats UtsavBhasha
+            SuperAppComparisonCard(isGlobalUsd = isGlobalUsd)
+
             // Free Mode Card so users always see what's free + what's upgraded in paid tiers
             FreeModeOverviewCard(
                 isCurrentFree = activeSubscription.activeTier == SubscriptionPlanTier.FREE ||
-                    !activeSubscription.isProAccessActive()
+                    !activeSubscription.isProAccessActive(),
+                pricingRegion = activeRegion
             )
 
             SubscriptionPlanTier.paidTiers.forEach { tier ->
-                val quote = SubscriptionCatalog.quoteFor(tier, selectedBillingCycle)
+                val quote = SubscriptionCatalog.quoteFor(tier, selectedBillingCycle, activeRegion)
                 val periodEndMillis = SubscriptionCatalog.computePeriodEndMillis(
                     tier = tier,
                     selectedCycle = quote.effectiveCycle,
@@ -439,8 +542,150 @@ fun MultiTierPricingSection(
                     previewStartMillis = previewStartMillis,
                     periodEndMillis = periodEndMillis,
                     isCurrentActive = isCurrentTier,
-                    onActivateClick = { onActivatePlanImmediate(tier, quote.effectiveCycle) }
+                    onActivateClick = {
+                        onActivatePlanImmediate(tier, quote.effectiveCycle, activeRegion)
+                    }
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SuperAppComparisonCard(isGlobalUsd: Boolean) {
+    val rows = remember(isGlobalUsd) {
+        if (isGlobalUsd) {
+            listOf(
+                Triple("Templates + Global Pack", "83 Built-In ✓", "Indian only / Paid"),
+                Triple("17 Languages + Arabic RTL", "Bundled Fonts ✓", "No Indic / RTL"),
+                Triple("1-Click BG Remover", "Free On-Device ✓", "$120/yr Pro Only"),
+                Triple("Drag/Zoom QR Sticker", "1-Tap Pinch ✓", "External App"),
+                Triple("Animated MP4 Reels", "30fps 5.5Mbps ✓", "Watermarked / Paid"),
+                Triple("Bulk 10x + 4 Brand Kits", "1-Tap Auto ✓", "Manual 1-by-1"),
+                Triple("Yearly Cost", "$24.99–$59.99 ✓", "$120+ / year")
+            )
+        } else {
+            listOf(
+                Triple("83 टेम्पलेट + Global पैक", "83 शामिल ✓", "सीमित / पेड"),
+                Triple("17 भाषाएँ + अरबी RTL", "सभी फ़ॉन्ट फ्री ✓", "3–10 भाषाएँ"),
+                Triple("1-Click BG Remover", "मुफ़्त On-Device ✓", "$120/yr में अलग"),
+                Triple("Drag/Zoom QR स्टीकर", "1-टैप पिंच/ड्रैग ✓", "मैनुअल अपलोड"),
+                Triple("Animated MP4 Reels", "30fps Full HD ✓", "बैनर ऐड / बेसिक"),
+                Triple("Bulk 10x + 4-Shop Kit", "1-टैप बैच ✓", "महंगा Add-on"),
+                Triple("सालाना कीमत", "₹399–₹1,199 ✓", "₹2,500–₹9,900/yr")
+            )
+        }
+    }
+
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f)
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("super_app_comparison_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isGlobalUsd) {
+                        "Why UtsavBhasha Beats $120/yr Apps"
+                    } else {
+                        "क्वालिटी व फीचर तुलना (3 ऐप्स एक साथ)"
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Surface(
+                    color = Color(0xFF15803D),
+                    shape = RoundedCornerShape(50)
+                ) {
+                    Text(
+                        text = if (isGlobalUsd) "2x Lower Cost" else "#1 Super-App",
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                        RoundedCornerShape(8.dp)
+                    )
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isGlobalUsd) "Feature" else "फीचर",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1.35f)
+                )
+                Text(
+                    text = "UtsavBhasha",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = if (isGlobalUsd) "Others" else "अन्य ऐप्स",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.weight(0.95f)
+                )
+            }
+
+            rows.forEachIndexed { idx, (feature, ours, theirs) ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = feature,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1.35f)
+                    )
+                    Text(
+                        text = ours,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF15803D),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = theirs,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.weight(0.95f)
+                    )
+                }
+                if (idx < rows.lastIndex) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.16f))
+                }
             }
         }
     }
@@ -449,11 +694,17 @@ fun MultiTierPricingSection(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FreeModeOverviewCard(
-    isCurrentFree: Boolean
+    isCurrentFree: Boolean,
+    pricingRegion: PricingRegion
 ) {
-    val freeQuote = remember {
-        SubscriptionCatalog.quoteFor(SubscriptionPlanTier.FREE, BillingCycle.ONE_MONTH)
+    val freeQuote = remember(pricingRegion) {
+        SubscriptionCatalog.quoteFor(
+            tier = SubscriptionPlanTier.FREE,
+            selectedCycle = BillingCycle.ONE_MONTH,
+            region = pricingRegion
+        )
     }
+    val isGlobal = pricingRegion == PricingRegion.GLOBAL_USD
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
@@ -477,26 +728,31 @@ private fun FreeModeOverviewCard(
                 verticalAlignment = Alignment.Top
             ) {
                 Column(modifier = Modifier.weight(1f)) {
+                    val activeTag = if (isCurrentFree) {
+                        if (isGlobal) " (Active)" else " (सक्रिय)"
+                    } else {
+                        ""
+                    }
                     Text(
-                        text = freeQuote.tier.title + if (isCurrentFree) " (सक्रिय)" else "",
+                        text = (if (isGlobal) freeQuote.tier.globalTitle else freeQuote.tier.title) + activeTag,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = freeQuote.tier.subtitle,
+                        text = if (isGlobal) freeQuote.tier.globalSubtitle else freeQuote.tier.subtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        text = "₹0",
+                        text = freeQuote.displayPrimaryPrice,
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.secondary
                     )
                     Text(
-                        text = "हमेशा फ्री",
+                        text = if (isGlobal) "Free Forever" else "हमेशा फ्री",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -596,6 +852,7 @@ private fun PlanPricingCard(
 ) {
     val startDateStr = SubscriptionCatalog.formatDate(previewStartMillis)
     val endDateStr = SubscriptionCatalog.formatDate(periodEndMillis)
+    val isGlobal = quote.pricingRegion == PricingRegion.GLOBAL_USD
     val isHighlighted = tier == SubscriptionPlanTier.STANDARD ||
         tier == SubscriptionPlanTier.PRO_BUNDLE ||
         tier == SubscriptionPlanTier.TRIAL_297
@@ -636,12 +893,12 @@ private fun PlanPricingCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = tier.title,
+                        text = if (isGlobal) tier.globalTitle else tier.title,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = tier.subtitle,
+                        text = if (isGlobal) tier.globalSubtitle else tier.subtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -651,11 +908,7 @@ private fun PlanPricingCard(
 
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        text = if (tier == SubscriptionPlanTier.TRIAL_297) {
-                            "₹99 आज"
-                        } else {
-                            SubscriptionCatalog.formatInr(quote.totalPayableInr)
-                        },
+                        text = quote.displayPrimaryPrice,
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.primary
@@ -735,8 +988,12 @@ private fun PlanPricingCard(
                         modifier = Modifier.size(15.dp)
                     )
                     Text(
-                        text = when (tier) {
-                            SubscriptionPlanTier.TRIAL_297 ->
+                        text = when {
+                            isGlobal && tier == SubscriptionPlanTier.TRIAL_297 ->
+                                "5-Day Trial ($startDateStr – $endDateStr • $2.99) → Renews 3M Pro Ultimate ($17.99)"
+                            isGlobal ->
+                                "Valid: $startDateStr to $endDateStr (${quote.effectiveCycle.englishLabel})"
+                            tier == SubscriptionPlanTier.TRIAL_297 ->
                                 "आज 5-Day Trial ($startDateStr – $endDateStr • ₹99) → 5 दिन बाद 3 महीने Pro Ultimate (₹399)"
                             else ->
                                 "वैधता: $startDateStr से $endDateStr (${quote.effectiveCycle.label})"
@@ -759,10 +1016,11 @@ private fun PlanPricingCard(
                     .testTag("activate_plan_${tier.id}")
             ) {
                 Text(
-                    text = if (isCurrentActive) {
-                        "सक्रिय प्लान (Active) ✓"
-                    } else {
-                        "पेमेंट करें / प्लान चालू करें (${if (tier == SubscriptionPlanTier.TRIAL_297) "₹99 आज" else SubscriptionCatalog.formatInr(quote.totalPayableInr)})"
+                    text = when {
+                        isCurrentActive && isGlobal -> "Active Plan ✓"
+                        isCurrentActive -> "सक्रिय प्लान (Active) ✓"
+                        isGlobal -> "Unlock Plan (${quote.displayButtonPrice})"
+                        else -> "पेमेंट करें / प्लान चालू करें (${quote.displayButtonPrice})"
                     },
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold
@@ -945,15 +1203,19 @@ fun buildPlanUpiPaymentIntent(
 fun PlanUpiPaymentDialog(
     tier: SubscriptionPlanTier,
     cycle: BillingCycle,
+    pricingRegion: PricingRegion = PricingRegion.INDIA_INR,
     onPaymentVerified: (SubscriptionPlanTier, BillingCycle) -> Unit,
     onShowMessage: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val quote = remember(tier, cycle) { SubscriptionCatalog.quoteFor(tier, cycle) }
+    val quote = remember(tier, cycle, pricingRegion) {
+        SubscriptionCatalog.quoteFor(tier, cycle, pricingRegion)
+    }
     val txnRef = remember(tier, cycle) { MerchantUpiConfig.generateTransactionRef(tier) }
     var statusNote by remember(tier, cycle) { mutableStateOf<String?>(null) }
     val isTrialTier = tier == SubscriptionPlanTier.TRIAL_297
+    val isGlobalUsd = pricingRegion == PricingRegion.GLOBAL_USD
     val isFreeTrialStart = quote.dueTodayInr == 0
 
     val upiLauncher = rememberLauncherForActivityResult(
@@ -994,10 +1256,11 @@ fun PlanUpiPaymentDialog(
                     tint = Color(0xFF15803D)
                 )
                 Text(
-                    text = if (isTrialTier) {
-                        "5-Day Ultimate Trial (₹99)"
-                    } else {
-                        "सुरक्षित UPI पेमेंट"
+                    text = when {
+                        isGlobalUsd && isTrialTier -> "5-Day Ultimate Trial (${SubscriptionCatalog.formatUsdCents(quote.dueTodayUsdCents)})"
+                        isGlobalUsd -> "Global Checkout (${SubscriptionCatalog.formatUsdCents(quote.dueTodayUsdCents)})"
+                        isTrialTier -> "5-Day Ultimate Trial (₹99)"
+                        else -> "सुरक्षित UPI पेमेंट"
                     },
                     fontWeight = FontWeight.Bold
                 )
@@ -1024,25 +1287,44 @@ fun PlanUpiPaymentDialog(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = tier.title,
+                                text = if (isGlobalUsd) tier.globalTitle else tier.title,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = if (isTrialTier) {
-                                    "आज ₹99 (5 दिन Ultimate) → फिर ₹399 / 3 महीने"
-                                } else {
-                                    quote.effectiveCycle.label
+                                text = when {
+                                    isGlobalUsd && isTrialTier ->
+                                        "${SubscriptionCatalog.formatUsdCents(quote.dueTodayUsdCents)} today (5 days) → $17.99 / 3M"
+                                    isGlobalUsd ->
+                                        "${quote.effectiveCycle.englishLabel} • 50% off vs $120/yr Pro"
+                                    isTrialTier ->
+                                        "आज ₹99 (5 दिन Ultimate) → फिर ₹399 / 3 महीने"
+                                    else -> quote.effectiveCycle.label
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Text(
-                            text = if (isTrialTier) "₹99 आज" else SubscriptionCatalog.formatInr(quote.dueTodayInr),
+                            text = quote.displayButtonPrice,
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+
+                if (isGlobalUsd) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Global USD Mode (${SubscriptionCatalog.formatUsdCents(quote.dueTodayUsdCents)} • Eq. ${SubscriptionCatalog.formatInr(quote.dueTodayInr)} INR). International Google Play Billing / Cards supported on Play release; verify via Merchant UPI / International Remittance below.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(10.dp)
                         )
                     }
                 }

@@ -647,6 +647,7 @@ fun UtsavBhashaApp(
                                     upiId = state.preferences.upiId,
                                     activeSubscription = state.preferences.activeSubscription,
                                     selectedBillingCycle = state.selectedBillingCycle,
+                                    selectedPricingRegion = state.selectedPricingRegion,
                                     activeComplianceDoc = state.activeComplianceDoc,
                                     welcomeSoundEnabled = state.preferences.welcomeSoundEnabled,
                                     occasionRemindersEnabled = state.preferences.occasionRemindersEnabled,
@@ -659,8 +660,9 @@ fun UtsavBhashaApp(
                                     onSaveCloudProfile = viewModel::updateCloudAccountProfile,
                                     onSignOut = onSignOut,
                                     onSelectBillingCycle = viewModel::selectBillingCycle,
-                                    onActivatePlanImmediate = { tier, cycle ->
-                                        viewModel.requestPlanActivation(tier, cycle)
+                                    onSelectPricingRegion = viewModel::selectPricingRegion,
+                                    onActivatePlanImmediate = { tier, cycle, region ->
+                                        viewModel.requestPlanActivation(tier, cycle, region)
                                     },
                                     onDemoSwitchPlan = { tier, cycle ->
                                         viewModel.activateSubscriptionPlan(tier, cycle, isDemoSwitch = true)
@@ -764,9 +766,11 @@ fun UtsavBhashaApp(
             upiId = state.preferences.upiId,
             activeSubscription = state.preferences.activeSubscription,
             selectedBillingCycle = state.selectedBillingCycle,
+            selectedPricingRegion = state.selectedPricingRegion,
             onSelectBillingCycle = viewModel::selectBillingCycle,
-            onActivatePlan = { tier, cycle ->
-                viewModel.requestPlanActivation(tier, cycle)
+            onSelectPricingRegion = viewModel::selectPricingRegion,
+            onActivatePlan = { tier, cycle, region ->
+                viewModel.requestPlanActivation(tier, cycle, region)
             },
             onDemoSwitchPlan = { tier, cycle ->
                 viewModel.activateSubscriptionPlan(tier, cycle, isDemoSwitch = true)
@@ -780,6 +784,7 @@ fun UtsavBhashaApp(
         PlanUpiPaymentDialog(
             tier = pending.tier,
             cycle = pending.cycle,
+            pricingRegion = pending.region,
             onPaymentVerified = { _, _ ->
                 viewModel.confirmPendingPlanMandate()
             },

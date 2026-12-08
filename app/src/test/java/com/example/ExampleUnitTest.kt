@@ -15,6 +15,7 @@ import com.example.model.PosterDraft
 import com.example.model.PosterFontStyle
 import com.example.model.PosterTextScale
 import com.example.model.PosterThemes
+import com.example.model.PricingRegion
 import com.example.model.StudioLanguage
 import com.example.model.SubscriptionCatalog
 import com.example.model.SubscriptionPlanTier
@@ -985,6 +986,58 @@ class ExampleUnitTest {
             assertTrue("Height $h out of range", h in 512..1280)
             assertEquals("Width $w not multiple of 16", 0, w % 16)
             assertEquals("Height $h not multiple of 16", 0, h % 16)
+        }
+    }
+
+    @Test
+    fun `dual market Global USD pricing is half of 120yr competitors and routes India vs Global accurately`() {
+        // India & value markets stay on INR
+        assertEquals(PricingRegion.INDIA_INR, PricingRegion.detectDefault("IN", StudioLanguage.ENGLISH))
+        assertEquals(PricingRegion.INDIA_INR, PricingRegion.detectDefault("NP", StudioLanguage.ENGLISH))
+        assertEquals(PricingRegion.INDIA_INR, PricingRegion.detectDefault("BD", StudioLanguage.BENGALI))
+        assertEquals(PricingRegion.INDIA_INR, PricingRegion.detectDefault("ID", StudioLanguage.INDONESIAN))
+        assertEquals(PricingRegion.INDIA_INR, PricingRegion.detectDefault("", StudioLanguage.HINDI))
+
+        // Tier-1 / Global languages route to USD
+        assertEquals(PricingRegion.GLOBAL_USD, PricingRegion.detectDefault("US", StudioLanguage.ENGLISH))
+        assertEquals(PricingRegion.GLOBAL_USD, PricingRegion.detectDefault("GB", StudioLanguage.ENGLISH))
+        assertEquals(PricingRegion.GLOBAL_USD, PricingRegion.detectDefault("AE", StudioLanguage.ARABIC))
+        assertEquals(PricingRegion.GLOBAL_USD, PricingRegion.detectDefault("", StudioLanguage.SPANISH))
+        assertEquals(PricingRegion.GLOBAL_USD, PricingRegion.detectDefault("", StudioLanguage.FRENCH))
+
+        // Trial USD ($2.99 today -> $17.99 / 3M Pro Ultimate)
+        val usdTrial = SubscriptionCatalog.quoteFor(
+            SubscriptionPlanTier.TRIAL_297,
+            BillingCycle.ONE_MONTH,
+            PricingRegion.GLOBAL_USD
+        )
+        assertEquals(PricingRegion.GLOBAL_USD, usdTrial.pricingRegion)
+        assertEquals(299, usdTrial.dueTodayUsdCents)
+        assertEquals(1799, usdTrial.totalPayableUsdCents)
+        assertEquals("$2.99 today", usdTrial.displayPrimaryPrice)
+
+        // Starter USD ($3.99 / $8.99 / $24.99)
+        assertEquals("$3.99", SubscriptionCatalog.quoteFor(SubscriptionPlanTier.STARTER, BillingCycle.ONE_MONTH, PricingRegion.GLOBAL_USD).displayPrimaryPrice)
+        assertEquals("$8.99", SubscriptionCatalog.quoteFor(SubscriptionPlanTier.STARTER, BillingCycle.THREE_MONTHS, PricingRegion.GLOBAL_USD).displayPrimaryPrice)
+        assertEquals("$24.99", SubscriptionCatalog.quoteFor(SubscriptionPlanTier.STARTER, BillingCycle.ONE_YEAR, PricingRegion.GLOBAL_USD).displayPrimaryPrice)
+
+        // Standard USD ($5.99 / $12.99 / $39.99)
+        assertEquals("$5.99", SubscriptionCatalog.quoteFor(SubscriptionPlanTier.STANDARD, BillingCycle.ONE_MONTH, PricingRegion.GLOBAL_USD).displayPrimaryPrice)
+        assertEquals("$12.99", SubscriptionCatalog.quoteFor(SubscriptionPlanTier.STANDARD, BillingCycle.THREE_MONTHS, PricingRegion.GLOBAL_USD).displayPrimaryPrice)
+        assertEquals("$39.99", SubscriptionCatalog.quoteFor(SubscriptionPlanTier.STANDARD, BillingCycle.ONE_YEAR, PricingRegion.GLOBAL_USD).displayPrimaryPrice)
+
+        // Pro Ultimate USD ($7.99 / $17.99 / $59.99 — exactly 2x cheaper than $120/yr competitors)
+        assertEquals("$7.99", SubscriptionCatalog.quoteFor(SubscriptionPlanTier.PRO_BUNDLE, BillingCycle.ONE_MONTH, PricingRegion.GLOBAL_USD).displayPrimaryPrice)
+        assertEquals("$17.99", SubscriptionCatalog.quoteFor(SubscriptionPlanTier.PRO_BUNDLE, BillingCycle.THREE_MONTHS, PricingRegion.GLOBAL_USD).displayPrimaryPrice)
+        val usdProYearly = SubscriptionCatalog.quoteFor(SubscriptionPlanTier.PRO_BUNDLE, BillingCycle.ONE_YEAR, PricingRegion.GLOBAL_USD)
+        assertEquals("$59.99", usdProYearly.displayPrimaryPrice)
+        assertEquals(5999, usdProYearly.totalPayableUsdCents)
+        assertEquals("$5.00/mo", usdProYearly.effectiveMonthlyLabel)
+
+        // Compliance Terms include both India INR and Global USD disclosures
+        val termsBody = com.example.model.CompliancePolicies.termsOfUse().body
+        listOf("$2.99", "$3.99", "$8.99", "$24.99", "$5.99", "$12.99", "$39.99", "$7.99", "$17.99", "$59.99").forEach { usdRate ->
+            assertTrue("Missing USD rate $usdRate in Terms", termsBody.contains(usdRate))
         }
     }
 }

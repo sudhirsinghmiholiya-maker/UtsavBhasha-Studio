@@ -47,10 +47,10 @@ data class VideoExportOutcome(
 object PosterVideoExporter {
 
     private const val MIME_TYPE = MediaFormat.MIMETYPE_VIDEO_AVC
-    private const val FPS = 24
+    private const val FPS = 30
     private const val DURATION_SECONDS = 5
     private const val TOTAL_FRAMES = FPS * DURATION_SECONDS
-    private const val BIT_RATE = 3_500_000
+    private const val BIT_RATE = 5_500_000
 
     fun exportAnimatedReel(
         context: Context,

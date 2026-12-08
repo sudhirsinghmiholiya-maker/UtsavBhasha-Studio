@@ -21,45 +21,111 @@ enum class BillingCycle(
     }
 }
 
+enum class PricingRegion(
+    val id: String,
+    val badgeLabel: String,
+    val shortLabel: String,
+    val currencyCode: String,
+    val currencySymbol: String
+) {
+    INDIA_INR(
+        id = "india_inr",
+        badgeLabel = "🇮🇳 India & Value Markets (₹ INR)",
+        shortLabel = "🇮🇳 India / ₹ INR",
+        currencyCode = "INR",
+        currencySymbol = "₹"
+    ),
+    GLOBAL_USD(
+        id = "global_usd",
+        badgeLabel = "🌍 Global Markets ($ USD)",
+        shortLabel = "🌍 Global / $ USD",
+        currencyCode = "USD",
+        currencySymbol = "$"
+    );
+
+    companion object {
+        private val VALUE_MARKET_COUNTRY_CODES = setOf(
+            "IN", "NP", "BD", "LK", "PK", "ID", "VN", "PH", "MM", "KH", "LA",
+            "NG", "KE", "TZ", "UG", "GH", "ZA", "ET", "EG"
+        )
+
+        private val VALUE_MARKET_LANGUAGE_CODES = setOf(
+            "hi", "mr", "bn", "ta", "te", "gu", "kn", "ml", "pa", "or", "as", "id"
+        )
+
+        fun detectDefault(
+            countryCode: String? = Locale.getDefault().country,
+            language: StudioLanguage = StudioLanguage.HINDI
+        ): PricingRegion {
+            val normalizedCountry = countryCode?.trim()?.uppercase(Locale.ENGLISH).orEmpty()
+            if (normalizedCountry in VALUE_MARKET_COUNTRY_CODES) {
+                return INDIA_INR
+            }
+            if (normalizedCountry.isNotEmpty() && language == StudioLanguage.ENGLISH) {
+                return GLOBAL_USD
+            }
+            if (language.code in VALUE_MARKET_LANGUAGE_CODES) {
+                return INDIA_INR
+            }
+            if (language.code in setOf("es", "ar", "fr", "pt")) {
+                return GLOBAL_USD
+            }
+            return INDIA_INR
+        }
+    }
+}
+
 enum class SubscriptionPlanTier(
     val id: String,
     val title: String,
+    val globalTitle: String,
     val subtitle: String,
+    val globalSubtitle: String,
     val isRecurring: Boolean,
     val supportsCycleSelector: Boolean
 ) {
     FREE(
         id = "free",
         title = "Free Mode",
-        subtitle = "75 टेम्पलेट व 12 भाषाएँ रोज़ फ्री • वॉटरमार्क + बॉटम बैनर ऐड",
+        globalTitle = "Free Starter",
+        subtitle = "83 टेम्पलेट व 17 भाषाएँ + Free BG Remover व QR • वॉटरमार्क + बैनर ऐड",
+        globalSubtitle = "83 templates, 17 languages (RTL), Free BG Remover & QR • Watermark + Banner Ad",
         isRecurring = false,
         supportsCycleSelector = false
     ),
     TRIAL_297(
         id = "trial_297",
         title = "5-Day Ultimate Trial",
-        subtitle = "आज ₹99 • 5 दिन सभी Ultimate फीचर्स + Bulk Create + Ad-Free",
+        globalTitle = "5-Day Ultimate Trial",
+        subtitle = "आज ₹99 • 5 दिन सभी Ultimate फीचर्स + Bulk Create + HD Reels + Ad-Free",
+        globalSubtitle = "Just $2.99 today • 5 days of full Ultimate Power + Bulk Create + 30fps HD Reels",
         isRecurring = true,
         supportsCycleSelector = false
     ),
     STARTER(
         id = "starter",
         title = "Starter",
-        subtitle = "वॉटरमार्क-फ्री HD + सभी 75 टेम्पलेट्स (बैनर ऐड सहित)",
+        globalTitle = "Creator Starter",
+        subtitle = "वॉटरमार्क-फ्री HD + 83 टेम्पलेट्स + BG Remover + QR स्टीकर (बैनर ऐड सहित)",
+        globalSubtitle = "Watermark-free HD + 83 templates + Free BG Remover + QR Sticker (with banner ad)",
         isRecurring = true,
         supportsCycleSelector = true
     ),
     STANDARD(
         id = "standard",
         title = "Standard (सबसे लोकप्रिय)",
-        subtitle = "100% Ad-Free + 4-Shop Brand Kit + अनलिमिटेड Drafts",
+        globalTitle = "Business Standard (Most Popular)",
+        subtitle = "100% Ad-Free + Animated 30fps HD Reels + 4-Shop Brand Kit + अनलिमिटेड Drafts",
+        globalSubtitle = "100% Ad-Free + Animated 30fps HD Reels + 4-Brand Kit Switcher + Unlimited Drafts",
         isRecurring = true,
         supportsCycleSelector = true
     ),
     PRO_BUNDLE(
         id = "pro_bundle",
         title = "Pro Ultimate (सबसे फ़ायदेमंद)",
-        subtitle = "100% Ad-Free + Bulk Create (3-10 पोस्टर) + Custom 2160px HD",
+        globalTitle = "Pro Ultimate (Save 50% vs $120/yr Apps)",
+        subtitle = "100% Ad-Free + Bulk Create (3-10) + 30fps HD Reels + Custom 2160px Print HD",
+        globalSubtitle = "All-in-One: Bulk Create (3-10), 30fps HD Reels, 2160px Print & 4-Brand Kit",
         isRecurring = true,
         supportsCycleSelector = true
     );
@@ -92,7 +158,14 @@ data class PlanPricingQuote(
     val postTrialBreakdownLabel: String = "",
     val watermarkStatusLabel: String = "",
     val adStatusLabel: String = "",
-    val keyHighlightLabel: String = ""
+    val keyHighlightLabel: String = "",
+    val pricingRegion: PricingRegion = PricingRegion.INDIA_INR,
+    val totalPayableUsdCents: Int = 0,
+    val dueTodayUsdCents: Int = 0,
+    val effectiveMonthlyUsdCents: Int = 0,
+    val displayPrimaryPrice: String = "",
+    val displayButtonPrice: String = "",
+    val competitorValueBadge: String = ""
 )
 
 data class ActiveSubscriptionState(
@@ -164,7 +237,41 @@ object SubscriptionCatalog {
         else -> 0
     }
 
-    fun quoteFor(tier: SubscriptionPlanTier, selectedCycle: BillingCycle): PlanPricingQuote {
+    fun quoteFor(
+        tier: SubscriptionPlanTier,
+        selectedCycle: BillingCycle,
+        region: PricingRegion = PricingRegion.INDIA_INR
+    ): PlanPricingQuote {
+        val usdTotalCents = when (tier) {
+            SubscriptionPlanTier.FREE -> 0
+            SubscriptionPlanTier.TRIAL_297 -> 1799
+            SubscriptionPlanTier.STARTER -> when (selectedCycle) {
+                BillingCycle.ONE_MONTH -> 399
+                BillingCycle.THREE_MONTHS -> 899
+                BillingCycle.ONE_YEAR -> 2499
+            }
+            SubscriptionPlanTier.STANDARD -> when (selectedCycle) {
+                BillingCycle.ONE_MONTH -> 599
+                BillingCycle.THREE_MONTHS -> 1299
+                BillingCycle.ONE_YEAR -> 3999
+            }
+            SubscriptionPlanTier.PRO_BUNDLE -> when (selectedCycle) {
+                BillingCycle.ONE_MONTH -> 799
+                BillingCycle.THREE_MONTHS -> 1799
+                BillingCycle.ONE_YEAR -> 5999
+            }
+        }
+        val usdDueTodayCents = if (tier == SubscriptionPlanTier.TRIAL_297) 299 else usdTotalCents
+
+        if (region == PricingRegion.GLOBAL_USD) {
+            return globalUsdQuoteFor(
+                tier = tier,
+                selectedCycle = selectedCycle,
+                totalUsdCents = usdTotalCents,
+                dueTodayUsdCents = usdDueTodayCents
+            )
+        }
+
         return when (tier) {
             SubscriptionPlanTier.FREE -> PlanPricingQuote(
                 tier = tier,
@@ -176,14 +283,21 @@ object SubscriptionCatalog {
                 discountBadge = "रोज़ाना फ्री इस्तेमाल",
                 autoPayTypeLabel = "हमेशा फ्री • कोई पेमेंट नहीं",
                 includedFeatures = listOf(
-                    "सभी 75 टेम्पलेट्स (इंगेजमेंट, शादी, सालगिरह, भक्ति व 8 दुकान श्रेणियाँ) फ्री",
-                    "सभी 12 भारतीय भाषाएँ + फ़ोटो, नाम, फ़ोन, ऑफर स्टैम्प व CTA पट्टी",
-                    "1-टैप साइज़ (9:16 Status, 1:1, 4:5, 16:9) + WhatsApp कैप्शन व शेयर",
+                    "सभी 83 टेम्पलेट्स (भारतीय उत्सव + Global Business Pack) और 17 भाषाएँ (अरबी RTL सहित) फ्री",
+                    "1-Click Free BG Remover (बिना सर्वर खर्च फ़ोटो कटआउट) + Drag/Zoom QR कोड स्टीकर",
+                    "1-टैप साइज़ (9:16 Reels, 1:1, 4:5, 16:9) + WhatsApp कैप्शन व डायरेक्ट शेयर",
                     "1 दुकान प्रोफ़ाइल व 3 Saved Drafts (वॉटरमार्क व बॉटम बैनर ऐड सहित)"
                 ),
                 watermarkStatusLabel = "छोटा वॉटरमार्क",
                 adStatusLabel = "बॉटम बैनर ऐड",
-                keyHighlightLabel = "1 प्रोफ़ाइल • 3 Drafts"
+                keyHighlightLabel = "1 प्रोफ़ाइल • 3 Drafts",
+                pricingRegion = PricingRegion.INDIA_INR,
+                totalPayableUsdCents = 0,
+                dueTodayUsdCents = 0,
+                effectiveMonthlyUsdCents = 0,
+                displayPrimaryPrice = "₹0",
+                displayButtonPrice = "₹0",
+                competitorValueBadge = "3 ऐप्स की पावर एक साथ"
             )
 
             SubscriptionPlanTier.TRIAL_297 -> PlanPricingQuote(
@@ -197,16 +311,23 @@ object SubscriptionCatalog {
                 autoPayTypeLabel = "5 दिन बाद 3 महीने Pro Ultimate (₹399)",
                 includedFeatures = listOf(
                     "आज 5-Day Trial ₹99 → 5 दिन बाद 3 महीने Pro Ultimate (₹399 • ₹133/माह)",
-                    "5 दिन सभी Ultimate फीचर्स: Bulk Create (3–10 पोस्टर) + Custom 2160px HD",
-                    "5 दिन 100% Ad-Free स्टूडियो + 4-Shop Brand Kit स्विचर + अनलिमिटेड Drafts",
-                    "सभी 75 टेम्पलेट्स, 12 भाषाएँ, वॉटरमार्क-फ्री HD और AI शायरी"
+                    "5 दिन सभी Ultimate फीचर्स: Bulk Create (3–10 पोस्टर) + Custom 2160px Print HD",
+                    "Animated 30fps HD MP4 Reels एक्सपोर्ट + Free BG Remover + Drag/Zoom QR स्टीकर",
+                    "100% Ad-Free स्टूडियो + 4-Shop Brand Kit + 83 टेम्पलेट्स + 17 भाषाएँ (RTL सहित)"
                 ),
                 trialDays = 5,
                 trialFeeLabel = "₹99 (5 दिन ट्रायल)",
                 postTrialBreakdownLabel = "5 दिन बाद 3 महीने Pro Ultimate (₹399)",
                 watermarkStatusLabel = "वॉटरमार्क-फ्री ✓",
                 adStatusLabel = "100% Ad-Free ✓",
-                keyHighlightLabel = "5 दिन पूरा Ultimate"
+                keyHighlightLabel = "5 दिन पूरा Ultimate",
+                pricingRegion = PricingRegion.INDIA_INR,
+                totalPayableUsdCents = usdTotalCents,
+                dueTodayUsdCents = usdDueTodayCents,
+                effectiveMonthlyUsdCents = 600,
+                displayPrimaryPrice = "₹99 आज",
+                displayButtonPrice = "₹99 आज",
+                competitorValueBadge = "30fps Reels + Bulk + 2160px"
             )
 
             SubscriptionPlanTier.STARTER -> {
@@ -226,6 +347,7 @@ object SubscriptionCatalog {
                     BillingCycle.THREE_MONTHS -> "पूरे 90 दिन अनलिमिटेड वॉटरमार्क-फ्री HD डाउनलोड (सिर्फ ₹66/माह • ₹188 बचत)"
                     BillingCycle.ONE_YEAR -> "पूरे 365 दिन अनलिमिटेड वॉटरमार्क-फ्री HD डाउनलोड (सिर्फ ₹33/माह • ₹1,149 बचत)"
                 }
+                val moUsd = Math.round(usdTotalCents.toFloat() / selectedCycle.months)
                 PlanPricingQuote(
                     tier = tier,
                     effectiveCycle = selectedCycle,
@@ -237,13 +359,20 @@ object SubscriptionCatalog {
                     autoPayTypeLabel = "${selectedCycle.label} (+${selectedCycle.days} दिन)",
                     includedFeatures = listOf(
                         cycleBenefitLine,
-                        "सभी 75 टेम्पलेट्स (इंगेजमेंट, शादी, सालगिरह, भक्ति व 8 दुकान श्रेणियाँ) + 12 भाषाएँ",
-                        "Magic Remix, Fun & Shayari AI कैप्शन, Offer Stamp व CTA पट्टी",
+                        "सभी 83 टेम्पलेट्स (भारतीय + Global Business Pack) व 17 भाषाएँ (RTL अरबी सहित)",
+                        "1-Click Free BG Remover + Drag/Zoom QR स्टीकर + Magic Remix & AI शायरी",
                         "1 दुकान Brand Kit + 10 Saved Drafts (बॉटम बैनर ऐड सहित)"
                     ),
                     watermarkStatusLabel = "वॉटरमार्क-फ्री ✓",
                     adStatusLabel = "बॉटम बैनर ऐड सहित",
-                    keyHighlightLabel = "1 प्रोफ़ाइल • 10 Drafts"
+                    keyHighlightLabel = "1 प्रोफ़ाइल • 10 Drafts",
+                    pricingRegion = PricingRegion.INDIA_INR,
+                    totalPayableUsdCents = usdTotalCents,
+                    dueTodayUsdCents = usdDueTodayCents,
+                    effectiveMonthlyUsdCents = moUsd,
+                    displayPrimaryPrice = formatInr(total),
+                    displayButtonPrice = formatInr(total),
+                    competitorValueBadge = "Global ₹129+ से शुरू"
                 )
             }
 
@@ -260,10 +389,11 @@ object SubscriptionCatalog {
                     BillingCycle.ONE_YEAR -> "सबसे लोकप्रिय • ₹1,109 बचत (58% छूट)"
                 }
                 val cycleBenefitLine = when (selectedCycle) {
-                    BillingCycle.ONE_MONTH -> "30 दिन 100% Ad-Free स्टूडियो (कोई बैनर ऐड नहीं) + अनलिमिटेड वॉटरमार्क-फ्री HD (₹159/माह)"
-                    BillingCycle.THREE_MONTHS -> "पूरे 90 दिन 100% Ad-Free (कोई बैनर ऐड नहीं • ₹83/माह • ₹228 बचत)"
-                    BillingCycle.ONE_YEAR -> "पूरे 365 दिन 100% Ad-Free + अनलिमिटेड HD (सिर्फ ₹67/माह • ₹1,109 बचत)"
+                    BillingCycle.ONE_MONTH -> "30 दिन 100% Ad-Free स्टूडियो + वॉटरमार्क-फ्री HD + Animated MP4 Reels (₹159/माह)"
+                    BillingCycle.THREE_MONTHS -> "पूरे 90 दिन 100% Ad-Free + Animated MP4 Reels (₹83/माह • ₹228 बचत)"
+                    BillingCycle.ONE_YEAR -> "पूरे 365 दिन 100% Ad-Free + Animated MP4 Reels (सिर्फ ₹67/माह • ₹1,109 बचत)"
                 }
+                val moUsd = Math.round(usdTotalCents.toFloat() / selectedCycle.months)
                 PlanPricingQuote(
                     tier = tier,
                     effectiveCycle = selectedCycle,
@@ -276,12 +406,19 @@ object SubscriptionCatalog {
                     includedFeatures = listOf(
                         cycleBenefitLine,
                         "Multi-Shop Brand Kit: 4 दुकानें/प्रोफ़ाइल सेव व 1-टैप ऑटो-अप्लाई (लोगो, रंग व फ़ॉन्ट)",
-                        "अनलिमिटेड Saved Drafts + सभी 75 टेम्पलेट्स, 12 भाषाएँ व AI कैप्शन",
-                        "Starter के सभी फीचर्स + बिना किसी बैनर ऐड का क्लीन अनुभव"
+                        "अनलिमिटेड Drafts + 83 टेम्पलेट्स + 17 भाषाएँ + 30fps HD Reels Video एक्सपोर्ट",
+                        "Free 1-Click BG Remover + Drag/Zoom QR स्टीकर + 100% Ad-Free अनुभव"
                     ),
                     watermarkStatusLabel = "वॉटरमार्क-फ्री ✓",
                     adStatusLabel = "100% Ad-Free ✓",
-                    keyHighlightLabel = "4-Shop Kit • अनलिमिटेड Drafts"
+                    keyHighlightLabel = "4-Shop Kit • HD Reels",
+                    pricingRegion = PricingRegion.INDIA_INR,
+                    totalPayableUsdCents = usdTotalCents,
+                    dueTodayUsdCents = usdDueTodayCents,
+                    effectiveMonthlyUsdCents = moUsd,
+                    displayPrimaryPrice = formatInr(total),
+                    displayButtonPrice = formatInr(total),
+                    competitorValueBadge = "4-Shop Kit + Reels"
                 )
             }
 
@@ -298,10 +435,11 @@ object SubscriptionCatalog {
                     BillingCycle.ONE_YEAR -> "सबसे फ़ायदेमंद • ₹1,189 बचत (50% छूट)"
                 }
                 val cycleBenefitLine = when (selectedCycle) {
-                    BillingCycle.ONE_MONTH -> "30 दिन पूरा Pro Ultimate: Standard के सभी फीचर्स + 100% Ad-Free + वॉटरमार्क-फ्री"
-                    BillingCycle.THREE_MONTHS -> "पूरे 90 दिन Bulk Create + Custom 2160px + 100% Ad-Free (सिर्फ ₹133/माह • 33% बचत)"
-                    BillingCycle.ONE_YEAR -> "पूरे 365 दिन Bulk Create + Custom 2160px + 100% Ad-Free (सिर्फ ₹100/माह • 50% बचत)"
+                    BillingCycle.ONE_MONTH -> "30 दिन पूरा Pro Ultimate: Bulk Create + Custom 2160px HD + 30fps MP4 Reels (₹199/माह)"
+                    BillingCycle.THREE_MONTHS -> "पूरे 90 दिन Bulk Create + Custom 2160px + 30fps MP4 Reels (₹133/माह • 33% बचत)"
+                    BillingCycle.ONE_YEAR -> "पूरे 365 दिन Bulk Create + Custom 2160px + 30fps MP4 Reels (₹100/माह • 50% बचत)"
                 }
+                val moUsd = Math.round(usdTotalCents.toFloat() / selectedCycle.months)
                 PlanPricingQuote(
                     tier = tier,
                     effectiveCycle = selectedCycle,
@@ -313,16 +451,252 @@ object SubscriptionCatalog {
                     autoPayTypeLabel = "${selectedCycle.label} (+${selectedCycle.days} दिन)",
                     includedFeatures = listOf(
                         cycleBenefitLine,
-                        "Bulk Create: एक साथ 3–10 त्योहार पोस्टर ऑटो-ब्रांडिंग के साथ तैयार व डाउनलोड",
-                        "Custom Print Size (2160px तक) — बैनर, पंपलेट व होर्डिंग प्रिंट क्वालिटी",
-                        "4-Shop Brand Kit स्विचर + अनलिमिटेड Drafts + सभी 75 टेम्पलेट्स"
+                        "Bulk Create: एक साथ 3–10 पोस्टर ऑटो-ब्रांडिंग के साथ तैयार व डाउनलोड",
+                        "Custom Print Size (2160px तक) + Animated 30fps HD MP4 Reels (WhatsApp/Insta)",
+                        "4-Shop Brand Kit + 1-Click BG Remover + QR स्टीकर + 83 टेम्पलेट्स + 17 भाषाएँ"
                     ),
                     watermarkStatusLabel = "वॉटरमार्क-फ्री ✓",
                     adStatusLabel = "100% Ad-Free ✓",
-                    keyHighlightLabel = "Bulk Create + 2160px HD"
+                    keyHighlightLabel = "Bulk + 2160px + Reels",
+                    pricingRegion = PricingRegion.INDIA_INR,
+                    totalPayableUsdCents = usdTotalCents,
+                    dueTodayUsdCents = usdDueTodayCents,
+                    effectiveMonthlyUsdCents = moUsd,
+                    displayPrimaryPrice = formatInr(total),
+                    displayButtonPrice = formatInr(total),
+                    competitorValueBadge = "3 ऐप्स से बेहतर क्वालिटी"
                 )
             }
         }
+    }
+
+    private fun globalUsdQuoteFor(
+        tier: SubscriptionPlanTier,
+        selectedCycle: BillingCycle,
+        totalUsdCents: Int,
+        dueTodayUsdCents: Int
+    ): PlanPricingQuote {
+        return when (tier) {
+            SubscriptionPlanTier.FREE -> PlanPricingQuote(
+                tier = tier,
+                effectiveCycle = BillingCycle.ONE_MONTH,
+                totalPayableInr = 0,
+                dueTodayInr = 0,
+                effectiveMonthlyInr = 0,
+                effectiveMonthlyLabel = "$0 / Free Forever",
+                discountBadge = "Daily Free Studio",
+                autoPayTypeLabel = "No card required",
+                includedFeatures = listOf(
+                    "All 83 Templates (Festivals + Global Business Pack) & 17 Languages (incl. Arabic RTL)",
+                    "1-Click Free On-Device BG Remover + Pinch/Drag QR Code Sticker",
+                    "1-Tap Formats (9:16 Reels, 1:1, 4:5, 16:9) + AI Captions & Direct Share",
+                    "1 Brand Profile & 3 Saved Drafts (includes subtle badge & banner ad)"
+                ),
+                watermarkStatusLabel = "Small Badge",
+                adStatusLabel = "Banner Ad",
+                keyHighlightLabel = "1 Profile • 3 Drafts",
+                pricingRegion = PricingRegion.GLOBAL_USD,
+                totalPayableUsdCents = 0,
+                dueTodayUsdCents = 0,
+                effectiveMonthlyUsdCents = 0,
+                displayPrimaryPrice = "$0",
+                displayButtonPrice = "$0",
+                competitorValueBadge = "All 4 Super-Tools Included"
+            )
+
+            SubscriptionPlanTier.TRIAL_297 -> PlanPricingQuote(
+                tier = tier,
+                effectiveCycle = BillingCycle.THREE_MONTHS,
+                totalPayableInr = 399,
+                dueTodayInr = 99,
+                effectiveMonthlyInr = 133,
+                effectiveMonthlyLabel = "$2.99 today • then $6.00/mo",
+                discountBadge = "5-Day Ultimate Trial • $2.99",
+                autoPayTypeLabel = "Renews at $17.99 / 3 Months",
+                includedFeatures = listOf(
+                    "5-Day Trial for $2.99 today → continues into 3M Pro Ultimate ($17.99 • $6.00/mo)",
+                    "Unlock Bulk Create (3–10 posters at once) + Custom 2160px Print-Grade HD",
+                    "30fps Animated H.264 MP4 Reels Export + 1-Click Free BG Remover + QR Sticker",
+                    "100% Ad-Free Studio + 4-Business Brand Kit + 83 Templates + 17 Languages (RTL)"
+                ),
+                trialDays = 5,
+                trialFeeLabel = "$2.99 (5-Day Trial)",
+                postTrialBreakdownLabel = "After 5 days: 3 Months Pro Ultimate ($17.99)",
+                watermarkStatusLabel = "Watermark-Free ✓",
+                adStatusLabel = "100% Ad-Free ✓",
+                keyHighlightLabel = "5-Day Full Ultimate",
+                pricingRegion = PricingRegion.GLOBAL_USD,
+                totalPayableUsdCents = totalUsdCents,
+                dueTodayUsdCents = dueTodayUsdCents,
+                effectiveMonthlyUsdCents = 600,
+                displayPrimaryPrice = "${formatUsdCents(dueTodayUsdCents)} today",
+                displayButtonPrice = "${formatUsdCents(dueTodayUsdCents)} today",
+                competitorValueBadge = "Save 50% vs $120/yr Pro"
+            )
+
+            SubscriptionPlanTier.STARTER -> {
+                val effectiveMoCents = Math.round(totalUsdCents.toFloat() / selectedCycle.months)
+                val badge = when (selectedCycle) {
+                    BillingCycle.ONE_MONTH -> "1 Month • Starter"
+                    BillingCycle.THREE_MONTHS -> "3 Months • Save 25% ($3.00/mo)"
+                    BillingCycle.ONE_YEAR -> "1 Year • Save 48% ($2.08/mo)"
+                }
+                val cycleLine = when (selectedCycle) {
+                    BillingCycle.ONE_MONTH -> "30 days unlimited watermark-free HD PNG & JPG downloads (${formatUsdCents(totalUsdCents)}/mo)"
+                    BillingCycle.THREE_MONTHS -> "90 days unlimited watermark-free HD exports (${formatUsdCents(effectiveMoCents)}/mo avg)"
+                    BillingCycle.ONE_YEAR -> "365 days unlimited watermark-free HD exports (just ${formatUsdCents(effectiveMoCents)}/mo)"
+                }
+                PlanPricingQuote(
+                    tier = tier,
+                    effectiveCycle = selectedCycle,
+                    totalPayableInr = when (selectedCycle) {
+                        BillingCycle.ONE_MONTH -> 129
+                        BillingCycle.THREE_MONTHS -> 199
+                        BillingCycle.ONE_YEAR -> 399
+                    },
+                    dueTodayInr = when (selectedCycle) {
+                        BillingCycle.ONE_MONTH -> 129
+                        BillingCycle.THREE_MONTHS -> 199
+                        BillingCycle.ONE_YEAR -> 399
+                    },
+                    effectiveMonthlyInr = when (selectedCycle) {
+                        BillingCycle.ONE_MONTH -> 129
+                        BillingCycle.THREE_MONTHS -> 66
+                        BillingCycle.ONE_YEAR -> 33
+                    },
+                    effectiveMonthlyLabel = "${formatUsdCents(effectiveMoCents)}/mo",
+                    discountBadge = badge,
+                    autoPayTypeLabel = "${selectedCycle.englishLabel} (+${selectedCycle.days} days)",
+                    includedFeatures = listOf(
+                        cycleLine,
+                        "All 83 Templates (Festivals + Global Business Pack) & 17 Languages (incl. Arabic RTL)",
+                        "1-Click Free BG Remover + Drag/Zoom QR Sticker + AI Copy & Offer Stamps",
+                        "1 Brand Kit Profile + 10 Saved Drafts (keeps bottom banner ad)"
+                    ),
+                    watermarkStatusLabel = "Watermark-Free ✓",
+                    adStatusLabel = "With Banner Ad",
+                    keyHighlightLabel = "1 Profile • 10 Drafts",
+                    pricingRegion = PricingRegion.GLOBAL_USD,
+                    totalPayableUsdCents = totalUsdCents,
+                    dueTodayUsdCents = dueTodayUsdCents,
+                    effectiveMonthlyUsdCents = effectiveMoCents,
+                    displayPrimaryPrice = formatUsdCents(totalUsdCents),
+                    displayButtonPrice = formatUsdCents(totalUsdCents),
+                    competitorValueBadge = "Beats $9.99/mo Design Apps"
+                )
+            }
+
+            SubscriptionPlanTier.STANDARD -> {
+                val effectiveMoCents = Math.round(totalUsdCents.toFloat() / selectedCycle.months)
+                val badge = when (selectedCycle) {
+                    BillingCycle.ONE_MONTH -> "Most Popular • 1 Month"
+                    BillingCycle.THREE_MONTHS -> "Most Popular • Save 28%"
+                    BillingCycle.ONE_YEAR -> "Most Popular • Save 44% ($3.33/mo)"
+                }
+                val cycleLine = when (selectedCycle) {
+                    BillingCycle.ONE_MONTH -> "30 days 100% Ad-Free Studio + Watermark-Free HD + 30fps MP4 Reels (${formatUsdCents(totalUsdCents)}/mo)"
+                    BillingCycle.THREE_MONTHS -> "90 days 100% Ad-Free + Animated 30fps MP4 Reels (${formatUsdCents(effectiveMoCents)}/mo avg)"
+                    BillingCycle.ONE_YEAR -> "365 days 100% Ad-Free + Animated 30fps MP4 Reels (just ${formatUsdCents(effectiveMoCents)}/mo)"
+                }
+                PlanPricingQuote(
+                    tier = tier,
+                    effectiveCycle = selectedCycle,
+                    totalPayableInr = when (selectedCycle) {
+                        BillingCycle.ONE_MONTH -> 159
+                        BillingCycle.THREE_MONTHS -> 249
+                        BillingCycle.ONE_YEAR -> 799
+                    },
+                    dueTodayInr = when (selectedCycle) {
+                        BillingCycle.ONE_MONTH -> 159
+                        BillingCycle.THREE_MONTHS -> 249
+                        BillingCycle.ONE_YEAR -> 799
+                    },
+                    effectiveMonthlyInr = when (selectedCycle) {
+                        BillingCycle.ONE_MONTH -> 159
+                        BillingCycle.THREE_MONTHS -> 83
+                        BillingCycle.ONE_YEAR -> 67
+                    },
+                    effectiveMonthlyLabel = "${formatUsdCents(effectiveMoCents)}/mo",
+                    discountBadge = badge,
+                    autoPayTypeLabel = "${selectedCycle.englishLabel} (+${selectedCycle.days} days)",
+                    includedFeatures = listOf(
+                        cycleLine,
+                        "Multi-Business Brand Kit: Save & 1-tap switch up to 4 brands (logo, colors & fonts)",
+                        "Unlimited Saved Drafts + 83 Templates + 17 Languages (incl. RTL Arabic)",
+                        "1-Click Free BG Remover + Drag/Zoom QR Sticker + Zero Banner Ads"
+                    ),
+                    watermarkStatusLabel = "Watermark-Free ✓",
+                    adStatusLabel = "100% Ad-Free ✓",
+                    keyHighlightLabel = "4-Brand Kit • 30fps Reels",
+                    pricingRegion = PricingRegion.GLOBAL_USD,
+                    totalPayableUsdCents = totalUsdCents,
+                    dueTodayUsdCents = dueTodayUsdCents,
+                    effectiveMonthlyUsdCents = effectiveMoCents,
+                    displayPrimaryPrice = formatUsdCents(totalUsdCents),
+                    displayButtonPrice = formatUsdCents(totalUsdCents),
+                    competitorValueBadge = "4x Value vs Single-Tool Apps"
+                )
+            }
+
+            SubscriptionPlanTier.PRO_BUNDLE -> {
+                val effectiveMoCents = Math.round(totalUsdCents.toFloat() / selectedCycle.months)
+                val badge = when (selectedCycle) {
+                    BillingCycle.ONE_MONTH -> "50% Cheaper vs $14.99/mo Pro Apps"
+                    BillingCycle.THREE_MONTHS -> "Save 50% vs Global Competitors ($6.00/mo)"
+                    BillingCycle.ONE_YEAR -> "50% Off $120/yr Standard ($5.00/mo)"
+                }
+                val cycleLine = when (selectedCycle) {
+                    BillingCycle.ONE_MONTH -> "30 days full Pro Ultimate: Bulk Create + Custom 2160px Print + 30fps HD MP4 Reels (${formatUsdCents(totalUsdCents)}/mo)"
+                    BillingCycle.THREE_MONTHS -> "90 days Bulk Create + 2160px Print HD + 30fps MP4 Reels (${formatUsdCents(effectiveMoCents)}/mo avg)"
+                    BillingCycle.ONE_YEAR -> "365 days full Pro Ultimate for $59.99/yr ($5.00/mo — half the $120/yr Canva/InVideo price)"
+                }
+                PlanPricingQuote(
+                    tier = tier,
+                    effectiveCycle = selectedCycle,
+                    totalPayableInr = when (selectedCycle) {
+                        BillingCycle.ONE_MONTH -> 199
+                        BillingCycle.THREE_MONTHS -> 399
+                        BillingCycle.ONE_YEAR -> 1199
+                    },
+                    dueTodayInr = when (selectedCycle) {
+                        BillingCycle.ONE_MONTH -> 199
+                        BillingCycle.THREE_MONTHS -> 399
+                        BillingCycle.ONE_YEAR -> 1199
+                    },
+                    effectiveMonthlyInr = when (selectedCycle) {
+                        BillingCycle.ONE_MONTH -> 199
+                        BillingCycle.THREE_MONTHS -> 133
+                        BillingCycle.ONE_YEAR -> 100
+                    },
+                    effectiveMonthlyLabel = "${formatUsdCents(effectiveMoCents)}/mo",
+                    discountBadge = badge,
+                    autoPayTypeLabel = "${selectedCycle.englishLabel} (+${selectedCycle.days} days)",
+                    includedFeatures = listOf(
+                        cycleLine,
+                        "Bulk Create: Auto-brand & export 3–10 posters simultaneously in 1 tap",
+                        "Custom 2160px Ultra-HD Print Export + 30fps Animated MP4 Reels (5.5 Mbps H.264)",
+                        "4-Brand Kit Switcher + 1-Click Free BG Remover + Drag/Zoom QR + 83 Templates"
+                    ),
+                    watermarkStatusLabel = "Watermark-Free ✓",
+                    adStatusLabel = "100% Ad-Free ✓",
+                    keyHighlightLabel = "Bulk + 2160px + 30fps Reels",
+                    pricingRegion = PricingRegion.GLOBAL_USD,
+                    totalPayableUsdCents = totalUsdCents,
+                    dueTodayUsdCents = dueTodayUsdCents,
+                    effectiveMonthlyUsdCents = effectiveMoCents,
+                    displayPrimaryPrice = formatUsdCents(totalUsdCents),
+                    displayButtonPrice = formatUsdCents(totalUsdCents),
+                    competitorValueBadge = "Half the Price of $120/yr Apps"
+                )
+            }
+        }
+    }
+
+    fun formatUsdCents(cents: Int): String {
+        if (cents <= 0) return "$0"
+        val dollars = cents / 100
+        val rem = cents % 100
+        return String.format(Locale.ENGLISH, "$%d.%02d", dollars, rem)
     }
 
     fun computeAutoPayStartMillis(

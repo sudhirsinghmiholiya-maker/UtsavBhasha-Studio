@@ -1,9 +1,9 @@
 package com.example.data
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.util.Log
 import androidx.annotation.Keep
-import com.example.R
 import com.example.model.ActiveSubscriptionState
 import com.example.model.BillingCycle
 import com.example.model.BrandKitProfile
@@ -231,7 +231,7 @@ class FirestoreUserSyncRepository(
 ) {
     constructor(context: Context) : this(
         FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
+            resolveFirestoreDatabaseId(context)
         )
     )
 
@@ -638,6 +638,21 @@ class FirestoreUserSyncRepository(
     }
 
     companion object {
+        @SuppressLint("DiscouragedApi")
+        fun resolveFirestoreDatabaseId(context: Context): String {
+            val appCtx = context.applicationContext
+            val resId = appCtx.resources.getIdentifier(
+                "firestore_database_id",
+                "string",
+                appCtx.packageName
+            )
+            return if (resId != 0) {
+                appCtx.getString(resId).trim().ifEmpty { "(default)" }
+            } else {
+                "(default)"
+            }
+        }
+
         fun safeDocId(raw: String, prefix: String): String {
             val normalized = raw.trim().lowercase().replace(Regex("[^a-z0-9_-]"), "_")
                 .replace(Regex("_+"), "_")

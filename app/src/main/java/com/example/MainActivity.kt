@@ -153,7 +153,7 @@ class MainActivity : ComponentActivity() {
                                     this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY]
                                 )
                                 val db = FirebaseFirestore.getInstance(
-                                    app.getString(R.string.firestore_database_id)
+                                    FirestoreUserSyncRepository.resolveFirestoreDatabaseId(app)
                                 )
                                 StudioViewModel(
                                     application = app,

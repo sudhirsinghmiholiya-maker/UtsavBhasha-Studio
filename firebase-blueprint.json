@@ -1,0 +1,153 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Authenticated user account, business contact info, and subscription state stored privately per Firebase UID.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID matching the document path." },
+        "displayName": { "type": "string", "description": "User display name from Google profile or custom edit." },
+        "email": { "type": "string", "description": "Verified account email address." },
+        "phoneNumber": { "type": "string", "description": "User mobile or WhatsApp contact number." },
+        "shopName": { "type": "string", "description": "Default business or shop name." },
+        "address": { "type": "string", "description": "Shop address or tagline." },
+        "preferredLanguage": { "type": "string", "description": "Preferred studio language code." },
+        "activeTierId": {
+          "type": "string",
+          "enum": ["free", "trial_297", "starter", "standard", "pro_bundle"],
+          "description": "Active subscription tier identifier."
+        },
+        "billingCycleId": {
+          "type": "string",
+          "enum": ["1m", "3m", "1y"],
+          "description": "Selected billing cycle."
+        },
+        "periodEndMillis": { "type": "integer", "description": "Epoch millis when current active plan period ends." },
+        "renewalTierId": {
+          "type": "string",
+          "enum": ["free", "trial_297", "starter", "standard", "pro_bundle"],
+          "description": "Scheduled renewal tier."
+        },
+        "renewalAmountInr": { "type": "integer", "description": "Scheduled renewal amount in INR." },
+        "mandateActive": { "type": "boolean", "description": "Whether recurring billing mandate is active." },
+        "mandateReference": { "type": "string", "description": "Mandate reference ID." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "email",
+        "phoneNumber",
+        "shopName",
+        "address",
+        "preferredLanguage",
+        "activeTierId",
+        "billingCycleId",
+        "periodEndMillis",
+        "renewalTierId",
+        "renewalAmountInr",
+        "mandateActive",
+        "mandateReference",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudBrandProfile": {
+      "title": "CloudBrandProfile",
+      "description": "User-owned shop or business Brand Kit profile synced across devices.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "brandName": { "type": "string", "description": "Brand or shop display name." },
+        "phone": { "type": "string", "description": "Shop phone number." },
+        "addressOrTagline": { "type": "string", "description": "Shop address or tagline." },
+        "primaryColorArgb": { "type": "integer", "description": "Primary brand ARGB color integer." },
+        "secondaryColorArgb": { "type": "integer", "description": "Secondary brand ARGB color integer." },
+        "preferredFontStyleId": { "type": "string", "description": "Selected font style ID." },
+        "logoPlaceholderIconId": { "type": "string", "description": "Selected placeholder icon ID." },
+        "usePlaceholderLogo": { "type": "boolean", "description": "Whether monogram placeholder is enabled." },
+        "businessTypeId": { "type": "string", "description": "Shop business category ID." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "userId",
+        "brandName",
+        "phone",
+        "addressOrTagline",
+        "primaryColorArgb",
+        "secondaryColorArgb",
+        "preferredFontStyleId",
+        "logoPlaceholderIconId",
+        "usePlaceholderLogo",
+        "businessTypeId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudPosterDraft": {
+      "title": "CloudPosterDraft",
+      "description": "User-saved poster draft configuration synced privately under the owner user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "savedTitle": { "type": "string", "description": "Saved draft list title." },
+        "templateId": { "type": "string", "description": "Template identifier." },
+        "categoryId": { "type": "string", "description": "Template category identifier." },
+        "languageCode": { "type": "string", "description": "Language code." },
+        "badge": { "type": "string", "description": "Poster top badge text." },
+        "title": { "type": "string", "description": "Poster headline." },
+        "message": { "type": "string", "description": "Poster body message." },
+        "ownerOrShopName": { "type": "string", "description": "Owner or shop name on poster." },
+        "phone": { "type": "string", "description": "Contact phone shown on poster." },
+        "addressOrTagline": { "type": "string", "description": "Address or tagline shown on poster." },
+        "themeId": { "type": "string", "description": "Selected poster theme ID." },
+        "fontStyleId": { "type": "string", "description": "Selected poster font style ID." },
+        "backdropStyleId": { "type": "string", "description": "Selected poster backdrop style ID." },
+        "aspectRatioId": { "type": "string", "description": "Selected poster aspect ratio ID." },
+        "offerStamp": { "type": "string", "description": "Offer stamp label." },
+        "ctaBannerText": { "type": "string", "description": "Call-to-action strip text." },
+        "brandKitApplied": { "type": "boolean", "description": "Whether Brand Kit styling is applied." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "userId",
+        "savedTitle",
+        "templateId",
+        "categoryId",
+        "languageCode",
+        "badge",
+        "title",
+        "message",
+        "ownerOrShopName",
+        "phone",
+        "addressOrTagline",
+        "themeId",
+        "fontStyleId",
+        "backdropStyleId",
+        "aspectRatioId",
+        "offerStamp",
+        "ctaBannerText",
+        "brandKitApplied",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Private user account, contact profile, and subscription status."
+    },
+    "/users/{userId}/brandProfiles/{profileId}": {
+      "schema": { "$ref": "#/entities/CloudBrandProfile" },
+      "description": "User-owned Brand Kit profiles."
+    },
+    "/users/{userId}/savedDrafts/{draftId}": {
+      "schema": { "$ref": "#/entities/CloudPosterDraft" },
+      "description": "User-owned saved poster drafts."
+    }
+  }
+}

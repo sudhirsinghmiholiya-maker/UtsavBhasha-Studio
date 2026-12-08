@@ -820,4 +820,71 @@ class ExampleUnitTest {
             com.example.billing.OccasionReminderScheduler.pickReminderMessage(4)
         )
     }
+
+    @Test
+    fun `FirestoreUserSyncRepository safeDocId and cloud document mappings maintain rules parity`() {
+        val idPattern = Regex("^[a-zA-Z0-9_-]+$")
+        val hindiDocId = com.example.data.FirestoreUserSyncRepository.safeDocId("श्री गणेश स्वीट्स", "shop")
+        val spacedDocId = com.example.data.FirestoreUserSyncRepository.safeDocId("Annapurna Sweets & Mart!", "shop")
+        val draftDocId = com.example.data.FirestoreUserSyncRepository.safeDocId("draft/123:abc", "draft")
+        assertTrue(idPattern.matches(hindiDocId))
+        assertTrue(idPattern.matches(spacedDocId))
+        assertTrue(idPattern.matches(draftDocId))
+        assertTrue(hindiDocId.startsWith("shop_"))
+        assertTrue(draftDocId.startsWith("draft_"))
+
+        val userDoc = com.example.data.UserAccountDoc(
+            id = "uid_1",
+            userId = "uid_1",
+            displayName = "Pravendra",
+            email = "test@example.com",
+            phoneNumber = "+91 9876543210",
+            shopName = "Utsav Sweets",
+            preferredLanguage = "hi",
+            activeTierId = SubscriptionPlanTier.PRO_BUNDLE.id,
+            billingCycleId = BillingCycle.THREE_MONTHS.id,
+            periodEndMillis = Long.MAX_VALUE / 2,
+            renewalTierId = SubscriptionPlanTier.PRO_BUNDLE.id,
+            renewalAmountInr = 399L,
+            mandateActive = true,
+            mandateReference = "UB-UPI-PRO-1"
+        )
+        val sub = userDoc.toActiveSubscriptionState()
+        assertEquals(SubscriptionPlanTier.PRO_BUNDLE, sub.activeTier)
+        assertEquals(BillingCycle.THREE_MONTHS, sub.billingCycle)
+        assertEquals(399, sub.renewalAmountInr)
+        assertTrue(sub.autoPayEnabled)
+
+        val brandDoc = com.example.data.CloudBrandProfileDoc(
+            id = spacedDocId,
+            userId = "uid_1",
+            brandName = "Annapurna Sweets",
+            phone = "+91 9811122233",
+            addressOrTagline = "Patna",
+            preferredFontStyleId = PosterFontStyle.MODERN_BOLD.id,
+            logoPlaceholderIconId = BrandLogoPlaceholderIcon.DIYA.id,
+            usePlaceholderLogo = true
+        )
+        val brand = brandDoc.toBrandKitProfile()
+        assertEquals("Annapurna Sweets", brand.brandName)
+        assertEquals(PosterFontStyle.MODERN_BOLD, brand.preferredFontStyle)
+        assertEquals(BrandLogoPlaceholderIcon.DIYA, brand.logoPlaceholderIcon)
+
+        val draftDoc = com.example.data.CloudPosterDraftDoc(
+            id = "draft_1",
+            userId = "uid_1",
+            savedTitle = "Diwali Sale",
+            templateId = "diwali",
+            categoryId = TemplateCategory.FESTIVALS.id,
+            languageCode = "hi",
+            title = "शुभ दीपावली",
+            message = "हार्दिक शुभकामनाएं",
+            brandKitApplied = true
+        )
+        val saved = draftDoc.toSavedPosterDraft()
+        assertEquals("draft_1", saved.draftId)
+        assertEquals("Diwali Sale", saved.savedTitle)
+        assertTrue(saved.draft.isBrandKitApplied)
+        assertEquals("शुभ दीपावली", saved.draft.title)
+    }
 }

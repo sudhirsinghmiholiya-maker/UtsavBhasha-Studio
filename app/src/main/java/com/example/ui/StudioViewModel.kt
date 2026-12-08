@@ -13,9 +13,11 @@ import com.example.ai.IndianQuickPreset
 import com.example.ai.IndianQuickPresets
 import com.example.billing.RecurringMandateRecord
 import com.example.billing.SubscriptionManager
+import com.example.data.FirestoreUserSyncRepository
 import com.example.data.StudioPreferences
 import com.example.data.StudioPreferencesRepository
 import com.example.data.TemplateCatalog
+import com.example.data.UserAccountDoc
 import com.example.export.PosterBitmapRenderer
 import com.example.model.ActiveSubscriptionState
 import com.example.model.BillingCycle
@@ -41,10 +43,16 @@ import com.example.model.SubscriptionCatalog
 import com.example.model.SubscriptionPlanTier
 import com.example.model.TemplateCategory
 import com.example.ui.components.BulkPosterItem
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -122,7 +130,9 @@ data class StudioUiState(
     val planActivatedNotice: ActiveSubscriptionState? = null,
     val pendingPlanMandate: PendingPlanMandate? = null,
     val activeComplianceDoc: ComplianceDocType? = null,
-    val mandateLedger: List<RecurringMandateRecord> = emptyList()
+    val mandateLedger: List<RecurringMandateRecord> = emptyList(),
+    val userAccount: UserAccountDoc? = null,
+    val cloudSyncError: String? = null
 )
 
 data class PendingPlanMandate(
@@ -152,7 +162,11 @@ internal val curatedRemixRecipes = listOf(
     RemixRecipe("velvet_crimson", PosterBackdropStyle.FESTIVE_BANNER, PosterFontStyle.CLASSIC, PhotoShapeMode.ROUNDED)
 )
 
-class StudioViewModel(application: Application) : AndroidViewModel(application) {
+class StudioViewModel @JvmOverloads constructor(
+    application: Application,
+    private val currentUserId: String = "",
+    private val firestoreSyncRepo: FirestoreUserSyncRepository? = null
+) : AndroidViewModel(application) {
     private val prefsRepo = StudioPreferencesRepository(application.applicationContext)
     private val subscriptionManager = SubscriptionManager(prefsRepo)
     private val aiService = AiSuggestionService()
@@ -222,6 +236,122 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     current.copy(savedDrafts = drafts)
                 }
             }
+        }
+        if (currentUserId.isNotBlank() && firestoreSyncRepo != null) {
+            startCloudSyncObservers(currentUserId, firestoreSyncRepo)
+        }
+    }
+
+    private fun startCloudSyncObservers(
+        uid: String,
+        syncRepo: FirestoreUserSyncRepository
+    ) {
+        viewModelScope.launch {
+            val user = runCatching { Firebase.auth.currentUser }.getOrNull()
+            val regRes = syncRepo.ensureUserRegistered(
+                displayName = user?.displayName.orEmpty(),
+                email = user?.email.orEmpty(),
+                preferredLanguage = _uiState.value.selectedLanguage.code
+            )
+            regRes.exceptionOrNull()?.let { err ->
+                _uiState.update { it.copy(cloudSyncError = err.localizedMessage ?: "Cloud registration failed") }
+            }
+        }
+        viewModelScope.launch {
+            syncRepo.observeUserAccount(uid)
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    _uiState.update {
+                        it.copy(
+                            cloudSyncError = firestoreError?.localizedMessage
+                                ?: error.localizedMessage
+                                ?: "Cloud account sync unavailable"
+                        )
+                    }
+                }
+                .collect { account ->
+                    if (account != null) {
+                        _uiState.update { it.copy(userAccount = account, cloudSyncError = null) }
+                        val localPrefs = _uiState.value.preferences
+                        val mergedShop = localPrefs.savedShopName.ifBlank { account.shopName }
+                        val mergedPhone = localPrefs.savedPhone.ifBlank { account.phoneNumber }
+                        val mergedAddress = localPrefs.savedAddress.ifBlank { account.address }
+                        if (mergedShop != localPrefs.savedShopName ||
+                            mergedPhone != localPrefs.savedPhone ||
+                            mergedAddress != localPrefs.savedAddress
+                        ) {
+                            prefsRepo.saveShopBranding(
+                                shopName = mergedShop,
+                                phone = mergedPhone,
+                                address = mergedAddress,
+                                logoUri = localPrefs.savedLogoUri
+                            )
+                        }
+                        val cloudSub = account.toActiveSubscriptionState()
+                        val now = System.currentTimeMillis()
+                        if (localPrefs.activeSubscription.activeTier == SubscriptionPlanTier.FREE &&
+                            cloudSub.activeTier != SubscriptionPlanTier.FREE &&
+                            cloudSub.currentPeriodEndMillis > now
+                        ) {
+                            prefsRepo.saveSubscription(cloudSub)
+                        }
+                    }
+                }
+        }
+        viewModelScope.launch {
+            syncRepo.observeBrandProfiles(uid)
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    _uiState.update {
+                        it.copy(
+                            cloudSyncError = firestoreError?.localizedMessage
+                                ?: error.localizedMessage
+                                ?: "Brand profiles sync unavailable"
+                        )
+                    }
+                }
+                .collect { cloudProfiles ->
+                    if (cloudProfiles.isNotEmpty() && _uiState.value.savedBrandProfiles.isEmpty()) {
+                        val maxProfiles = _uiState.value.preferences.activeSubscription
+                            .maxBrandProfilesAllowed()
+                            .coerceIn(1, 4)
+                        cloudProfiles.take(maxProfiles).reversed().forEach { profile ->
+                            prefsRepo.saveBrandKit(profile, maxProfiles = maxProfiles)
+                        }
+                    }
+                }
+        }
+        viewModelScope.launch {
+            syncRepo.observeSavedDrafts(uid)
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    _uiState.update {
+                        it.copy(
+                            cloudSyncError = firestoreError?.localizedMessage
+                                ?: error.localizedMessage
+                                ?: "Saved drafts sync unavailable"
+                        )
+                    }
+                }
+                .collect { cloudDrafts ->
+                    if (cloudDrafts.isNotEmpty()) {
+                        val localIds = _uiState.value.savedDrafts.map { it.draftId }.toSet()
+                        cloudDrafts
+                            .filter { it.draftId !in localIds }
+                            .forEach { cloudDraft ->
+                                prefsRepo.upsertSavedDraft(cloudDraft)
+                            }
+                    }
+                }
         }
     }
 
@@ -423,9 +553,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         )
         viewModelScope.launch {
             prefsRepo.upsertSavedDraft(entry)
+            val syncRes = firestoreSyncRepo?.upsertSavedDraft(entry)
             _uiState.update {
                 it.copy(
                     activeSavedDraftId = draftId,
+                    cloudSyncError = syncRes?.exceptionOrNull()?.localizedMessage ?: if (syncRes?.isSuccess == true) null else it.cloudSyncError,
                     snackbarMessage = "Saved to My Creations: $label"
                 )
             }
@@ -435,9 +567,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun deleteSavedDraft(draftId: String) {
         viewModelScope.launch {
             prefsRepo.deleteSavedDraft(draftId)
+            val syncRes = firestoreSyncRepo?.deleteSavedDraft(draftId)
             _uiState.update { current ->
                 current.copy(
                     activeSavedDraftId = if (current.activeSavedDraftId == draftId) null else current.activeSavedDraftId,
+                    cloudSyncError = syncRes?.exceptionOrNull()?.localizedMessage ?: if (syncRes?.isSuccess == true) null else current.cloudSyncError,
                     snackbarMessage = "Draft removed from My Creations."
                 )
             }
@@ -648,6 +782,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val maxProfiles = _uiState.value.preferences.activeSubscription.maxBrandProfilesAllowed()
         viewModelScope.launch {
             prefsRepo.saveBrandKit(profile, maxProfiles = maxProfiles)
+            val syncRes = firestoreSyncRepo?.upsertBrandProfile(profile)
             _uiState.update { current ->
                 val nextDraft = if (applyNow || current.draft.isBrandKitApplied) {
                     applyKitToDraft(current.draft, profile)
@@ -659,6 +794,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     draft = nextDraft,
                     hasManualTextEdits = if (applyNow) true else current.hasManualTextEdits,
                     showBrandKitSheet = false,
+                    cloudSyncError = syncRes?.exceptionOrNull()?.localizedMessage ?: if (syncRes?.isSuccess == true) null else current.cloudSyncError,
                     snackbarMessage = if (applyNow) {
                         "Brand Kit saved & applied to poster!"
                     } else {
@@ -764,8 +900,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun deleteSavedBrandProfile(brandName: String) {
         viewModelScope.launch {
             prefsRepo.deleteBrandProfile(brandName)
+            val syncRes = firestoreSyncRepo?.deleteBrandProfile(brandName)
             _uiState.update {
-                it.copy(snackbarMessage = "प्रोफ़ाइल \"$brandName\" हटाया गया।")
+                it.copy(
+                    cloudSyncError = syncRes?.exceptionOrNull()?.localizedMessage ?: if (syncRes?.isSuccess == true) null else it.cloudSyncError,
+                    snackbarMessage = "प्रोफ़ाइल \"$brandName\" हटाया गया।"
+                )
             }
         }
     }
@@ -976,8 +1116,56 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 address = draft.addressOrTagline,
                 logoUri = draft.photoUri
             )
+            val fallbackName = runCatching { Firebase.auth.currentUser?.displayName }.getOrNull().orEmpty()
+            val syncRes = firestoreSyncRepo?.updateAccountContactProfile(
+                displayName = _uiState.value.userAccount?.displayName?.ifBlank { fallbackName } ?: fallbackName,
+                phoneNumber = draft.phone,
+                shopName = draft.ownerOrShopName,
+                address = draft.addressOrTagline,
+                preferredLanguage = _uiState.value.selectedLanguage.code
+            )
             _uiState.update {
-                it.copy(snackbarMessage = "Shop name, phone & logo saved for all templates!")
+                it.copy(
+                    cloudSyncError = syncRes?.exceptionOrNull()?.localizedMessage ?: if (syncRes?.isSuccess == true) null else it.cloudSyncError,
+                    snackbarMessage = "Shop name, phone & logo saved for all templates!"
+                )
+            }
+        }
+    }
+
+    fun updateCloudAccountProfile(
+        displayName: String,
+        phoneNumber: String,
+        shopName: String,
+        address: String
+    ) {
+        viewModelScope.launch {
+            prefsRepo.saveShopBranding(
+                shopName = shopName,
+                phone = phoneNumber,
+                address = address,
+                logoUri = _uiState.value.preferences.savedLogoUri
+            )
+            val syncRes = firestoreSyncRepo?.updateAccountContactProfile(
+                displayName = displayName,
+                phoneNumber = phoneNumber,
+                shopName = shopName,
+                address = address,
+                preferredLanguage = _uiState.value.selectedLanguage.code
+            )
+            _uiState.update { current ->
+                val err = syncRes?.exceptionOrNull()
+                if (err != null) {
+                    current.copy(
+                        cloudSyncError = err.localizedMessage ?: "Cloud sync error",
+                        snackbarMessage = "लोकल सेव हुआ, लेकिन क्लाउड सिंक में त्रुटि: ${err.localizedMessage}"
+                    )
+                } else {
+                    current.copy(
+                        cloudSyncError = null,
+                        snackbarMessage = "सुरक्षित क्लाउड अकाउंट प्रोफ़ाइल सेव हो गई ✅"
+                    )
+                }
             }
         }
     }
@@ -1267,9 +1455,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun setProUnlocked(unlocked: Boolean) {
         viewModelScope.launch {
             prefsRepo.setProUnlocked(unlocked)
+            val updatedSub = prefsRepo.preferences.first().activeSubscription
+            val syncRes = firestoreSyncRepo?.syncSubscriptionState(updatedSub)
             _uiState.update { current ->
                 current.copy(
                     draft = current.draft.copy(showWatermark = !unlocked),
+                    cloudSyncError = syncRes?.exceptionOrNull()?.localizedMessage ?: if (syncRes?.isSuccess == true) null else current.cloudSyncError,
                     snackbarMessage = if (unlocked) {
                         "Pro Unlocked! Watermark removed for all exports."
                     } else {
@@ -1322,6 +1513,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 selectedCycle = cycle,
                 mandateProvider = mandateProvider
             )
+            val syncRes = firestoreSyncRepo?.syncSubscriptionState(newState)
             val unlocked = newState.isProAccessActive()
             val endStr = SubscriptionCatalog.formatDate(newState.currentPeriodEndMillis)
             val renewalAmtStr = SubscriptionCatalog.formatInr(newState.renewalAmountInr)
@@ -1341,6 +1533,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 current.copy(
                     draft = current.draft.copy(showWatermark = !unlocked),
                     planActivatedNotice = if (tier != SubscriptionPlanTier.FREE) newState else null,
+                    cloudSyncError = syncRes?.exceptionOrNull()?.localizedMessage ?: if (syncRes?.isSuccess == true) null else current.cloudSyncError,
                     snackbarMessage = message
                 )
             }

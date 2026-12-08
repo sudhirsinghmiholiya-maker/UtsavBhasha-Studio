@@ -1,0 +1,255 @@
+const {
+  initializeTestEnvironment,
+  assertFails,
+  assertSucceeds,
+} = require("@firebase/rules-unit-testing");
+const { test, before, after, beforeEach } = require("node:test");
+const fs = require("node:fs");
+
+let testEnv;
+const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
+const ALICE_UID = "alice_123";
+const BOB_UID = "bob_456";
+
+const [emulatorHost, emulatorPortStr] = (
+  process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085"
+).split(":");
+const emulatorPort = parseInt(emulatorPortStr, 10);
+
+function validUserAccountPayload(uid) {
+  const now = new Date(Date.now() - 2000);
+  return {
+    userId: uid,
+    displayName: "Sudhir Singh",
+    email: "sudhirsinghmiholiya@gmail.com",
+    phoneNumber: "+91 9876543210",
+    shopName: "Utsav Sweets",
+    address: "Jaipur, Rajasthan",
+    preferredLanguage: "hi",
+    activeTierId: "trial_297",
+    billingCycleId: "3m",
+    periodEndMillis: Date.now() + 5 * 86400000,
+    renewalTierId: "pro_bundle",
+    renewalAmountInr: 399,
+    mandateActive: true,
+    mandateReference: "UB-UPI-TRIAL-12345",
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+function validBrandProfilePayload(uid) {
+  const now = new Date(Date.now() - 2000);
+  return {
+    userId: uid,
+    brandName: "Utsav Sweets",
+    phone: "+91 9876543210",
+    addressOrTagline: "MG Road, Jaipur",
+    primaryColorArgb: 0xff8e1c1a,
+    secondaryColorArgb: 0xfffbbf24,
+    preferredFontStyleId: "classic",
+    logoPlaceholderIconId: "diya",
+    usePlaceholderLogo: true,
+    businessTypeId: "sweets",
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+function validDraftPayload(uid) {
+  const now = new Date(Date.now() - 2000);
+  return {
+    userId: uid,
+    savedTitle: "Diwali Special Offer",
+    templateId: "diwali",
+    categoryId: "festivals",
+    languageCode: "hi",
+    badge: "शुभ दीपावली",
+    title: "दीपावली महा बचत ऑफर",
+    message: "सभी मिठाइयों पर विशेष छूट।",
+    ownerOrShopName: "Utsav Sweets",
+    phone: "+91 9876543210",
+    addressOrTagline: "Jaipur",
+    themeId: "kumkum_gold",
+    fontStyleId: "classic",
+    backdropStyleId: "mandala_frame",
+    aspectRatioId: "square",
+    offerStamp: "20% छूट",
+    ctaBannerText: "आज ही ऑर्डर करें",
+    brandKitApplied: true,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+before(async () => {
+  const rules = fs.readFileSync("./firestore.rules", "utf8");
+  testEnv = await initializeTestEnvironment({
+    projectId: PROJECT_ID,
+    firestore: {
+      rules,
+      host: emulatorHost,
+      port: emulatorPort,
+    },
+  });
+});
+
+after(async () => {
+  if (testEnv) {
+    await testEnv.cleanup();
+  }
+});
+
+beforeEach(async () => {
+  if (testEnv) {
+    await testEnv.clearFirestore();
+  }
+});
+
+test("Unauthenticated users cannot read or write any collection", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).get());
+  await assertFails(
+    unauthDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .set(validUserAccountPayload(ALICE_UID))
+  );
+  await assertFails(
+    unauthDb.collection("users").doc(ALICE_UID).collection("brandProfiles").get()
+  );
+  await assertFails(
+    unauthDb.collection("users").doc(ALICE_UID).collection("savedDrafts").get()
+  );
+});
+
+test("Owner can create and partially update their private UserAccount; cross-user and ghost fields fail", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .set(validUserAccountPayload(ALICE_UID))
+  );
+
+  // Partial update preserving userId and createdAt
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .update({
+        phoneNumber: "+91 9454174724",
+        shopName: "Maharaja Sweets",
+        updatedAt: new Date(Date.now() - 1000),
+      })
+  );
+
+  // Shadow update with ghost field fails
+  await assertFails(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .update({
+        isAdmin: true,
+        updatedAt: new Date(Date.now() - 1000),
+      })
+  );
+
+  // Immutable createdAt mutation fails
+  await assertFails(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .update({
+        createdAt: new Date(Date.now() - 500),
+        updatedAt: new Date(Date.now() - 500),
+      })
+  );
+
+  // Future timestamp spoofing fails
+  await assertFails(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .update({
+        phoneNumber: "+91 9000000000",
+        updatedAt: new Date(Date.now() + 60000),
+      })
+  );
+
+  // Cross-user PII read and write blocked
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).get());
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).update({
+      shopName: "Hijacked Shop",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+});
+
+test("Owner can list/create/update/delete brandProfiles and savedDrafts; cross-user and invalid IDs fail", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("brandProfiles")
+      .doc("shop_1")
+      .set(validBrandProfilePayload(ALICE_UID))
+  );
+
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("brandProfiles")
+      .get()
+  );
+
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("savedDrafts")
+      .doc("draft_1")
+      .set(validDraftPayload(ALICE_UID))
+  );
+
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("savedDrafts")
+      .get()
+  );
+
+  // Reject @DocumentId 'id' leakage inside written payload
+  await assertFails(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("brandProfiles")
+      .doc("shop_2")
+      .set({
+        id: "shop_2",
+        ...validBrandProfilePayload(ALICE_UID),
+      })
+  );
+
+  // Cross-user subcollection isolation
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("brandProfiles").get()
+  );
+  await assertFails(
+    bobDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("savedDrafts")
+      .doc("draft_1")
+      .delete()
+  );
+});

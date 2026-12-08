@@ -18,8 +18,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.ContentCopy
@@ -31,24 +34,32 @@ import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.model.ActiveSubscriptionState
 import com.example.model.BillingCycle
@@ -71,6 +82,14 @@ fun InfoComplianceScreen(
     activeComplianceDoc: ComplianceDocType?,
     welcomeSoundEnabled: Boolean = true,
     occasionRemindersEnabled: Boolean = false,
+    accountEmail: String = "",
+    accountDisplayName: String = "",
+    accountPhoneNumber: String = "",
+    accountShopName: String = "",
+    accountAddress: String = "",
+    cloudSyncError: String? = null,
+    onSaveCloudProfile: (displayName: String, phoneNumber: String, shopName: String, address: String) -> Unit = { _, _, _, _ -> },
+    onSignOut: () -> Unit = {},
     onSelectBillingCycle: (BillingCycle) -> Unit,
     onActivatePlanImmediate: (SubscriptionPlanTier, BillingCycle) -> Unit,
     onDemoSwitchPlan: (SubscriptionPlanTier, BillingCycle) -> Unit,
@@ -86,6 +105,11 @@ fun InfoComplianceScreen(
 ) {
     val strings = selectedLanguage.uiStrings()
 
+    var nameInput by remember(accountDisplayName) { mutableStateOf(accountDisplayName) }
+    var phoneInput by remember(accountPhoneNumber) { mutableStateOf(accountPhoneNumber) }
+    var shopInput by remember(accountShopName) { mutableStateOf(accountShopName) }
+    var addressInput by remember(accountAddress) { mutableStateOf(accountAddress) }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -93,6 +117,160 @@ fun InfoComplianceScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // 0. Secure Cloud Account Card (Google Login + Mobile/Shop Profile + Sign Out)
+        Card(
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("cloud_account_card")
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.AccountCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(36.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "सुरक्षित क्लाउड अकाउंट",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = accountEmail.ifBlank { "Google साइन-इन सक्रिय" },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Surface(
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.VerifiedUser,
+                                contentDescription = "Verified account",
+                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Verified",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                        }
+                    }
+                }
+
+                if (!cloudSyncError.isNullOrBlank()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "क्लाउड सिंक चेतावनी: $cloudSyncError",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = nameInput,
+                    onValueChange = { nameInput = it.take(80) },
+                    label = { Text("आपका नाम (Display Name)") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("cloud_account_name_input")
+                )
+
+                OutlinedTextField(
+                    value = phoneInput,
+                    onValueChange = { phoneInput = it.take(24) },
+                    label = { Text("दुकानदार का मोबाइल / WhatsApp नंबर") },
+                    supportingText = { Text("केवल दुकान व पोस्टर संपर्क जानकारी के लिए (OTP लॉगिन नहीं)") },
+                    placeholder = { Text("+91 98XXXXXXXX") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("cloud_account_phone_input")
+                )
+
+                OutlinedTextField(
+                    value = shopInput,
+                    onValueChange = { shopInput = it.take(100) },
+                    label = { Text("दुकान / संस्था का नाम") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("cloud_account_shop_input")
+                )
+
+                OutlinedTextField(
+                    value = addressInput,
+                    onValueChange = { addressInput = it.take(180) },
+                    label = { Text("पता या टैगलाइन (Optional)") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("cloud_account_address_input")
+                )
+
+                Button(
+                    onClick = {
+                        onSaveCloudProfile(
+                            nameInput.trim(),
+                            phoneInput.trim(),
+                            shopInput.trim(),
+                            addressInput.trim()
+                        )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("save_cloud_profile_button")
+                ) {
+                    Text("प्रोफ़ाइल क्लाउड में सेव करें", fontWeight = FontWeight.Bold)
+                }
+
+                OutlinedButton(
+                    onClick = onSignOut,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("sign_out_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Logout,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("साइन आउट करें (Sign Out)", fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+
         // 1. Active Plan & PhonePe / UPI Mandate Card
         ActiveSubscriptionStatusCard(
             selectedLanguage = selectedLanguage,

@@ -54,8 +54,10 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,17 +67,25 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.ai.configureAppCheck
+import com.example.auth.authStateFlow
+import com.example.auth.signOutUser
 import com.example.billing.OccasionReminderScheduler
 import com.example.billing.PlanNotificationHelper
+import com.example.data.FirestoreUserSyncRepository
 import com.example.media.WelcomeChimePlayer
+import com.example.model.StudioLanguage
 import com.example.model.SubscriptionPlanTier
 import com.example.model.uiStrings
 import com.example.ui.StudioViewModel
@@ -87,11 +97,15 @@ import com.example.ui.components.PlanUpiPaymentDialog
 import com.example.ui.components.ProUnlockSheet
 import com.example.ui.components.StudioBannerAd
 import com.example.ui.components.WelcomeGreetingDialog
+import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.BrandKitScreen
 import com.example.ui.screens.EditorScreen
 import com.example.ui.screens.InfoComplianceScreen
 import com.example.ui.screens.TemplateSelectionScreen
 import com.example.ui.theme.UtsavBhashaTheme
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
 
 private const val ROUTE_TEMPLATES = "templates"
 private const val ROUTE_STUDIO = "studio"
@@ -118,14 +132,54 @@ class MainActivity : ComponentActivity() {
 
         enableEdgeToEdge()
         setContent {
-            val studioViewModel: StudioViewModel = viewModel()
-            val state by studioViewModel.uiState.collectAsStateWithLifecycle()
-            UtsavBhashaTheme(language = state.selectedLanguage) {
-                UtsavBhashaApp(
-                    viewModel = studioViewModel,
-                    launchedTemplateId = launchedTemplateIdState.value,
-                    onConsumeLaunchedTemplate = { launchedTemplateIdState.value = null }
-                )
+            val currentUser by Firebase.auth.authStateFlow()
+                .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+            val context = LocalContext.current
+            val scope = rememberCoroutineScope()
+            val credentialManager = remember(context) { CredentialManager.create(context) }
+
+            val user = currentUser
+            if (user == null) {
+                UtsavBhashaTheme(language = StudioLanguage.HINDI) {
+                    AuthScreen(onAuthSuccess = {})
+                }
+            } else {
+                key(user.uid) {
+                    val studioViewModel: StudioViewModel = viewModel(
+                        key = user.uid,
+                        factory = viewModelFactory {
+                            initializer {
+                                val app = checkNotNull(
+                                    this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY]
+                                )
+                                val db = FirebaseFirestore.getInstance(
+                                    app.getString(R.string.firestore_database_id)
+                                )
+                                StudioViewModel(
+                                    application = app,
+                                    currentUserId = user.uid,
+                                    firestoreSyncRepo = FirestoreUserSyncRepository(db)
+                                )
+                            }
+                        }
+                    )
+                    val state by studioViewModel.uiState.collectAsStateWithLifecycle()
+                    UtsavBhashaTheme(language = state.selectedLanguage) {
+                        UtsavBhashaApp(
+                            viewModel = studioViewModel,
+                            accountEmail = user.email.orEmpty(),
+                            fallbackDisplayName = user.displayName.orEmpty(),
+                            onSignOut = {
+                                signOutUser(
+                                    credentialManager = credentialManager,
+                                    scope = scope
+                                )
+                            },
+                            launchedTemplateId = launchedTemplateIdState.value,
+                            onConsumeLaunchedTemplate = { launchedTemplateIdState.value = null }
+                        )
+                    }
+                }
             }
         }
     }
@@ -141,6 +195,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun UtsavBhashaApp(
     viewModel: StudioViewModel = viewModel(),
+    accountEmail: String = "",
+    fallbackDisplayName: String = "",
+    onSignOut: () -> Unit = {},
     launchedTemplateId: String? = null,
     onConsumeLaunchedTemplate: () -> Unit = {}
 ) {
@@ -551,6 +608,14 @@ fun UtsavBhashaApp(
                                     activeComplianceDoc = state.activeComplianceDoc,
                                     welcomeSoundEnabled = state.preferences.welcomeSoundEnabled,
                                     occasionRemindersEnabled = state.preferences.occasionRemindersEnabled,
+                                    accountEmail = state.userAccount?.email?.ifBlank { accountEmail } ?: accountEmail,
+                                    accountDisplayName = state.userAccount?.displayName?.ifBlank { fallbackDisplayName } ?: fallbackDisplayName,
+                                    accountPhoneNumber = state.userAccount?.phoneNumber?.ifBlank { state.preferences.savedPhone } ?: state.preferences.savedPhone,
+                                    accountShopName = state.userAccount?.shopName?.ifBlank { state.preferences.savedShopName } ?: state.preferences.savedShopName,
+                                    accountAddress = state.userAccount?.address?.ifBlank { state.preferences.savedAddress } ?: state.preferences.savedAddress,
+                                    cloudSyncError = state.cloudSyncError,
+                                    onSaveCloudProfile = viewModel::updateCloudAccountProfile,
+                                    onSignOut = onSignOut,
                                     onSelectBillingCycle = viewModel::selectBillingCycle,
                                     onActivatePlanImmediate = { tier, cycle ->
                                         viewModel.requestPlanActivation(tier, cycle)

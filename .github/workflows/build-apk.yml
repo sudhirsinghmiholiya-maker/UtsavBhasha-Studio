@@ -24,9 +24,14 @@ jobs:
         uses: android-actions/setup-android@v3
 
       - name: Install Android SDK 36.1 & Accept Licenses
+        shell: bash
         run: |
+          set +o pipefail
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          yes | sdkmanager --install "platform-tools" "build-tools;36.0.0" "platforms;android-36" "platforms;android-36.1"
+          sdkmanager --update >/dev/null 2>&1 || true
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          set -o pipefail
+          sdkmanager --install "platform-tools" "build-tools;36.0.0" "platforms;android-36" "platforms;android-36.1"
 
       - name: Prepare Gradle Wrapper and Debug Keystore
         run: |

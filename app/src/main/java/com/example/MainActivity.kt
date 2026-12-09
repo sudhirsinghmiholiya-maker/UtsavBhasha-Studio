@@ -105,6 +105,7 @@ import com.example.ui.components.StudioBannerAd
 import com.example.ui.components.WelcomeGreetingDialog
 import com.example.ui.components.detectDevicePricingRegion
 import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.RegistrationProfileDraft
 import com.example.ui.screens.BrandKitScreen
 import com.example.ui.screens.EditorScreen
 import com.example.ui.screens.InfoComplianceScreen
@@ -149,7 +150,7 @@ class MainActivity : ComponentActivity() {
             }
 
             var pendingOnboardingProfile by remember {
-                mutableStateOf<Triple<String, String, String>?>(null)
+                mutableStateOf<RegistrationProfileDraft?>(null)
             }
 
             if (firebaseAuth == null) {
@@ -157,8 +158,8 @@ class MainActivity : ComponentActivity() {
                 if (showFallbackAuthScreen) {
                     UtsavBhashaTheme(language = StudioLanguage.HINDI) {
                         AuthScreen(
-                            onAuthSuccess = { name, shop, phone ->
-                                pendingOnboardingProfile = Triple(name, shop, phone)
+                            onAuthSuccess = { draft ->
+                                pendingOnboardingProfile = draft
                                 showFallbackAuthScreen = false
                             }
                         )
@@ -178,9 +179,10 @@ class MainActivity : ComponentActivity() {
                     LaunchedEffect(pendingOnboardingProfile) {
                         val pending = pendingOnboardingProfile ?: return@LaunchedEffect
                         localViewModel.applyRegistrationProfileIfProvided(
-                            displayName = pending.first,
-                            shopName = pending.second,
-                            phoneNumber = pending.third
+                            displayName = pending.displayName,
+                            shopName = pending.shopName,
+                            phoneNumber = pending.phoneNumber,
+                            address = pending.address
                         )
                         pendingOnboardingProfile = null
                     }
@@ -203,9 +205,9 @@ class MainActivity : ComponentActivity() {
                 if (user == null) {
                     UtsavBhashaTheme(language = StudioLanguage.HINDI) {
                         AuthScreen(
-                            onAuthSuccess = { name, shop, phone ->
-                                if (name.isNotBlank() || shop.isNotBlank() || phone.isNotBlank()) {
-                                    pendingOnboardingProfile = Triple(name, shop, phone)
+                            onAuthSuccess = { draft ->
+                                if (draft.hasAnyField()) {
+                                    pendingOnboardingProfile = draft
                                 }
                             }
                         )
@@ -236,9 +238,10 @@ class MainActivity : ComponentActivity() {
                         LaunchedEffect(user.uid, pendingOnboardingProfile) {
                             val pending = pendingOnboardingProfile ?: return@LaunchedEffect
                             studioViewModel.applyRegistrationProfileIfProvided(
-                                displayName = pending.first,
-                                shopName = pending.second,
-                                phoneNumber = pending.third
+                                displayName = pending.displayName,
+                                shopName = pending.shopName,
+                                phoneNumber = pending.phoneNumber,
+                                address = pending.address
                             )
                             pendingOnboardingProfile = null
                         }
@@ -295,6 +298,9 @@ fun UtsavBhashaApp(
     val isStarterBannerMode = activeSub.activeTier == SubscriptionPlanTier.STARTER &&
         activeSub.isProAccessActive()
     val showBannerAd = !state.preferences.isProUnlocked || !activeSub.isAdFreeActive()
+    val effectivePricingRegion = state.selectedPricingRegion ?: remember(context, state.selectedLanguage) {
+        detectDevicePricingRegion(context, state.selectedLanguage)
+    }
     var hasPlayedLaunchChime by remember { mutableStateOf(false) }
     var showAccountDialog by remember { mutableStateOf(false) }
 
@@ -496,7 +502,8 @@ fun UtsavBhashaApp(
                         if (showBannerAd) {
                             StudioBannerAd(
                                 onOpenPro = { viewModel.setProUnlockSheetVisible(true) },
-                                isStarterPlan = isStarterBannerMode
+                                isStarterPlan = isStarterBannerMode,
+                                pricingRegion = effectivePricingRegion
                             )
                         }
                         NavigationBar(
@@ -776,7 +783,8 @@ fun UtsavBhashaApp(
                     if (isWideScreen && showBannerAd) {
                         StudioBannerAd(
                             onOpenPro = { viewModel.setProUnlockSheetVisible(true) },
-                            isStarterPlan = isStarterBannerMode
+                            isStarterPlan = isStarterBannerMode,
+                            pricingRegion = effectivePricingRegion
                         )
                     }
                 }

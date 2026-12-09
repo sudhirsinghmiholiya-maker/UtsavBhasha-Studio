@@ -1407,31 +1407,35 @@ class StudioViewModel @JvmOverloads constructor(
     fun applyRegistrationProfileIfProvided(
         displayName: String,
         shopName: String,
-        phoneNumber: String
+        phoneNumber: String,
+        address: String = ""
     ) {
         val cleanName = displayName.trim()
         val cleanShop = shopName.trim()
         val cleanPhone = phoneNumber.trim()
-        if (cleanName.isBlank() && cleanShop.isBlank() && cleanPhone.isBlank()) return
+        val cleanAddress = address.trim()
+        if (cleanName.isBlank() && cleanShop.isBlank() && cleanPhone.isBlank() && cleanAddress.isBlank()) return
 
         viewModelScope.launch {
             val prefs = prefsRepo.preferences.first()
             val mergedShop = cleanShop.ifBlank { prefs.savedShopName }
             val mergedPhone = cleanPhone.ifBlank { prefs.savedPhone }
+            val mergedAddress = cleanAddress.ifBlank { prefs.savedAddress }
             prefsRepo.saveShopBranding(
                 shopName = mergedShop,
                 phone = mergedPhone,
-                address = prefs.savedAddress,
+                address = mergedAddress,
                 logoUri = prefs.savedLogoUri
             )
             val fallbackName = cleanName.ifBlank {
                 runCatching { Firebase.auth.currentUser?.displayName }.getOrNull().orEmpty()
             }
             val currentKit = _uiState.value.brandKit
-            if (!currentKit.isConfigured && (mergedShop.isNotBlank() || mergedPhone.isNotBlank())) {
+            if (!currentKit.isConfigured && (mergedShop.isNotBlank() || mergedPhone.isNotBlank() || mergedAddress.isNotBlank())) {
                 val starterKit = currentKit.copy(
                     brandName = mergedShop,
-                    phone = mergedPhone
+                    phone = mergedPhone,
+                    addressOrTagline = mergedAddress
                 )
                 prefsRepo.saveBrandKit(
                     starterKit,
@@ -1443,13 +1447,14 @@ class StudioViewModel @JvmOverloads constructor(
                 displayName = fallbackName,
                 phoneNumber = mergedPhone,
                 shopName = mergedShop,
-                address = prefs.savedAddress,
+                address = mergedAddress,
                 preferredLanguage = _uiState.value.selectedLanguage.code
             )
             _uiState.update { current ->
                 val updatedDraft = current.draft.copy(
                     ownerOrShopName = mergedShop.ifBlank { current.draft.ownerOrShopName },
-                    phone = mergedPhone.ifBlank { current.draft.phone }
+                    phone = mergedPhone.ifBlank { current.draft.phone },
+                    addressOrTagline = mergedAddress.ifBlank { current.draft.addressOrTagline }
                 )
                 current.copy(
                     draft = updatedDraft,

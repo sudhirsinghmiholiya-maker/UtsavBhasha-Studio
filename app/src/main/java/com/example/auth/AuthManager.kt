@@ -120,7 +120,7 @@ fun onGoogleSignInClicked(
     }
     val clientId = resolveWebClientId(context)
     if (clientId.isBlank()) {
-        onAuthError("Google Sign-In कॉन्फ़िगरेशन उपलब्ध नहीं है (default_web_client_id)।")
+        onAuthError("इस APK में Google Sign-In सेटअप (google-services.json) शामिल नहीं है। कृपया AI Studio से APK डाउनलोड करें या GitHub के app/ फ़ोल्डर में google-services.json जोड़ें।")
         return
     }
     val activity = context.findActivity()
@@ -130,13 +130,26 @@ fun onGoogleSignInClicked(
     }
 
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
-    val request = GetCredentialRequest.Builder()
+    val primaryRequest = GetCredentialRequest.Builder()
         .addCredentialOption(signInOption)
         .build()
 
     scope.launch {
         try {
-            val result = credentialManager.getCredential(activity, request)
+            val result = try {
+                credentialManager.getCredential(activity, primaryRequest)
+            } catch (noCred: NoCredentialException) {
+                Log.w(AUTH_TAG, "GetSignInWithGoogleOption had no credential; trying GetGoogleIdOption fallback", noCred)
+                val fallbackOption = GetGoogleIdOption.Builder()
+                    .setFilterByAuthorizedAccounts(false)
+                    .setServerClientId(clientId)
+                    .setAutoSelectEnabled(false)
+                    .build()
+                val fallbackRequest = GetCredentialRequest.Builder()
+                    .addCredentialOption(fallbackOption)
+                    .build()
+                credentialManager.getCredential(activity, fallbackRequest)
+            }
             val cred = result.credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken

@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,15 +23,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.MailOutline
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Storefront
-import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -70,9 +68,23 @@ import androidx.credentials.CredentialManager
 import com.example.auth.attemptAutoSignIn
 import com.example.auth.onGoogleSignInClicked
 
+data class RegistrationProfileDraft(
+    val displayName: String = "",
+    val shopName: String = "",
+    val phoneNumber: String = "",
+    val address: String = ""
+) {
+    fun hasAnyField(): Boolean {
+        return displayName.isNotBlank() ||
+            shopName.isNotBlank() ||
+            phoneNumber.isNotBlank() ||
+            address.isNotBlank()
+    }
+}
+
 @Composable
 fun AuthScreen(
-    onAuthSuccess: (displayName: String, shopName: String, phone: String) -> Unit
+    onAuthSuccess: (RegistrationProfileDraft) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -88,6 +100,7 @@ fun AuthScreen(
     var registerName by rememberSaveable { mutableStateOf("") }
     var registerShopName by rememberSaveable { mutableStateOf("") }
     var registerPhone by rememberSaveable { mutableStateOf("") }
+    var registerAddress by rememberSaveable { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
         attemptAutoSignIn(
@@ -95,7 +108,7 @@ fun AuthScreen(
             credentialManager = credentialManager,
             onAuthSuccess = {
                 isCheckingSession = false
-                onAuthSuccess("", "", "")
+                onAuthSuccess(RegistrationProfileDraft())
             },
             onUnauthenticated = {
                 isCheckingSession = false
@@ -178,30 +191,6 @@ fun AuthScreen(
                     modifier = Modifier.padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Surface(
-                        color = Color(0xFFECFDF5),
-                        shape = RoundedCornerShape(50)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.VerifiedUser,
-                                contentDescription = null,
-                                tint = Color(0xFF047857),
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = "₹0 अतिरिक्त खर्च • फ्री रजिस्ट्रेशन व लॉगिन",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF065F46)
-                            )
-                        }
-                    }
-
                     SingleChoiceSegmentedButtonRow(
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -230,7 +219,7 @@ fun AuthScreen(
                             modifier = Modifier.testTag("auth_mode_login_tab")
                         ) {
                             Text(
-                                text = "लॉगिन करें",
+                                text = "सीधा लॉगिन",
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1
                             )
@@ -241,7 +230,7 @@ fun AuthScreen(
                         text = if (isRegisterMode) {
                             "नया स्टूडियो अकाउंट रजिस्टर करें"
                         } else {
-                            "अपने मौजूदा अकाउंट में लॉगिन करें"
+                            "अपने अकाउंट में डायरेक्ट लॉगिन करें"
                         },
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
@@ -250,9 +239,9 @@ fun AuthScreen(
 
                     Text(
                         text = if (isRegisterMode) {
-                            "नीचे अपना नाम, दुकान व WhatsApp नंबर भरकर Google से 1-टैप में फ्री रजिस्टर करें — ये विवरण हर पोस्टर पर अपने-आप जुड़ जाएंगे।"
+                            "अपना नाम, दुकान, मोबाइल नंबर (बिना OTP) और पता भरें — नीचे दिए बटन से आपकी पूरी प्रोफ़ाइल सीधे सर्वर पर सेव हो जाएगी।"
                         } else {
-                            "अपने पुराने Google / Gmail अकाउंट से लॉगिन करें — आपका Active Plan, Brand Kit और सभी Saved Drafts तुरंत वापस आ जाएंगे।"
+                            "अलग पासवर्ड याद रखने की ज़रूरत नहीं — Google / Gmail से 1-टैप में लॉगिन करते ही आपका डेटा, प्लान व सेव पोस्टर तुरंत वापस आ जाएंगे।"
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -262,7 +251,7 @@ fun AuthScreen(
                         OutlinedTextField(
                             value = registerName,
                             onValueChange = { registerName = it.take(50) },
-                            label = { Text("आपका पूरा नाम (वैकल्पिक)") },
+                            label = { Text("आपका पूरा नाम") },
                             leadingIcon = {
                                 Icon(Icons.Default.PersonAdd, contentDescription = null)
                             },
@@ -274,7 +263,7 @@ fun AuthScreen(
                         OutlinedTextField(
                             value = registerShopName,
                             onValueChange = { registerShopName = it.take(60) },
-                            label = { Text("दुकान / कंपनी का नाम (वैकल्पिक)") },
+                            label = { Text("दुकान / कंपनी का नाम") },
                             leadingIcon = {
                                 Icon(Icons.Default.Storefront, contentDescription = null)
                             },
@@ -286,7 +275,7 @@ fun AuthScreen(
                         OutlinedTextField(
                             value = registerPhone,
                             onValueChange = { registerPhone = it.take(20) },
-                            label = { Text("WhatsApp / संपर्क नंबर (बिना OTP)") },
+                            label = { Text("मोबाइल / WhatsApp नंबर (बिना OTP)") },
                             leadingIcon = {
                                 Icon(Icons.Default.Phone, contentDescription = null)
                             },
@@ -296,59 +285,34 @@ fun AuthScreen(
                                 .fillMaxWidth()
                                 .testTag("auth_register_phone_input")
                         )
+                        OutlinedTextField(
+                            value = registerAddress,
+                            onValueChange = { registerAddress = it.take(120) },
+                            label = { Text("शहर / पता (वैकल्पिक)") },
+                            leadingIcon = {
+                                Icon(Icons.Default.LocationOn, contentDescription = null)
+                            },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("auth_register_address_input")
+                        )
                     } else {
                         SecurityBenefitRow(
                             icon = Icons.Default.CloudDone,
-                            title = "क्लाउड बैकअप व मल्टी-डिवाइस सिंक",
-                            subtitle = "Paid Plan, Brand Kit व Saved Drafts फ़ोन बदलने पर भी सुरक्षित रहते हैं"
+                            title = "सीधा डेटाबेस सिंक",
+                            subtitle = "Active Plan, Brand Kit व Saved Drafts फ़ोन बदलने पर भी तुरंत मिल जाते हैं"
                         )
                         SecurityBenefitRow(
                             icon = Icons.Default.PhoneAndroid,
-                            title = "दुकानदार की जानकारी व शॉप प्रोफ़ाइल",
-                            subtitle = "लॉगिन के बाद अपना नंबर व ब्रांडिंग कभी भी अपडेट करें (बिना OTP)"
+                            title = "बिना SMS OTP मोबाइल प्रोफ़ाइल",
+                            subtitle = "पोस्टर पर दिखाने के लिए अपना नंबर व दुकान विवरण कभी भी अपडेट करें"
                         )
                         SecurityBenefitRow(
                             icon = Icons.Default.Security,
-                            title = "Zero-Trust प्राइवेसी सुरक्षा",
-                            subtitle = "हर यूज़र का डेटा केवल उसके निजी अकाउंट तक लॉक रहता है"
+                            title = "निजी अकाउंट सुरक्षा",
+                            subtitle = "आपका डेटा केवल आपके अपने लॉगिन अकाउंट से ही सुरक्षित रहता है"
                         )
-                    }
-
-                    // Transparent Zero-Cost Auth explanation
-                    Surface(
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(
-                            1.dp,
-                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.MailOutline,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = "Email / Google / Social रजिस्ट्रेशन खर्च = ₹0 (फ्री)",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "Firebase पर Google / Email-Password और Social लॉगिन 50,000 MAU तक 100% फ्री हैं (कोई अलग शुल्क नहीं)। केवल Phone SMS OTP में चार्ज लगता है, इसलिए यहाँ पासवर्ड-रहित Google वेरिफिकेशन सक्रिय है।",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
                     }
 
                     if (!errorMessage.isNullOrBlank()) {
@@ -381,15 +345,22 @@ fun AuthScreen(
                             errorMessage = null
                             isCheckingSession = false
                             isSigningIn = true
-                            val capturedName = if (isRegisterMode) registerName.trim() else ""
-                            val capturedShop = if (isRegisterMode) registerShopName.trim() else ""
-                            val capturedPhone = if (isRegisterMode) registerPhone.trim() else ""
+                            val capturedDraft = if (isRegisterMode) {
+                                RegistrationProfileDraft(
+                                    displayName = registerName.trim(),
+                                    shopName = registerShopName.trim(),
+                                    phoneNumber = registerPhone.trim(),
+                                    address = registerAddress.trim()
+                                )
+                            } else {
+                                RegistrationProfileDraft()
+                            }
                             onGoogleSignInClicked(
                                 context = context,
                                 credentialManager = credentialManager,
                                 onAuthSuccess = {
                                     isSigningIn = false
-                                    onAuthSuccess(capturedName, capturedShop, capturedPhone)
+                                    onAuthSuccess(capturedDraft)
                                 },
                                 onAuthError = { msg ->
                                     isSigningIn = false
@@ -428,9 +399,9 @@ fun AuthScreen(
                             Spacer(modifier = Modifier.size(8.dp))
                             Text(
                                 text = if (isRegisterMode) {
-                                    "Google / Gmail से फ्री रजिस्टर करें"
+                                    "प्रोफ़ाइल सेव करें और Google से रजिस्टर करें"
                                 } else {
-                                    "Google / Gmail से लॉगिन करें"
+                                    "Google / Gmail से डायरेक्ट लॉगिन करें"
                                 },
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
@@ -439,7 +410,7 @@ fun AuthScreen(
                     }
 
                     Text(
-                        text = "नए और पुराने दोनों यूज़र ऊपर दिए बटन से Google अकाउंट चुनते ही अपने-आप सुरक्षित रजिस्टर या लॉगिन हो जाते हैं।",
+                        text = "एक टैप में Google / Gmail चुनते ही आपका अकाउंट सुरक्षित रूप से सर्वर से जुड़ जाता है।",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,

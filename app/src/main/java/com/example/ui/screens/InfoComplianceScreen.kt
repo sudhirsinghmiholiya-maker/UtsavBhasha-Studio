@@ -340,6 +340,7 @@ fun InfoComplianceScreen(
         DemoPlanSwitcherCard(
             activeSubscription = activeSubscription,
             selectedBillingCycle = selectedBillingCycle,
+            pricingRegion = detectedRegion,
             onDemoSwitchPlan = onDemoSwitchPlan
         )
 
@@ -510,7 +511,7 @@ fun InfoComplianceScreen(
             onClick = { onOpenComplianceDoc(ComplianceDocType.HELP_SUPPORT) }
         )
 
-        // 7. Sync Status & Build Note (Preserved v2.0-phase2-complete)
+        // 7. User-facing App & Cloud Sync Status Card
         Card(
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -528,7 +529,7 @@ fun InfoComplianceScreen(
             ) {
                 Icon(
                     imageVector = Icons.Default.CloudDone,
-                    contentDescription = "Sync status",
+                    contentDescription = "Cloud status",
                     tint = MaterialTheme.colorScheme.tertiary,
                     modifier = Modifier.size(22.dp)
                 )
@@ -542,7 +543,7 @@ fun InfoComplianceScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Sync Status & Build Note",
+                            text = "App & Cloud Status",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -551,7 +552,7 @@ fun InfoComplianceScreen(
                             shape = RoundedCornerShape(50)
                         ) {
                             Text(
-                                text = "v2.0-phase2-complete",
+                                text = "v2.0",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer,
@@ -562,7 +563,11 @@ fun InfoComplianceScreen(
                         }
                     }
                     Text(
-                        text = "Ready for GitHub sync & APK build • Phase 2 Bulk Create & Multi-Tier Plans",
+                        text = if (isSignedIn) {
+                            "Cloud backup active • 83 templates, 27 languages & multi-brand kit ready"
+                        } else {
+                            "Offline studio ready • Sign in with Google to sync Brand Kit & Drafts"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -582,7 +587,7 @@ fun InfoComplianceScreen(
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "Bundled scripts: Devanagari, Bengali/Assamese, Tamil, Telugu, Gujarati, Kannada, Malayalam, Gurmukhi, Odia & Latin.",
+                    text = "Bundled scripts (27 languages): Devanagari, Bengali/Assamese, Tamil, Telugu, Gujarati, Kannada, Malayalam, Gurmukhi, Odia, Arabic RTL, CJK, Thai, Cyrillic & Latin.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

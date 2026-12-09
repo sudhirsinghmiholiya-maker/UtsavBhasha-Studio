@@ -977,9 +977,11 @@ private fun PlanPricingCard(
 fun DemoPlanSwitcherCard(
     activeSubscription: ActiveSubscriptionState,
     selectedBillingCycle: BillingCycle,
+    pricingRegion: PricingRegion = PricingRegion.INDIA_INR,
     onDemoSwitchPlan: (SubscriptionPlanTier, BillingCycle) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isGlobalUsd = pricingRegion == PricingRegion.GLOBAL_USD
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(
@@ -1005,12 +1007,16 @@ fun DemoPlanSwitcherCard(
                 )
                 Column {
                     Text(
-                        text = "Demo / Test Plan Switcher",
+                        text = if (isGlobalUsd) "Preview Plan Switcher" else "Demo / Test Plan Switcher",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "किसी भी प्लान (${selectedBillingCycle.label}) को तुरंत टेस्ट करें",
+                        text = if (isGlobalUsd) {
+                            "Instant preview of any tier (${selectedBillingCycle.englishLabel})"
+                        } else {
+                            "किसी भी प्लान (${selectedBillingCycle.label}) को तुरंत टेस्ट करें"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1029,7 +1035,7 @@ fun DemoPlanSwitcherCard(
                         onClick = { onDemoSwitchPlan(tier, selectedBillingCycle) },
                         label = {
                             Text(
-                                text = tier.title,
+                                text = if (isGlobalUsd) tier.globalTitle else tier.title,
                                 fontWeight = if (isActiveTier) FontWeight.Bold else FontWeight.Medium
                             )
                         },

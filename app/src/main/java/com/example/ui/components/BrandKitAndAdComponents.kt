@@ -71,6 +71,7 @@ import coil.compose.AsyncImage
 import com.example.model.BrandColorPresets
 import com.example.model.BrandKitProfile
 import com.example.model.PosterFontStyle
+import com.example.model.PricingRegion
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -412,8 +413,10 @@ fun BrandKitSetupSheet(
 fun StudioBannerAd(
     onOpenPro: () -> Unit,
     isStarterPlan: Boolean = false,
+    pricingRegion: PricingRegion = PricingRegion.INDIA_INR,
     modifier: Modifier = Modifier
 ) {
+    val isGlobalUsd = pricingRegion == PricingRegion.GLOBAL_USD
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.96f),
         tonalElevation = 1.dp,
@@ -453,10 +456,11 @@ fun StudioBannerAd(
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (isStarterPlan) {
-                            "Starter Plan • वॉटरमार्क-फ्री चालू ✓"
-                        } else {
-                            "Free Mode • 75 टेम्पलेट व 12 भाषाएँ फ्री"
+                        text = when {
+                            isStarterPlan && isGlobalUsd -> "Starter Plan • Watermark-Free Active ✓"
+                            isStarterPlan -> "Starter Plan • वॉटरमार्क-फ्री चालू ✓"
+                            isGlobalUsd -> "Free Mode • 83 Templates & 27 Languages Free"
+                            else -> "Free Mode • 83 टेम्पलेट व 27 भाषाएँ फ्री"
                         },
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
@@ -464,10 +468,11 @@ fun StudioBannerAd(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = if (isStarterPlan) {
-                            "100% Ad-Free व 4-Shop Kit के लिए Standard (₹159+) लें"
-                        } else {
-                            "कोई पॉप-अप नहीं • वॉटरमार्क हटाने के लिए ₹99 Trial या Starter देखें"
+                        text = when {
+                            isStarterPlan && isGlobalUsd -> "Go 100% Ad-Free + 4-Brand Kit with Standard ($5.99+)"
+                            isStarterPlan -> "100% Ad-Free व 4-Shop Kit के लिए Standard (₹159+) लें"
+                            isGlobalUsd -> "No Pop-ups • Remove watermark with $2.99 Trial or Starter"
+                            else -> "कोई पॉप-अप नहीं • वॉटरमार्क हटाने के लिए ₹99 Trial या Starter देखें"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -481,7 +486,11 @@ fun StudioBannerAd(
                     modifier = Modifier.testTag("banner_remove_ads_button")
                 ) {
                     Text(
-                        text = if (isStarterPlan) "Ad-Free" else "प्लान देखें",
+                        text = when {
+                            isStarterPlan -> "Ad-Free"
+                            isGlobalUsd -> "Plans"
+                            else -> "प्लान देखें"
+                        },
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold
                     )

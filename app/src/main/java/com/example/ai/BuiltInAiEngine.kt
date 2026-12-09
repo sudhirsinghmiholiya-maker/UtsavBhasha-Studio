@@ -40,7 +40,17 @@ enum class AiScenario(
             StudioLanguage.ARABIC -> "تهنئة العيد والمناسبات السعيدة"
             StudioLanguage.FRENCH -> "Vœux de Fête & Célébrations"
             StudioLanguage.PORTUGUESE -> "Saudações de Festivais e Ano Novo"
+            StudioLanguage.GERMAN -> "Festtags- & Feiertagsgrüße"
+            StudioLanguage.ITALIAN -> "Auguri di Feste e Celebrazioni"
+            StudioLanguage.RUSSIAN -> "Праздничные поздравления"
+            StudioLanguage.TURKISH -> "Bayram ve Kutlama Tebrikleri"
+            StudioLanguage.CHINESE -> "节日庆典与新年祝福"
+            StudioLanguage.JAPANESE -> "お祝い・季節のご挨拶"
+            StudioLanguage.KOREAN -> "명절 및 기념일 축하 인사"
             StudioLanguage.INDONESIAN -> "Ucapan Hari Raya & Festival"
+            StudioLanguage.MALAY -> "Ucapan Hari Raya & Perayaan"
+            StudioLanguage.THAI -> "คำอวยพรเทศกาลและวันพิเศษ"
+            StudioLanguage.VIETNAMESE -> "Lời Chúc Lễ Hội & Năm Mới"
         }
 
         SHOP_OFFER -> when (language) {
@@ -60,7 +70,17 @@ enum class AiScenario(
             StudioLanguage.ARABIC -> "عروض خاصة وخصم 50% لفترة محدودة"
             StudioLanguage.FRENCH -> "Méga Promo -50% Boutique"
             StudioLanguage.PORTUGUESE -> "Mega Oferta Black Friday 50% OFF"
+            StudioLanguage.GERMAN -> "Großer Saison-Sale bis 50% Rabatt"
+            StudioLanguage.ITALIAN -> "Super Offerta Sconti fino al 50%"
+            StudioLanguage.RUSSIAN -> "Мега-распродажа: скидки до 50%"
+            StudioLanguage.TURKISH -> "Büyük İndirim Kampanyası %50'ye Varan"
+            StudioLanguage.CHINESE -> "限时狂欢大促全场五折起"
+            StudioLanguage.JAPANESE -> "期間限定スペシャルセール50%OFF"
+            StudioLanguage.KOREAN -> "시즌 특별 할인 최대 50% 세일"
             StudioLanguage.INDONESIAN -> "Promo Spesial Diskon hingga 50%"
+            StudioLanguage.MALAY -> "Promosi Hebat Diskaun Sehingga 50%"
+            StudioLanguage.THAI -> "โปรโมชั่นพิเศษ ลดสูงสุด 50%"
+            StudioLanguage.VIETNAMESE -> "Siêu Khuyến Mãi Giảm Đến 50%"
         }
 
         DAILY_MOTIVATION -> when (language) {
@@ -80,7 +100,17 @@ enum class AiScenario(
             StudioLanguage.ARABIC -> "صباح الخير والتفاؤل والنجاح"
             StudioLanguage.FRENCH -> "Bonjour & Énergie Positive"
             StudioLanguage.PORTUGUESE -> "Bom Dia e Motivação Diária"
+            StudioLanguage.GERMAN -> "Guten Morgen & Neue Motivation"
+            StudioLanguage.ITALIAN -> "Buongiorno ed Energia Positiva"
+            StudioLanguage.RUSSIAN -> "Доброе утро и успех"
+            StudioLanguage.TURKISH -> "Günaydın ve Pozitif Enerji"
+            StudioLanguage.CHINESE -> "早安正能量与每日成长"
+            StudioLanguage.JAPANESE -> "おはようございます・前向きな一日"
+            StudioLanguage.KOREAN -> "좋은 아침과 긍정 에너지"
             StudioLanguage.INDONESIAN -> "Selamat Pagi & Semangat Baru"
+            StudioLanguage.MALAY -> "Selamat Pagi & Semangat Positif"
+            StudioLanguage.THAI -> "สวัสดีตอนเช้าและพลังบวก"
+            StudioLanguage.VIETNAMESE -> "Chào Buổi Sáng & Năng Lượng Tích Cực"
         }
 
         EVENT_INVITE -> when (language) {
@@ -100,7 +130,17 @@ enum class AiScenario(
             StudioLanguage.ARABIC -> "دعوة افتتاح مميز واحتفال خاص"
             StudioLanguage.FRENCH -> "Grande Ouverture & Invitation VIP"
             StudioLanguage.PORTUGUESE -> "Grande Inauguração e Evento Especial"
+            StudioLanguage.GERMAN -> "Große Neueröffnung & Einladung"
+            StudioLanguage.ITALIAN -> "Grande Inaugurazione & Evento VIP"
+            StudioLanguage.RUSSIAN -> "Торжественное открытие и приглашение"
+            StudioLanguage.TURKISH -> "Büyük Açılış ve Özel Davet"
+            StudioLanguage.CHINESE -> "盛大开业与尊贵邀请"
+            StudioLanguage.JAPANESE -> "グランドオープン特別ご招待"
+            StudioLanguage.KOREAN -> "그랜드 오픈 특별 초대"
             StudioLanguage.INDONESIAN -> "Undangan Grand Opening & Acara Spesial"
+            StudioLanguage.MALAY -> "Jemputan Pembukaan Rasmi"
+            StudioLanguage.THAI -> "ขอเชิญร่วมงานเปิดตัวสุดพิเศษ"
+            StudioLanguage.VIETNAMESE -> "Thư Mời Khai Trương & Sự Kiện Đặc Biệt"
         }
     }
 }
@@ -191,6 +231,72 @@ object BuiltInAiEngine {
             StudioLanguage.FRENCH -> frenchVariants(topic, hasTopic, tone)
             StudioLanguage.PORTUGUESE -> portugueseVariants(topic, hasTopic, tone)
             StudioLanguage.INDONESIAN -> indonesianVariants(topic, hasTopic, tone)
+            StudioLanguage.GERMAN -> globalTemplateVariants(topic, hasTopic, tone, "Besonderer Anlass", "Schöne Grüße zu", "Wir wünschen Glück, Erfolg & Freude.", "✨ Jetzt teilen!", "#Feier #UtsavBhasha", "Top-Angebot:", "Exklusive Qualität & starke Rabatte heute!", "📲 Direkt per WhatsApp bestellen.", "#Angebot #Sale", "Guten Tag:", "Ein Lächeln und positive Energie für heute!", "🌼 Schönen Tag noch!", "#Motivation", "Einladung:", "Wir laden Sie herzlich zu diesem Ereignis ein.", "📌 Alle Details unten.", "#Einladung", "Mit Humor:", "Weniger Stress, mehr Lächeln — genieße den Tag!", "😄 Im Status teilen!", "#Lebensfreude")
+            StudioLanguage.ITALIAN -> globalTemplateVariants(topic, hasTopic, tone, "Festa Speciale", "Tanti auguri per", "Gioia, serenità e momenti indimenticabili per te.", "✨ Condividi gli auguri!", "#Festa #UtsavBhasha", "Offerta Speciale:", "Qualità top e sconti esclusivi solo per pochi giorni!", "📲 Scrivici su WhatsApp.", "#Offerta #Sconti", "Buongiorno:", "Un sorriso sincero trasforma ogni giornata.", "🌼 Buona giornata!", "#Buongiorno", "Invito Speciale:", "Saremo felici di averti con noi per questo evento.", "📌 Info e orari qui sotto.", "#Invito", "Sorriso:", "Meno stress, più caffè e allegria — vivi al massimo!", "😄 Condividi ora!", "#Allegria")
+            StudioLanguage.RUSSIAN -> globalTemplateVariants(topic, hasTopic, tone, "Особый праздник", "Поздравляем с", "Желаем тепла, уюта, здоровья и ярких моментов!", "✨ Поделитесь с близкими!", "#Праздник #UtsavBhasha", "Супер-акция:", "Лучшее качество и выгодные скидки только сегодня!", "📲 Пишите в WhatsApp для заказа.", "#Скидки #Акция", "Доброе утро:", "Улыбка и добрые мысли делают день прекрасным!", "🌼 Отличного дня!", "#Мотивация", "Приглашение:", "Приглашаем вас разделить с нами это событие!", "📌 Дата и место ниже.", "#Приглашение", "Настроение:", "Меньше забот, больше тепла и ярких улыбок каждый день!", "😄 Поделиться в статусе!", "#Позитив")
+            StudioLanguage.TURKISH -> globalTemplateVariants(topic, hasTopic, tone, "Özel Kutlama", "Kutlu olsun:", "Sağlık, huzur, mutluluk ve bereket hep sizinle olsun.", "✨ Sevdiklerinle paylaş!", "#Kutlama #UtsavBhasha", "Fırsat Kampanyası:", "Üstün kalite ve kaçırılmayacak özel indirimler şimdi mağazamızda!", "📲 Hemen WhatsApp'tan ulaşın.", "#İndirim #Kampanya", "Günaydın:", "Güzel sözler ve pozitif enerji gününü aydınlatsın.", "🌼 İyi günler dileriz!", "#Motivasyon", "Özel Davet:", "Bu anlamlı günde sizleri de aramızda görmekten mutluluk duyarız.", "📌 Detaylar aşağıdadır.", "#Davetiye", "Tebessüm:", "Stresi bırak, gülümse ve anın tadını çıkar!", "😄 Durumunda paylaş!", "#Mutluluk")
+            StudioLanguage.CHINESE -> globalTemplateVariants(topic, hasTopic, tone, "盛大佳节", "诚挚祝福：", "祝您阖家欢乐、万事如意、事业兴旺！", "✨ 分享美好祝福！", "#节日快乐 #UtsavBhasha", "超值特惠：", "精选品质好物，限时超值折扣，欢迎立即抢购！", "📲 添加 WhatsApp 立即咨询下单。", "#促销 #特惠", "每日早安：", "保持微笑与热爱，每天都是闪耀的新开始！", "🌼 祝您今天愉快！", "#早安 #正能量", "诚挚邀请：", "诚邀您与家人朋友莅临本次盛会，共度美好时光。", "📌 时间地点详见下方。", "#邀请函", "轻松一刻：", "放下烦恼，一杯热茶配好心情，快乐每一天！", "😄 分享到朋友圈！", "#好心情")
+            StudioLanguage.JAPANESE -> globalTemplateVariants(topic, hasTopic, tone, "特別なお祝い", "心からお祝い申し上げます：", "笑顔と幸せあふれる素敵な一日になりますように。", "✨ 大切な方へシェアしよう！", "#お祝い #UtsavBhasha", "期間限定セール：", "高品質な人気商品をお得な特別価格でご提供中！", "📲 WhatsApp でお気軽にお問い合わせください。", "#セール #お得情報", "おはようございます：", "優しい言葉と笑顔が毎日をもっと輝かせます。", "🌼 素敵な一日を！", "#ポジティブ", "特別ご招待：", "ぜひ皆様お誘い合わせの上、お気軽にお越しください。", "📌 日時・場所は下記をご確認ください。", "#ご招待", "今日のひとこと：", "深呼吸して笑顔でスタート！楽しい毎日を過ごしましょう。", "😄 ステータスでシェア！", "#笑顔")
+            StudioLanguage.KOREAN -> globalTemplateVariants(topic, hasTopic, tone, "특별한 기념일", "진심으로 축하합니다:", "행복과 평안, 기쁜 순간이 가득하길 바랍니다.", "✨ 소중한 분들과 나누세요!", "#축하 #UtsavBhasha", "특별 할인 이벤트:", "프리미엄 품질과 놓칠 수 없는 특가 혜택을 지금 만나보세요!", "📲 WhatsApp으로 간편하게 문의하세요.", "#할인 #프로모션", "좋은 아침:", "따뜻한 미소와 긍정적인 에너지로 멋진 하루를 시작하세요.", "🌼 행복한 하루 되세요!", "#응원", "특별 초대장:", "소중한 자리에 귀하를 정중히 초대합니다.", "📌 자세한 일정은 아래를 확인하세요.", "#초대장", "오늘의 한마디:", "잠시 쉬어가며 웃어보세요 — 오늘도 최고로 빛나는 하루!", "😄 상태 메시지에 공유!", "#행복")
+            StudioLanguage.MALAY -> globalTemplateVariants(topic, hasTopic, tone, "Sambutan Istimewa", "Selamat Menyambut", "Semoga kegembiraan, kedamaian dan kejayaan sentiasa bersama anda.", "✨ Kongsikan ucapan ini!", "#Perayaan #UtsavBhasha", "Promosi Hebat:", "Kualiti terbaik dan tawaran harga istimewa untuk masa terhad!", "📲 Hubungi WhatsApp kami untuk tempahan.", "#Promosi #Diskaun", "Selamat Pagi:", "Fikiran tenang dan senyuman ikhlas menceriakan hari anda.", "🌼 Semoga hari anda indah!", "#Motivasi", "Jemputan Rasmi:", "Kami dengan berbesar hati menjemput anda ke majlis istimewa ini.", "📌 Maklumat lanjut di bawah.", "#Jemputan", "Santai & Ceria:", "Kurangkan stres, nikmati kopi dan terus tersenyum sepanjang hari!", "😄 Kongsi di WhatsApp!", "#Ceria")
+            StudioLanguage.THAI -> globalTemplateVariants(topic, hasTopic, tone, "เทศกาลพิเศษ", "สุขสันต์วันสำคัญ:", "ขอให้คุณและครอบครัวมีความสุข สุขภาพแข็งแรง และสมปรารถนา", "✨ แชร์คำอวยพรดีๆ นี้เลย!", "#คำอวยพร #UtsavBhasha", "โปรโมชั่นสุดคุ้ม:", "สินค้าคุณภาพเยี่ยม พร้อมส่วนลดพิเศษเฉพาะช่วงนี้เท่านั้น!", "📲 ทัก WhatsApp สั่งซื้อได้เลย", "#โปรโมชั่น #ลดราคา", "สวัสดีตอนเช้า:", "เริ่มต้นวันใหม่ด้วยรอยยิ้มและความคิดดีๆ", "🌼 ขอให้เป็นวันที่ยอดเยี่ยม!", "#กำลังใจ", "บัตรเชิญพิเศษ:", "ขอเรียนเชิญคุณมาร่วมเป็นเกียรติในงานสำคัญของเรา", "📌 ดูรายละเอียดด้านล่าง", "#บัตรเชิญ", "อารมณ์ดีทุกวัน:", "ยิ้มรับวันใหม่ เติมพลังความสุขให้เต็มที่ในทุกวัน!", "😄 แชร์ลงสตอรี่ได้เลย!", "#ความสุข")
+            StudioLanguage.VIETNAMESE -> globalTemplateVariants(topic, hasTopic, tone, "Lễ Hội Đặc Biệt", "Chúc Mừng", "Chúc bạn và gia đình luôn dồi dào sức khỏe, bình an và thành công.", "✨ Chia sẻ lời chúc ý nghĩa này!", "#ChúcMừng #UtsavBhasha", "Siêu Ưu Đãi:", "Chất lượng hàng đầu cùng mức giá giảm sốc trong thời gian có hạn!", "📲 Nhắn WhatsApp để đặt hàng ngay.", "#KhuyếnMãi #GiảmGiá", "Chào Buổi Sáng:", "Nụ cười rạng rỡ và suy nghĩ tích cực sẽ làm ngày mới tuyệt vời hơn.", "🌼 Chúc bạn một ngày tốt lành!", "#ĐộngLực", "Thư Mời Trân Trọng:", "Trân trọng kính mời bạn cùng gia đình đến tham dự sự kiện đặc biệt này.", "📌 Chi tiết thời gian ở bên dưới.", "#ThưMời", "Vui Vẻ Mỗi Ngày:", "Thư giãn, thưởng thức cà phê và luôn mỉm cười thật tươi nhé!", "😄 Chia sẻ ngay lên trạng thái!", "#TíchCực")
+        }
+    }
+
+    private fun globalTemplateVariants(
+        topic: String,
+        hasTopic: Boolean,
+        tone: AiTone,
+        defaultTopic: String,
+        festivePrefix: String,
+        festiveSub: String,
+        festiveCta: String,
+        festiveTag: String,
+        promoPrefix: String,
+        promoSub: String,
+        promoCta: String,
+        promoTag: String,
+        friendlyPrefix: String,
+        friendlySub: String,
+        friendlyCta: String,
+        friendlyTag: String,
+        formalPrefix: String,
+        formalSub: String,
+        formalCta: String,
+        formalTag: String,
+        funPrefix: String,
+        funSub: String,
+        funCta: String,
+        funTag: String
+    ): List<CopyVariant> {
+        val t = if (hasTopic) topic else defaultTopic
+        return when (tone) {
+            AiTone.FESTIVE -> listOf(
+                CopyVariant("🎉 $festivePrefix $t!", festiveSub, festiveCta, festiveTag),
+                CopyVariant("✨ $t — $festivePrefix", "$t • $festiveSub", festiveCta, festiveTag),
+                CopyVariant("🌟 $t ✨", "$festiveSub $festiveCta", festiveCta, festiveTag)
+            )
+            AiTone.PROMOTIONAL -> listOf(
+                CopyVariant("🔥 $promoPrefix $t", promoSub, promoCta, promoTag),
+                CopyVariant("🏷️ $t — $promoPrefix", "$t • $promoSub", promoCta, promoTag),
+                CopyVariant("⭐ $t!", "$promoSub $promoCta", promoCta, promoTag)
+            )
+            AiTone.FRIENDLY -> listOf(
+                CopyVariant("☀️ $friendlyPrefix $t", friendlySub, friendlyCta, friendlyTag),
+                CopyVariant("💛 $t — $friendlyPrefix", "$t • $friendlySub", friendlyCta, friendlyTag),
+                CopyVariant("🌿 $t ✨", "$friendlySub $friendlyCta", friendlyCta, friendlyTag)
+            )
+            AiTone.FORMAL -> listOf(
+                CopyVariant("💌 $formalPrefix $t", formalSub, formalCta, formalTag),
+                CopyVariant("📜 $t — $formalPrefix", "$t • $formalSub", formalCta, formalTag),
+                CopyVariant("🏛️ $t", "$formalSub $formalCta", formalCta, formalTag)
+            )
+            AiTone.FUN_SHAYARI -> listOf(
+                CopyVariant("✍️ $funPrefix $t", funSub, funCta, funTag),
+                CopyVariant("☕ $t — $funPrefix", "$t • $funSub", funCta, funTag),
+                CopyVariant("🎭 $t!", "$funSub $funCta", funCta, funTag)
+            )
         }
     }
 

@@ -1,8 +1,8 @@
 package com.example.auth
 
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.util.Log
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
@@ -10,6 +10,7 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.NoCredentialException
+import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -27,6 +28,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val AUTH_TAG = "Auth"
 
@@ -38,14 +40,16 @@ fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
     awaitClose { removeAuthStateListener(listener) }
 }
 
-@SuppressLint("DiscouragedApi")
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext?.findActivity()
+    else -> null
+}
+
 private fun resolveWebClientId(context: Context): String {
-    val resId = context.resources.getIdentifier(
-        "default_web_client_id",
-        "string",
-        context.packageName
-    )
-    return if (resId != 0) context.getString(resId) else ""
+    return runCatching { context.getString(R.string.default_web_client_id) }
+        .getOrNull()
+        .orEmpty()
 }
 
 fun attemptAutoSignIn(
@@ -80,8 +84,10 @@ fun attemptAutoSignIn(
 
     scope.launch {
         try {
-            val result = credentialManager.getCredential(context, request)
-            val cred = result.credential
+            val result = withTimeoutOrNull(2500L) {
+                credentialManager.getCredential(context, request)
+            }
+            val cred = result?.credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
                 auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
@@ -112,7 +118,7 @@ fun onGoogleSignInClicked(
         onAuthError("Google Sign-In कॉन्फ़िगरेशन उपलब्ध नहीं है (default_web_client_id)।")
         return
     }
-    val activity = context as? Activity
+    val activity = context.findActivity()
     if (activity == null) {
         onAuthError("कृपया मुख्य ऐप स्क्रीन से साइन-इन करें।")
         return

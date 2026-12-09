@@ -17,11 +17,11 @@ object UpcomingFestivalCalendar {
         language: StudioLanguage,
         monthZeroBased: Int = Calendar.getInstance().get(Calendar.MONTH)
     ): List<UpcomingOccasionItem> {
-        val seasonalIds = when (monthZeroBased) {
+        val resolvedIds: List<String> = when (monthZeroBased) {
             Calendar.JANUARY -> listOf("makar_sankranti", "pongal", "lohri", "republic_day", "basant_panchami")
             Calendar.FEBRUARY -> listOf("basant_panchami", "maha_shivratri", "engagement_ring_invite", "shubh_vivah_invite")
             Calendar.MARCH -> listOf("holi", "ugadi_gudi_padwa", "ram_navami", "mahavir_jayanti")
-            Calendar.APRIL -> listOf("baisakhi", "hanuman_jayanti", "eid", "akshaya_tritiya_promo" to "jewellery_festive_offer")
+            Calendar.APRIL -> listOf("baisakhi", "hanuman_jayanti", "eid", "jewellery_festive_offer")
             Calendar.MAY -> listOf("buddha_purnima", "shubh_vivah_invite", "engagement_ring_invite", "coaching_admission_open")
             Calendar.JUNE -> listOf("rath_yatra", "guru_purnima", "coaching_admission_open", "mahadev_bhakti_morning")
             Calendar.JULY -> listOf("guru_purnima", "mahadev_bhakti_morning", "raksha_bandhan", "independence_day")
@@ -30,14 +30,6 @@ object UpcomingFestivalCalendar {
             Calendar.OCTOBER -> listOf("navratri", "dussehra", "karwa_chauth", "dhanteras", "diwali")
             Calendar.NOVEMBER -> listOf("diwali", "bhai_dooj", "chhath_puja", "guru_nanak_jayanti", "shubh_vivah_invite")
             else -> listOf("christmas", "happy_new_year", "engagement_ring_invite", "shubh_vivah_invite", "anniversary_party_invite")
-        }
-
-        val resolvedIds = seasonalIds.map { entry ->
-            when (entry) {
-                is String -> entry
-                is Pair<*, *> -> entry.second as String
-                else -> "diwali"
-            }
         }
 
         // Always keep core life-event & business crowd-favorites easily reachable right beside festivals
@@ -54,9 +46,9 @@ object UpcomingFestivalCalendar {
             val template = TemplateCatalog.findById(id)
             val copy = template.copyFor(language)
             val seasonTag = if (id in resolvedIds) {
-                if (language == StudioLanguage.ENGLISH) "Seasonal Pick" else "सीज़न स्पेशल"
+                seasonalTagFor(language)
             } else {
-                if (language == StudioLanguage.ENGLISH) "Popular" else "लोकप्रिय"
+                popularTagFor(language)
             }
             UpcomingOccasionItem(
                 id = id,
@@ -66,5 +58,65 @@ object UpcomingFestivalCalendar {
                 tag = seasonTag
             )
         }
+    }
+
+    private fun seasonalTagFor(language: StudioLanguage): String = when (language) {
+        StudioLanguage.HINDI -> "सीज़न स्पेशल"
+        StudioLanguage.MARATHI -> "हंगामी खास"
+        StudioLanguage.BENGALI -> "মৌসুমি বিশেষ"
+        StudioLanguage.TAMIL -> "சீசன் சிறப்பு"
+        StudioLanguage.TELUGU -> "సీజన్ స్పెషల్"
+        StudioLanguage.GUJARATI -> "સીઝન સ્પેશિયલ"
+        StudioLanguage.KANNADA -> "ಸೀಸನ್ ವಿಶೇಷ"
+        StudioLanguage.MALAYALAM -> "സീസൺ സ്പെഷ്യൽ"
+        StudioLanguage.PUNJABI -> "ਸੀਜ਼ਨ ਸਪੈਸ਼ਲ"
+        StudioLanguage.ODIA -> "ଋତୁ ସ୍ପେଶାଲ୍"
+        StudioLanguage.ASSAMESE -> "বতৰ বিশেষ"
+        StudioLanguage.ENGLISH -> "Seasonal Pick"
+        StudioLanguage.SPANISH -> "De Temporada"
+        StudioLanguage.ARABIC -> "مختار للموسم"
+        StudioLanguage.FRENCH -> "Sélection Saison"
+        StudioLanguage.PORTUGUESE -> "Destaque Sazonal"
+        StudioLanguage.GERMAN -> "Saison-Tipp"
+        StudioLanguage.ITALIAN -> "Scelta Stagionale"
+        StudioLanguage.RUSSIAN -> "Выбор Сезона"
+        StudioLanguage.TURKISH -> "Sezon Seçimi"
+        StudioLanguage.CHINESE -> "当季精选"
+        StudioLanguage.JAPANESE -> "季節のおすすめ"
+        StudioLanguage.KOREAN -> "시즌 추천"
+        StudioLanguage.INDONESIAN -> "Pilihan Musiman"
+        StudioLanguage.MALAY -> "Pilihan Musim"
+        StudioLanguage.THAI -> "แนะนำตามฤดูกาล"
+        StudioLanguage.VIETNAMESE -> "Gợi Ý Theo Mùa"
+    }
+
+    private fun popularTagFor(language: StudioLanguage): String = when (language) {
+        StudioLanguage.HINDI -> "लोकप्रिय"
+        StudioLanguage.MARATHI -> "लोकप्रिय"
+        StudioLanguage.BENGALI -> "জনপ্রিয়"
+        StudioLanguage.TAMIL -> "பிரபலம்"
+        StudioLanguage.TELUGU -> "పాపులర్"
+        StudioLanguage.GUJARATI -> "લોકપ્રિય"
+        StudioLanguage.KANNADA -> "ಜನಪ್ರಿಯ"
+        StudioLanguage.MALAYALAM -> "ജനപ്രിയം"
+        StudioLanguage.PUNJABI -> "ਲੋਕਪ੍ਰਿਯ"
+        StudioLanguage.ODIA -> "ଲୋକପ୍ରିୟ"
+        StudioLanguage.ASSAMESE -> "জনপ্ৰিয়"
+        StudioLanguage.ENGLISH -> "Popular"
+        StudioLanguage.SPANISH -> "Popular"
+        StudioLanguage.ARABIC -> "شائع"
+        StudioLanguage.FRENCH -> "Populaire"
+        StudioLanguage.PORTUGUESE -> "Popular"
+        StudioLanguage.GERMAN -> "Beliebt"
+        StudioLanguage.ITALIAN -> "Popolare"
+        StudioLanguage.RUSSIAN -> "Популярное"
+        StudioLanguage.TURKISH -> "Popüler"
+        StudioLanguage.CHINESE -> "热门"
+        StudioLanguage.JAPANESE -> "人気"
+        StudioLanguage.KOREAN -> "인기"
+        StudioLanguage.INDONESIAN -> "Populer"
+        StudioLanguage.MALAY -> "Popular"
+        StudioLanguage.THAI -> "ยอดนิยม"
+        StudioLanguage.VIETNAMESE -> "Phổ Biến"
     }
 }

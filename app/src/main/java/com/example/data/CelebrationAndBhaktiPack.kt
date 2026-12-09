@@ -23,20 +23,20 @@ internal object CelebrationAndBhaktiPack {
         pa: LocalizedTemplateCopy? = null,
         orLang: LocalizedTemplateCopy? = null,
         asLang: LocalizedTemplateCopy? = null
-    ): Map<StudioLanguage, LocalizedTemplateCopy> = mapOf(
-        StudioLanguage.HINDI to hi,
-        StudioLanguage.ENGLISH to en,
-        StudioLanguage.MARATHI to (mr ?: hi),
-        StudioLanguage.BENGALI to (bn ?: en),
-        StudioLanguage.TAMIL to (ta ?: en),
-        StudioLanguage.TELUGU to (te ?: en),
-        StudioLanguage.GUJARATI to (gu ?: hi),
-        StudioLanguage.KANNADA to (kn ?: en),
-        StudioLanguage.MALAYALAM to (ml ?: en),
-        StudioLanguage.PUNJABI to (pa ?: hi),
-        StudioLanguage.ODIA to (orLang ?: en),
-        StudioLanguage.ASSAMESE to (asLang ?: en)
-    )
+    ): Map<StudioLanguage, LocalizedTemplateCopy> = buildMap {
+        put(StudioLanguage.HINDI, hi)
+        put(StudioLanguage.ENGLISH, en)
+        mr?.let { put(StudioLanguage.MARATHI, it) }
+        bn?.let { put(StudioLanguage.BENGALI, it) }
+        ta?.let { put(StudioLanguage.TAMIL, it) }
+        te?.let { put(StudioLanguage.TELUGU, it) }
+        gu?.let { put(StudioLanguage.GUJARATI, it) }
+        kn?.let { put(StudioLanguage.KANNADA, it) }
+        ml?.let { put(StudioLanguage.MALAYALAM, it) }
+        pa?.let { put(StudioLanguage.PUNJABI, it) }
+        orLang?.let { put(StudioLanguage.ODIA, it) }
+        asLang?.let { put(StudioLanguage.ASSAMESE, it) }
+    }
 
     val list: List<PosterTemplate> = listOf(
         // ================= INVITATIONS (6 new high-demand invitations) =================

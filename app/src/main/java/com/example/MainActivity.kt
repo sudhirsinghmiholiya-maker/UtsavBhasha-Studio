@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Info
@@ -36,6 +38,8 @@ import androidx.compose.material.icons.outlined.Brush
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,11 +48,13 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -142,25 +148,52 @@ class MainActivity : ComponentActivity() {
                 runCatching { CredentialManager.create(context) }.getOrNull()
             }
 
+            var pendingOnboardingProfile by remember {
+                mutableStateOf<Triple<String, String, String>?>(null)
+            }
+
             if (firebaseAuth == null) {
-                val localViewModel: StudioViewModel = viewModel(
-                    key = "local_offline_studio",
-                    factory = viewModelFactory {
-                        initializer {
-                            val app = checkNotNull(
-                                this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY]
-                            )
-                            StudioViewModel(application = app)
-                        }
+                var showFallbackAuthScreen by remember { mutableStateOf(false) }
+                if (showFallbackAuthScreen) {
+                    UtsavBhashaTheme(language = StudioLanguage.HINDI) {
+                        AuthScreen(
+                            onAuthSuccess = { name, shop, phone ->
+                                pendingOnboardingProfile = Triple(name, shop, phone)
+                                showFallbackAuthScreen = false
+                            }
+                        )
                     }
-                )
-                val state by localViewModel.uiState.collectAsStateWithLifecycle()
-                UtsavBhashaTheme(language = state.selectedLanguage) {
-                    UtsavBhashaApp(
-                        viewModel = localViewModel,
-                        launchedTemplateId = launchedTemplateIdState.value,
-                        onConsumeLaunchedTemplate = { launchedTemplateIdState.value = null }
+                } else {
+                    val localViewModel: StudioViewModel = viewModel(
+                        key = "local_offline_studio",
+                        factory = viewModelFactory {
+                            initializer {
+                                val app = checkNotNull(
+                                    this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY]
+                                )
+                                StudioViewModel(application = app)
+                            }
+                        }
                     )
+                    LaunchedEffect(pendingOnboardingProfile) {
+                        val pending = pendingOnboardingProfile ?: return@LaunchedEffect
+                        localViewModel.applyRegistrationProfileIfProvided(
+                            displayName = pending.first,
+                            shopName = pending.second,
+                            phoneNumber = pending.third
+                        )
+                        pendingOnboardingProfile = null
+                    }
+                    val state by localViewModel.uiState.collectAsStateWithLifecycle()
+                    UtsavBhashaTheme(language = state.selectedLanguage) {
+                        UtsavBhashaApp(
+                            viewModel = localViewModel,
+                            isSignedIn = false,
+                            onSignInClick = { showFallbackAuthScreen = true },
+                            launchedTemplateId = launchedTemplateIdState.value,
+                            onConsumeLaunchedTemplate = { launchedTemplateIdState.value = null }
+                        )
+                    }
                 }
             } else {
                 val currentUser by firebaseAuth.authStateFlow()
@@ -169,7 +202,13 @@ class MainActivity : ComponentActivity() {
                 val user = currentUser
                 if (user == null) {
                     UtsavBhashaTheme(language = StudioLanguage.HINDI) {
-                        AuthScreen(onAuthSuccess = {})
+                        AuthScreen(
+                            onAuthSuccess = { name, shop, phone ->
+                                if (name.isNotBlank() || shop.isNotBlank() || phone.isNotBlank()) {
+                                    pendingOnboardingProfile = Triple(name, shop, phone)
+                                }
+                            }
+                        )
                     }
                 } else {
                     key(user.uid) {
@@ -194,12 +233,22 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         )
+                        LaunchedEffect(user.uid, pendingOnboardingProfile) {
+                            val pending = pendingOnboardingProfile ?: return@LaunchedEffect
+                            studioViewModel.applyRegistrationProfileIfProvided(
+                                displayName = pending.first,
+                                shopName = pending.second,
+                                phoneNumber = pending.third
+                            )
+                            pendingOnboardingProfile = null
+                        }
                         val state by studioViewModel.uiState.collectAsStateWithLifecycle()
                         UtsavBhashaTheme(language = state.selectedLanguage) {
                             UtsavBhashaApp(
                                 viewModel = studioViewModel,
                                 accountEmail = user.email.orEmpty(),
                                 fallbackDisplayName = user.displayName.orEmpty(),
+                                isSignedIn = true,
                                 onSignOut = {
                                     signOutUser(
                                         credentialManager = credentialManager,
@@ -229,6 +278,8 @@ fun UtsavBhashaApp(
     viewModel: StudioViewModel = viewModel(),
     accountEmail: String = "",
     fallbackDisplayName: String = "",
+    isSignedIn: Boolean = false,
+    onSignInClick: () -> Unit = {},
     onSignOut: () -> Unit = {},
     launchedTemplateId: String? = null,
     onConsumeLaunchedTemplate: () -> Unit = {}
@@ -245,6 +296,7 @@ fun UtsavBhashaApp(
         activeSub.isProAccessActive()
     val showBannerAd = !state.preferences.isProUnlocked || !activeSub.isAdFreeActive()
     var hasPlayedLaunchChime by remember { mutableStateOf(false) }
+    var showAccountDialog by remember { mutableStateOf(false) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -316,7 +368,7 @@ fun UtsavBhashaApp(
         ),
         StudioDestination(
             route = ROUTE_BRAND_KIT,
-            label = "Brand Kit",
+            label = brandKitNavLabel(state.selectedLanguage),
             selectedIcon = Icons.Filled.Palette,
             unselectedIcon = Icons.Outlined.Palette,
             testTag = "nav_brand_kit"
@@ -416,6 +468,21 @@ fun UtsavBhashaApp(
                                     MaterialTheme.colorScheme.tertiary
                                 } else {
                                     MaterialTheme.colorScheme.primary
+                                }
+                            )
+                        }
+
+                        IconButton(
+                            onClick = { showAccountDialog = true },
+                            modifier = Modifier.testTag("topbar_account_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AccountCircle,
+                                contentDescription = if (isSignedIn) "Account & Logout" else "Login",
+                                tint = if (isSignedIn) {
+                                    MaterialTheme.colorScheme.tertiary
+                                } else {
+                                    MaterialTheme.colorScheme.error
                                 }
                             )
                         }
@@ -618,7 +685,9 @@ fun UtsavBhashaApp(
                                     onShareToTarget = { target -> viewModel.sharePoster(context, target) },
                                     onExportAnimatedReel = { viewModel.exportAnimatedReel(context) },
                                     onShareAnimatedReel = { target -> viewModel.shareAnimatedReel(context, target) },
-                                    onOpenProUnlock = { viewModel.setProUnlockSheetVisible(true) }
+                                    onOpenProUnlock = { viewModel.setProUnlockSheetVisible(true) },
+                                    onOpenLanguageSheet = { viewModel.setLanguageSheetVisible(true) },
+                                    onConvertTemplateToLanguage = { viewModel.convertActiveTemplateToLanguage() }
                                 )
                             }
 
@@ -657,8 +726,10 @@ fun UtsavBhashaApp(
                                     accountPhoneNumber = state.userAccount?.phoneNumber?.ifBlank { state.preferences.savedPhone } ?: state.preferences.savedPhone,
                                     accountShopName = state.userAccount?.shopName?.ifBlank { state.preferences.savedShopName } ?: state.preferences.savedShopName,
                                     accountAddress = state.userAccount?.address?.ifBlank { state.preferences.savedAddress } ?: state.preferences.savedAddress,
+                                    isSignedIn = isSignedIn,
                                     cloudSyncError = state.cloudSyncError,
                                     onSaveCloudProfile = viewModel::updateCloudAccountProfile,
+                                    onSignInClick = onSignInClick,
                                     onSignOut = onSignOut,
                                     onSelectBillingCycle = viewModel::selectBillingCycle,
                                     onSelectPricingRegion = viewModel::selectPricingRegion,
@@ -829,4 +900,113 @@ fun UtsavBhashaApp(
             onDismiss = viewModel::dismissWelcomeGreeting
         )
     }
+
+    if (showAccountDialog) {
+        val resolvedEmail = state.userAccount?.email?.ifBlank { accountEmail } ?: accountEmail
+        val resolvedName = state.userAccount?.displayName?.ifBlank { fallbackDisplayName } ?: fallbackDisplayName
+        AlertDialog(
+            onDismissRequest = { showAccountDialog = false },
+            title = {
+                Text(
+                    text = if (isSignedIn) "क्लाउड अकाउंट सक्रिय ✓" else "अकाउंट लॉगिन",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (isSignedIn) {
+                        if (resolvedName.isNotBlank()) {
+                            Text(
+                                text = "नाम: $resolvedName",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Text(
+                            text = "Gmail: ${resolvedEmail.ifBlank { "Google Account Connected" }}",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Text(
+                            text = "आपका डेटा, प्लान और Brand Kit सुरक्षित रूप से क्लाउड से सिंक हैं। दूसरा Gmail अकाउंट चुनने के लिए नीचे साइन आउट करें।",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        Text(
+                            text = "अभी आप Guest मोड में हैं। अपना प्लान, Brand Kit और Drafts सुरक्षित रखने के लिए Gmail / Google से लॉगिन करें।",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                if (isSignedIn) {
+                    OutlinedButton(
+                        onClick = {
+                            showAccountDialog = false
+                            onSignOut()
+                        },
+                        modifier = Modifier.testTag("account_dialog_sign_out")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Logout,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("साइन आउट / बदलें")
+                    }
+                } else {
+                    Button(
+                        onClick = {
+                            showAccountDialog = false
+                            onSignInClick()
+                        },
+                        modifier = Modifier.testTag("account_dialog_sign_in")
+                    ) {
+                        Text("Google से लॉगिन करें")
+                    }
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(
+                        onClick = {
+                            showAccountDialog = false
+                            navigateTo(ROUTE_INFO)
+                        }
+                    ) {
+                        Text("प्रोफ़ाइल")
+                    }
+                    TextButton(onClick = { showAccountDialog = false }) {
+                        Text("बंद करें")
+                    }
+                }
+            }
+        )
+    }
+}
+
+private fun brandKitNavLabel(language: StudioLanguage): String = when (language) {
+    StudioLanguage.HINDI -> "ब्रांड किट"
+    StudioLanguage.MARATHI -> "ब्रँड किट"
+    StudioLanguage.BENGALI -> "ব্র্যান্ড কিট"
+    StudioLanguage.TAMIL -> "பிராண்ட்"
+    StudioLanguage.TELUGU -> "బ్రాండ్ కిట్"
+    StudioLanguage.GUJARATI -> "બ્રાન્ડ કિટ"
+    StudioLanguage.KANNADA -> "ಬ್ರ್ಯಾಂಡ್"
+    StudioLanguage.MALAYALAM -> "ബ്രാൻഡ്"
+    StudioLanguage.PUNJABI -> "ਬ੍ਰਾਂਡ ਕਿੱਟ"
+    StudioLanguage.ODIA -> "ବ୍ରାଣ୍ଡ୍ କିଟ୍"
+    StudioLanguage.ASSAMESE -> "ব্ৰেণ্ড কিট"
+    StudioLanguage.ARABIC -> "الهوية"
+    StudioLanguage.CHINESE -> "品牌套件"
+    StudioLanguage.JAPANESE -> "ブランド"
+    StudioLanguage.KOREAN -> "브랜드 키트"
+    StudioLanguage.RUSSIAN -> "Бренд-кит"
+    StudioLanguage.THAI -> "แบรนด์คิท"
+    StudioLanguage.FRENCH -> "Marque"
+    StudioLanguage.SPANISH -> "Marca"
+    StudioLanguage.PORTUGUESE -> "Marca"
+    else -> "Brand Kit"
 }

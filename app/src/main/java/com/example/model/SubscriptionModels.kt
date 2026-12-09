@@ -87,8 +87,8 @@ enum class SubscriptionPlanTier(
         id = "free",
         title = "Free Mode",
         globalTitle = "Free Starter",
-        subtitle = "83 टेम्पलेट व 17 भाषाएँ + Free BG Remover व QR • वॉटरमार्क + बैनर ऐड",
-        globalSubtitle = "83 templates, 17 languages (RTL), Free BG Remover & QR • Watermark + Banner Ad",
+        subtitle = "83 टेम्पलेट व 27 भाषाएँ + Free BG Remover व QR • वॉटरमार्क + बैनर ऐड",
+        globalSubtitle = "83 templates, 27 languages (RTL), Free BG Remover & QR • Watermark + Banner Ad",
         isRecurring = false,
         supportsCycleSelector = false
     ),
@@ -282,7 +282,7 @@ object SubscriptionCatalog {
                 discountBadge = "रोज़ाना फ्री इस्तेमाल",
                 autoPayTypeLabel = "हमेशा फ्री • कोई पेमेंट नहीं",
                 includedFeatures = listOf(
-                    "सभी 83 टेम्पलेट्स (भारतीय उत्सव + Global Business Pack) और 17 भाषाएँ (अरबी RTL सहित) फ्री",
+                    "सभी 83 टेम्पलेट्स (भारतीय उत्सव + Global Business Pack) और 27 भाषाएँ (अरबी RTL सहित) फ्री",
                     "1-Click Free BG Remover (बिना सर्वर खर्च फ़ोटो कटआउट) + Drag/Zoom QR कोड स्टीकर",
                     "1-टैप साइज़ (9:16 Reels, 1:1, 4:5, 16:9) + WhatsApp कैप्शन व डायरेक्ट शेयर",
                     "1 दुकान प्रोफ़ाइल व 3 Saved Drafts (वॉटरमार्क व बॉटम बैनर ऐड सहित)"
@@ -312,7 +312,7 @@ object SubscriptionCatalog {
                     "आज 5-Day Trial ₹99 → 5 दिन बाद 3 महीने Pro Ultimate (₹399 • ₹133/माह)",
                     "5 दिन सभी Ultimate फीचर्स: Bulk Create (3–10 पोस्टर) + Custom 2160px Print HD",
                     "Animated 30fps HD MP4 Reels एक्सपोर्ट + Free BG Remover + Drag/Zoom QR स्टीकर",
-                    "100% Ad-Free स्टूडियो + 4-Shop Brand Kit + 83 टेम्पलेट्स + 17 भाषाएँ (RTL सहित)"
+                    "100% Ad-Free स्टूडियो + 4-Shop Brand Kit + 83 टेम्पलेट्स + 27 भाषाएँ (RTL सहित)"
                 ),
                 trialDays = 5,
                 trialFeeLabel = "₹99 (5 दिन ट्रायल)",
@@ -358,7 +358,7 @@ object SubscriptionCatalog {
                     autoPayTypeLabel = "${selectedCycle.label} (+${selectedCycle.days} दिन)",
                     includedFeatures = listOf(
                         cycleBenefitLine,
-                        "सभी 83 टेम्पलेट्स (भारतीय + Global Business Pack) व 17 भाषाएँ (RTL अरबी सहित)",
+                        "सभी 83 टेम्पलेट्स (भारतीय + Global Business Pack) व 27 भाषाएँ (RTL अरबी सहित)",
                         "1-Click Free BG Remover + Drag/Zoom QR स्टीकर + Magic Remix & AI शायरी",
                         "1 दुकान Brand Kit + 10 Saved Drafts (बॉटम बैनर ऐड सहित)"
                     ),
@@ -405,7 +405,7 @@ object SubscriptionCatalog {
                     includedFeatures = listOf(
                         cycleBenefitLine,
                         "Multi-Shop Brand Kit: 4 दुकानें/प्रोफ़ाइल सेव व 1-टैप ऑटो-अप्लाई (लोगो, रंग व फ़ॉन्ट)",
-                        "अनलिमिटेड Drafts + 83 टेम्पलेट्स + 17 भाषाएँ + 30fps HD Reels Video एक्सपोर्ट",
+                        "अनलिमिटेड Drafts + 83 टेम्पलेट्स + 27 भाषाएँ + 30fps HD Reels Video एक्सपोर्ट",
                         "Free 1-Click BG Remover + Drag/Zoom QR स्टीकर + 100% Ad-Free अनुभव"
                     ),
                     watermarkStatusLabel = "वॉटरमार्क-फ्री ✓",
@@ -452,7 +452,7 @@ object SubscriptionCatalog {
                         cycleBenefitLine,
                         "Bulk Create: एक साथ 3–10 पोस्टर ऑटो-ब्रांडिंग के साथ तैयार व डाउनलोड",
                         "Custom Print Size (2160px तक) + Animated 30fps HD MP4 Reels (WhatsApp/Insta)",
-                        "4-Shop Brand Kit + 1-Click BG Remover + QR स्टीकर + 83 टेम्पलेट्स + 17 भाषाएँ"
+                        "4-Shop Brand Kit + 1-Click BG Remover + QR स्टीकर + 83 टेम्पलेट्स + 27 भाषाएँ"
                     ),
                     watermarkStatusLabel = "वॉटरमार्क-फ्री ✓",
                     adStatusLabel = "100% Ad-Free ✓",
@@ -486,7 +486,7 @@ object SubscriptionCatalog {
                 discountBadge = "Daily Free Studio",
                 autoPayTypeLabel = "No card required",
                 includedFeatures = listOf(
-                    "All 83 Templates (Festivals + Global Business Pack) & 17 Languages (incl. Arabic RTL)",
+                    "All 83 Templates (Festivals + Global Business Pack) & 27 Languages (incl. Arabic RTL)",
                     "1-Click Free On-Device BG Remover + Pinch/Drag QR Code Sticker",
                     "1-Tap Formats (9:16 Reels, 1:1, 4:5, 16:9) + AI Captions & Direct Share",
                     "1 Brand Profile & 3 Saved Drafts (includes subtle badge & banner ad)"
@@ -516,7 +516,7 @@ object SubscriptionCatalog {
                     "5-Day Trial for $2.99 today → continues into 3M Pro Ultimate ($17.99 • $6.00/mo)",
                     "Unlock Bulk Create (3–10 posters at once) + Custom 2160px Print-Grade HD",
                     "30fps Animated H.264 MP4 Reels Export + 1-Click Free BG Remover + QR Sticker",
-                    "100% Ad-Free Studio + 4-Business Brand Kit + 83 Templates + 17 Languages (RTL)"
+                    "100% Ad-Free Studio + 4-Business Brand Kit + 83 Templates + 27 Languages (RTL)"
                 ),
                 trialDays = 5,
                 trialFeeLabel = "$2.99 (5-Day Trial)",
@@ -568,7 +568,7 @@ object SubscriptionCatalog {
                     autoPayTypeLabel = "${selectedCycle.englishLabel} (+${selectedCycle.days} days)",
                     includedFeatures = listOf(
                         cycleLine,
-                        "All 83 Templates (Festivals + Global Business Pack) & 17 Languages (incl. Arabic RTL)",
+                        "All 83 Templates (Festivals + Global Business Pack) & 27 Languages (incl. Arabic RTL)",
                         "1-Click Free BG Remover + Drag/Zoom QR Sticker + AI Copy & Offer Stamps",
                         "1 Brand Kit Profile + 10 Saved Drafts (keeps bottom banner ad)"
                     ),
@@ -621,7 +621,7 @@ object SubscriptionCatalog {
                     includedFeatures = listOf(
                         cycleLine,
                         "Multi-Business Brand Kit: Save & 1-tap switch up to 4 brands (logo, colors & fonts)",
-                        "Unlimited Saved Drafts + 83 Templates + 17 Languages (incl. RTL Arabic)",
+                        "Unlimited Saved Drafts + 83 Templates + 27 Languages (incl. RTL Arabic)",
                         "1-Click Free BG Remover + Drag/Zoom QR Sticker + Zero Banner Ads"
                     ),
                     watermarkStatusLabel = "Watermark-Free ✓",

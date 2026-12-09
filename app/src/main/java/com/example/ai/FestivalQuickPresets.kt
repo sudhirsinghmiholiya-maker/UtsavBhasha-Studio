@@ -851,6 +851,86 @@ internal object FestivalQuickPresets {
                 },
                 topic = "Perayaan $name"
             )
+
+            StudioLanguage.GERMAN -> QuickPresetCopy(
+                chipLabel = name,
+                badge = badge,
+                headline = "Frohes $name!",
+                message = "Wir wünschen Ihnen und Ihrer Familie zu $name viel Glück, Gesundheit und unvergessliche Momente.",
+                topic = "$name Feier"
+            )
+
+            StudioLanguage.ITALIAN -> QuickPresetCopy(
+                chipLabel = name,
+                badge = badge,
+                headline = "Buon $name!",
+                message = "Tanti auguri di gioia, serenità e prosperità per questo splendido $name insieme ai tuoi cari.",
+                topic = "Festa di $name"
+            )
+
+            StudioLanguage.RUSSIAN -> QuickPresetCopy(
+                chipLabel = name,
+                badge = badge,
+                headline = "С праздником $name!",
+                message = "Желаем мира, радости, благополучия и светлых моментов в этот прекрасный день $name.",
+                topic = "Праздник $name"
+            )
+
+            StudioLanguage.TURKISH -> QuickPresetCopy(
+                chipLabel = name,
+                badge = badge,
+                headline = "Mutlu $name!",
+                message = "$name vesilesiyle size ve sevdiklerinize sağlık, huzur, bereket ve mutluluk dileriz.",
+                topic = "$name Kutlaması"
+            )
+
+            StudioLanguage.CHINESE -> QuickPresetCopy(
+                chipLabel = name,
+                badge = badge,
+                headline = "$name 快乐！",
+                message = "值此 $name 佳节之际，祝愿您和家人幸福安康、万事顺意、财源广进！",
+                topic = "$name 庆典"
+            )
+
+            StudioLanguage.JAPANESE -> QuickPresetCopy(
+                chipLabel = name,
+                badge = badge,
+                headline = "$name おめでとうございます！",
+                message = "素敵な $name が皆様に笑顔と幸せ、実りある毎日をもたらしますように。",
+                topic = "$name のお祝い"
+            )
+
+            StudioLanguage.KOREAN -> QuickPresetCopy(
+                chipLabel = name,
+                badge = badge,
+                headline = "행복한 $name 되세요!",
+                message = "${name}을 맞아 가정에 건강과 기쁨, 풍요로운 행복이 가득하시길 기원합니다.",
+                topic = "$name 축하"
+            )
+
+            StudioLanguage.MALAY -> QuickPresetCopy(
+                chipLabel = name,
+                badge = badge,
+                headline = "Selamat Menyambut $name!",
+                message = "Semoga $name membawa kebahagiaan, keberkatan dan kejayaan kepada anda sekeluarga.",
+                topic = "Sambutan $name"
+            )
+
+            StudioLanguage.THAI -> QuickPresetCopy(
+                chipLabel = name,
+                badge = badge,
+                headline = "สุขสันต์วัน $name!",
+                message = "ขอให้เทศกาล $name นำพาความสุข ความเจริญ และรอยยิ้มมาสู่คุณและครอบครัว",
+                topic = "ฉลอง $name"
+            )
+
+            StudioLanguage.VIETNAMESE -> QuickPresetCopy(
+                chipLabel = name,
+                badge = badge,
+                headline = "Chúc Mừng $name!",
+                message = "Kính chúc bạn và gia đình một mùa $name an khang, hạnh phúc và tràn ngập niềm vui.",
+                topic = "Lễ hội $name"
+            )
         }
     }
 

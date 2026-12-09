@@ -82,7 +82,7 @@ object CompliancePolicies {
                 Support Email: $SUPPORT_EMAIL
 
                 1. Acceptance & Scope
-                By downloading or using $MERCHANT_BRAND, you agree to these Terms & Conditions. The app provides 83+ digital poster templates (festivals + global business packs), 17 Indian & Global language fonts (including RTL Arabic), on-device Background Remover, QR sticker tools, Animated HD MP4 Reels export, Brand Kit tools, and multi-poster export features for personal and business promotional use.
+                By downloading or using $MERCHANT_BRAND, you agree to these Terms & Conditions. The app provides 83+ digital poster templates (festivals + global business packs), 27 Indian & Global language fonts (including RTL Arabic, CJK, Cyrillic, Thai & European), on-device Background Remover, QR sticker tools, Animated HD MP4 Reels export, Brand Kit tools, and multi-poster export features for personal and business promotional use.
 
                 $pricingSection
                 Once a plan is purchased or activated, there is no in-app cancellation and no refund; future renewals can only be stopped directly via your payment provider / Google Play / UPI Mandates section.
@@ -155,7 +155,7 @@ object CompliancePolicies {
                 Response SLA: Within 24–48 business hours
 
                 Quick Start Guide:
-                • Switch Languages: Tap any of the 17 languages at the top of the Templates screen (11 Indian regional languages, English, Spanish, Arabic RTL, French, Portuguese, and Indonesian).
+                • Switch Languages: Tap any of the 27 languages at the top of the Templates screen (11 Indian languages under Hindi & 16 major International languages under English).
                 • 1-Click BG Remover & QR Sticker: Upload any product/person photo in Studio and tap BG Remove, or add a WhatsApp/Shop link QR Sticker and drag or pinch-zoom on the canvas.
                 • Animated Reels Export: Pick Festive Sparkle, Confetti, Zoom Glow, or Slide Reveal and export a 30fps HD MP4 Reel for WhatsApp Status or Instagram Reels.
                 • Bulk Create: Tap "Bulk Create (एक साथ कई पोस्टर)" on the Templates screen to select 3–10 festivals/occasions, auto-apply your Brand Kit, and download or share all ready-made posters.

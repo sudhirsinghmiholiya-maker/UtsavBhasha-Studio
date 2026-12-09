@@ -90,8 +90,10 @@ fun InfoComplianceScreen(
     accountPhoneNumber: String = "",
     accountShopName: String = "",
     accountAddress: String = "",
+    isSignedIn: Boolean = false,
     cloudSyncError: String? = null,
     onSaveCloudProfile: (displayName: String, phoneNumber: String, shopName: String, address: String) -> Unit = { _, _, _, _ -> },
+    onSignInClick: () -> Unit = {},
     onSignOut: () -> Unit = {},
     onSelectBillingCycle: (BillingCycle) -> Unit,
     onSelectPricingRegion: (PricingRegion) -> Unit = {},
@@ -156,13 +158,21 @@ fun InfoComplianceScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = accountEmail.ifBlank { "Google साइन-इन सक्रिय" },
+                            text = if (isSignedIn) {
+                                accountEmail.ifBlank { "Google साइन-इन सक्रिय" }
+                            } else {
+                                "अभी लॉगिन नहीं हुआ है • क्लाउड बैकअप के लिए लॉगिन करें"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Surface(
-                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        color = if (isSignedIn) {
+                            MaterialTheme.colorScheme.tertiaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        },
                         shape = RoundedCornerShape(50)
                     ) {
                         Row(
@@ -172,15 +182,23 @@ fun InfoComplianceScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.VerifiedUser,
-                                contentDescription = "Verified account",
-                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                contentDescription = if (isSignedIn) "Verified account" else "Not signed in",
+                                tint = if (isSignedIn) {
+                                    MaterialTheme.colorScheme.onTertiaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                },
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
-                                text = "Verified",
+                                text = if (isSignedIn) "Verified" else "Guest",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                                color = if (isSignedIn) {
+                                    MaterialTheme.colorScheme.onTertiaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                }
                             )
                         }
                     }
@@ -261,20 +279,38 @@ fun InfoComplianceScreen(
                     Text("प्रोफ़ाइल क्लाउड में सेव करें", fontWeight = FontWeight.Bold)
                 }
 
-                OutlinedButton(
-                    onClick = onSignOut,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("sign_out_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Logout,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("साइन आउट करें (Sign Out)", fontWeight = FontWeight.SemiBold)
+                if (isSignedIn) {
+                    OutlinedButton(
+                        onClick = onSignOut,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("sign_out_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Logout,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("साइन आउट करें / अकाउंट बदलें", fontWeight = FontWeight.SemiBold)
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = onSignInClick,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("info_google_sign_in_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AccountCircle,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Gmail / Google से लॉगिन करें", fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }
@@ -421,7 +457,7 @@ fun InfoComplianceScreen(
         ComplianceRowCard(
             icon = Icons.Default.Translate,
             title = "${strings.chooseLanguage} (${selectedLanguage.nativeName})",
-            subtitle = "Switch between all 17 Indian & Global languages (incl. RTL Arabic) with bundled fonts",
+            subtitle = "Switch between all 27 Indian & Global languages (incl. RTL Arabic, CJK & European) with bundled fonts",
             tag = "info_language_row",
             onClick = onOpenLanguageSheet
         )

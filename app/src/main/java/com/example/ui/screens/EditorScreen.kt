@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -180,6 +181,8 @@ fun EditorScreen(
     onExportAnimatedReel: () -> Unit = {},
     onShareAnimatedReel: (ShareTarget) -> Unit = {},
     onOpenProUnlock: () -> Unit,
+    onOpenLanguageSheet: () -> Unit = {},
+    onConvertTemplateToLanguage: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -266,6 +269,8 @@ fun EditorScreen(
                         aiUiState = aiUiState,
                         hasCustomApiKey = customApiKey.isNotBlank(),
                         useFirebaseCloudAi = useFirebaseCloudAi,
+                        onOpenLanguageSheet = onOpenLanguageSheet,
+                        onConvertTemplateToLanguage = onConvertTemplateToLanguage,
                         onToggleApplyBrandKit = onToggleApplyBrandKit,
                         onOpenBrandKitSetup = onOpenBrandKitSetup,
                         onApplyMoodPreset = onApplyMoodPreset,
@@ -352,6 +357,8 @@ fun EditorScreen(
                     aiUiState = aiUiState,
                     hasCustomApiKey = customApiKey.isNotBlank(),
                     useFirebaseCloudAi = useFirebaseCloudAi,
+                    onOpenLanguageSheet = onOpenLanguageSheet,
+                    onConvertTemplateToLanguage = onConvertTemplateToLanguage,
                     onToggleApplyBrandKit = onToggleApplyBrandKit,
                     onOpenBrandKitSetup = onOpenBrandKitSetup,
                     onApplyMoodPreset = onApplyMoodPreset,
@@ -809,6 +816,8 @@ private fun EditorControlsSection(
     aiUiState: AiUiState,
     hasCustomApiKey: Boolean,
     useFirebaseCloudAi: Boolean,
+    onOpenLanguageSheet: () -> Unit,
+    onConvertTemplateToLanguage: () -> Unit,
     onToggleApplyBrandKit: (Boolean) -> Unit,
     onOpenBrandKitSetup: () -> Unit,
     onApplyMoodPreset: (MoodPreset) -> Unit,
@@ -848,7 +857,76 @@ private fun EditorControlsSection(
 ) {
     val strings = language.uiStrings()
 
-    // 0. 1-Tap Apply My Brand Kit Card
+    // 0a. Quick 27-Language Switcher & 1-Tap Template Converter Bar
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = onOpenLanguageSheet,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("editor_language_chip")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Translate,
+                        contentDescription = strings.chooseLanguage,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "${language.nativeName} • ${strings.chooseLanguage}",
+                        fontFamily = language.fontFamily,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                FilledTonalButton(
+                    onClick = onConvertTemplateToLanguage,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("editor_convert_template_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = null,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Convert → ${language.nativeName}",
+                        fontFamily = language.fontFamily,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Text(
+                text = "27 भाषाओं में किसी भी टेम्पलेट को तुरंत कन्वर्ट करने के लिए भाषा चुनें या Convert दबाएं",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+
+    // 0b. 1-Tap Apply My Brand Kit Card
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(
@@ -1188,6 +1266,11 @@ private fun EditorControlsSection(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    val previewShape = if (draft.photoShapeMode == PhotoShapeMode.CIRCLE) {
+                        CircleShape
+                    } else {
+                        RoundedCornerShape(12.dp)
+                    }
                     AsyncImage(
                         model = draft.effectivePhotoUri(),
                         contentDescription = "Selected logo preview",
@@ -1198,12 +1281,9 @@ private fun EditorControlsSection(
                         },
                         modifier = Modifier
                             .size(64.dp)
-                            .clip(
-                                if (draft.photoShapeMode == PhotoShapeMode.CIRCLE) CircleShape
-                                else RoundedCornerShape(12.dp)
-                            )
+                            .clip(previewShape)
                             .background(Color.White)
-                            .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                            .border(1.dp, MaterialTheme.colorScheme.outline, previewShape)
                     )
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

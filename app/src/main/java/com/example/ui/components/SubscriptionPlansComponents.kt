@@ -346,9 +346,9 @@ fun MultiTierPricingSection(
                 )
                 Text(
                     text = if (isGlobalUsd) {
-                        "Half the price of $120/yr design tools • 83 Templates, 17 Languages (RTL), BG Remover, QR & 30fps HD Reels"
+                        "Half the price of $120/yr design tools • 83 Templates, 27 Languages (RTL), BG Remover, QR & 30fps HD Reels"
                     } else {
-                        "तुरंत सक्रियण • 83 टेम्पलेट, 17 भाषाएँ (RTL), Free BG Remover, QR व 30fps HD Reels"
+                        "तुरंत सक्रियण • 83 टेम्पलेट, 27 भाषाएँ (RTL), Free BG Remover, QR व 30fps HD Reels"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -499,7 +499,7 @@ private fun SuperAppComparisonCard(isGlobalUsd: Boolean) {
         if (isGlobalUsd) {
             listOf(
                 Triple("Templates + Global Pack", "83 Built-In ✓", "Indian only / Paid"),
-                Triple("17 Languages + Arabic RTL", "Bundled Fonts ✓", "No Indic / RTL"),
+                Triple("27 Languages + Arabic RTL", "Bundled Fonts ✓", "No Indic / RTL"),
                 Triple("1-Click BG Remover", "Free On-Device ✓", "$120/yr Pro Only"),
                 Triple("Drag/Zoom QR Sticker", "1-Tap Pinch ✓", "External App"),
                 Triple("Animated MP4 Reels", "30fps 5.5Mbps ✓", "Watermarked / Paid"),
@@ -509,7 +509,7 @@ private fun SuperAppComparisonCard(isGlobalUsd: Boolean) {
         } else {
             listOf(
                 Triple("83 टेम्पलेट + Global पैक", "83 शामिल ✓", "सीमित / पेड"),
-                Triple("17 भाषाएँ + अरबी RTL", "सभी फ़ॉन्ट फ्री ✓", "3–10 भाषाएँ"),
+                Triple("27 भाषाएँ + अरबी RTL", "सभी फ़ॉन्ट फ्री ✓", "3–10 भाषाएँ"),
                 Triple("1-Click BG Remover", "मुफ़्त On-Device ✓", "$120/yr में अलग"),
                 Triple("Drag/Zoom QR स्टीकर", "1-टैप पिंच/ड्रैग ✓", "मैनुअल अपलोड"),
                 Triple("Animated MP4 Reels", "30fps Full HD ✓", "बैनर ऐड / बेसिक"),

@@ -91,6 +91,36 @@ val NotoOriyaFamily = FontFamily(
     Font(R.font.noto_sans_oriya, FontWeight.Bold)
 )
 
+val RobotoFamily = FontFamily(
+    Font(R.font.roboto, FontWeight.Normal),
+    Font(R.font.roboto, FontWeight.Medium),
+    Font(R.font.roboto, FontWeight.Bold)
+)
+
+val NotoJpFamily = FontFamily(
+    Font(R.font.noto_sans_jp, FontWeight.Normal),
+    Font(R.font.noto_sans_jp, FontWeight.Medium),
+    Font(R.font.noto_sans_jp, FontWeight.Bold)
+)
+
+val NotoKrFamily = FontFamily(
+    Font(R.font.noto_sans_kr, FontWeight.Normal),
+    Font(R.font.noto_sans_kr, FontWeight.Medium),
+    Font(R.font.noto_sans_kr, FontWeight.Bold)
+)
+
+val NotoScFamily = FontFamily(
+    Font(R.font.noto_sans_sc, FontWeight.Normal),
+    Font(R.font.noto_sans_sc, FontWeight.Medium),
+    Font(R.font.noto_sans_sc, FontWeight.Bold)
+)
+
+val NotoThaiFamily = FontFamily(
+    Font(R.font.noto_sans_thai, FontWeight.Normal),
+    Font(R.font.noto_sans_thai, FontWeight.Medium),
+    Font(R.font.noto_sans_thai, FontWeight.Bold)
+)
+
 @Suppress("DEPRECATION")
 private val indicPlatformStyle = PlatformTextStyle(includeFontPadding = true)
 

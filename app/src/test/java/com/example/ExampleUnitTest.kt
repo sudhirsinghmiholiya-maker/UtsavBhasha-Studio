@@ -32,11 +32,11 @@ import java.util.Calendar
 class ExampleUnitTest {
 
     @Test
-    fun `all 17 languages and 83 templates have complete localized copy`() {
-        assertEquals(17, StudioLanguage.entries.size)
+    fun `all 27 languages and 83 templates have complete localized copy`() {
+        assertEquals(27, StudioLanguage.entries.size)
         assertEquals(StudioLanguage.HINDI, StudioLanguage.fromCode(null))
         assertEquals(11, StudioLanguage.indianLanguages.size)
-        assertEquals(6, StudioLanguage.internationalLanguages.size)
+        assertEquals(16, StudioLanguage.internationalLanguages.size)
         assertEquals(StudioLanguage.HINDI, StudioLanguage.indianLanguages.first())
         assertEquals(StudioLanguage.ENGLISH, StudioLanguage.internationalLanguages.first())
         assertTrue(StudioLanguage.indianLanguages.none { it.isInternational })
@@ -49,6 +49,10 @@ class ExampleUnitTest {
             assertTrue("Empty downloadPng for ${lang.code}", strings.downloadPng.isNotBlank())
 
             TemplateCatalog.allTemplates.forEach { template ->
+                assertTrue(
+                    "Missing explicit native copy entry for ${template.id}/${lang.code}",
+                    template.copies.containsKey(lang)
+                )
                 val copy = template.copyFor(lang)
                 assertTrue("Empty badge for ${template.id}/${lang.code}", copy.badge.isNotBlank())
                 assertTrue("Empty title for ${template.id}/${lang.code}", copy.title.isNotBlank())
@@ -192,7 +196,7 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun `BuiltInAiEngine generates distinct variations and WhatsApp captions across all 17 languages and 5 tones`() {
+    fun `BuiltInAiEngine generates distinct variations and WhatsApp captions across all 27 languages and 5 tones`() {
         assertEquals(5, com.example.ai.AiTone.entries.size)
         StudioLanguage.entries.forEach { lang ->
             com.example.ai.AiScenario.entries.forEach { scenario ->
@@ -242,7 +246,7 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun `IndianQuickPresets include all 27 festivals plus shop, motivation, and invite presets in 17 languages`() {
+    fun `IndianQuickPresets include all 27 festivals plus shop, motivation, and invite presets in 27 languages`() {
         val festivalPresets = com.example.ai.IndianQuickPresets.presetsFor(com.example.ai.AiScenario.FESTIVAL_WISH)
         assertEquals(27, festivalPresets.size)
         val expectedFestivalIds = listOf(
@@ -713,6 +717,15 @@ class ExampleUnitTest {
             assertTrue("Empty occasions for month $month", items.isNotEmpty())
             items.forEach { item ->
                 assertEquals(item.templateId, TemplateCatalog.findById(item.templateId).id)
+                assertTrue(item.tag.isNotBlank())
+            }
+        }
+        StudioLanguage.entries.forEach { lang ->
+            val items = com.example.data.UpcomingFestivalCalendar.occasionsFor(lang, Calendar.APRIL)
+            assertTrue("Empty April occasions for ${lang.code}", items.isNotEmpty())
+            items.forEach { item ->
+                assertTrue("Blank title for ${lang.code}/${item.templateId}", item.title.isNotBlank())
+                assertTrue("Blank tag for ${lang.code}/${item.templateId}", item.tag.isNotBlank())
             }
         }
 
@@ -905,10 +918,14 @@ class ExampleUnitTest {
 
     @Test
     fun `global languages RTL support, 8 global templates, QR URLs, canvas transforms, and video dimensions work properly`() {
-        val globalCodes = listOf("es", "ar", "fr", "pt", "id")
+        val globalCodes = listOf(
+            "en", "es", "ar", "fr", "pt", "id", "de", "it",
+            "ru", "tr", "zh", "ja", "ko", "ms", "th", "vi"
+        )
         globalCodes.forEach { code ->
             val lang = StudioLanguage.fromCode(code)
             assertEquals(code, lang.code)
+            assertTrue(lang.isInternational)
             assertEquals(code == "ar", lang.isRtl)
             val strings = lang.uiStrings()
             assertTrue(strings.tagline.isNotBlank())
@@ -916,9 +933,19 @@ class ExampleUnitTest {
             assertTrue(strings.customizeAction.isNotBlank())
             assertTrue(strings.shareWhatsapp.isNotBlank())
             assertEquals(code, com.example.i18n.LanguageManager.localeFor(lang).language)
+            assertTrue(com.example.i18n.LanguageManager.fontKeyFor(lang).isNotBlank())
+            assertTrue(com.example.i18n.LanguageManager.fontResFor(lang) != 0)
         }
         assertEquals("noto_sans_arabic", com.example.i18n.LanguageManager.fontKeyFor(StudioLanguage.ARABIC))
         assertEquals(R.font.noto_sans_arabic, com.example.i18n.LanguageManager.fontResFor(StudioLanguage.ARABIC))
+        assertEquals("noto_sans_jp", com.example.i18n.LanguageManager.fontKeyFor(StudioLanguage.JAPANESE))
+        assertEquals(R.font.noto_sans_jp, com.example.i18n.LanguageManager.fontResFor(StudioLanguage.JAPANESE))
+        assertEquals("noto_sans_kr", com.example.i18n.LanguageManager.fontKeyFor(StudioLanguage.KOREAN))
+        assertEquals(R.font.noto_sans_kr, com.example.i18n.LanguageManager.fontResFor(StudioLanguage.KOREAN))
+        assertEquals("noto_sans_sc", com.example.i18n.LanguageManager.fontKeyFor(StudioLanguage.CHINESE))
+        assertEquals(R.font.noto_sans_sc, com.example.i18n.LanguageManager.fontResFor(StudioLanguage.CHINESE))
+        assertEquals("noto_sans_thai", com.example.i18n.LanguageManager.fontKeyFor(StudioLanguage.THAI))
+        assertEquals(R.font.noto_sans_thai, com.example.i18n.LanguageManager.fontResFor(StudioLanguage.THAI))
 
         val globalTemplates = TemplateCatalog.searchAndFilter("", GalleryFilterCategory.GLOBAL, StudioLanguage.ENGLISH)
         val expectedGlobalIds = listOf(
@@ -936,11 +963,9 @@ class ExampleUnitTest {
         expectedGlobalIds.forEach { id ->
             assertTrue("Missing global template $id", id in foundIds)
             val template = TemplateCatalog.findById(id)
-            assertTrue(template.copyFor(StudioLanguage.SPANISH).title.isNotBlank())
-            assertTrue(template.copyFor(StudioLanguage.ARABIC).title.isNotBlank())
-            assertTrue(template.copyFor(StudioLanguage.FRENCH).title.isNotBlank())
-            assertTrue(template.copyFor(StudioLanguage.PORTUGUESE).title.isNotBlank())
-            assertTrue(template.copyFor(StudioLanguage.INDONESIAN).title.isNotBlank())
+            StudioLanguage.internationalLanguages.forEach { intlLang ->
+                assertTrue("Empty title for $id/${intlLang.code}", template.copyFor(intlLang).title.isNotBlank())
+            }
         }
 
         assertEquals("https://wa.me/919876543210", com.example.export.QrCodeGenerator.buildWhatsappQrUrl("+91 98765 43210"))

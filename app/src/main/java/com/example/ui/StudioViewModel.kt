@@ -207,9 +207,27 @@ class StudioViewModel @JvmOverloads constructor(
                             badge = copy.badge,
                             title = copy.title,
                             message = copy.message,
-                            ownerOrShopName = prefs.savedShopName.ifBlank { copy.defaultName },
-                            phone = prefs.savedPhone.ifBlank { copy.defaultPhone },
-                            addressOrTagline = prefs.savedAddress.ifBlank { copy.defaultAddress },
+                            ownerOrShopName = prefs.savedShopName.ifBlank {
+                                if (current.draft.isBrandKitApplied && current.brandKit.brandName.isNotBlank()) {
+                                    current.brandKit.brandName
+                                } else {
+                                    copy.defaultName
+                                }
+                            },
+                            phone = prefs.savedPhone.ifBlank {
+                                if (current.draft.isBrandKitApplied && current.brandKit.phone.isNotBlank()) {
+                                    current.brandKit.phone
+                                } else {
+                                    copy.defaultPhone
+                                }
+                            },
+                            addressOrTagline = prefs.savedAddress.ifBlank {
+                                if (current.draft.isBrandKitApplied && current.brandKit.addressOrTagline.isNotBlank()) {
+                                    current.brandKit.addressOrTagline
+                                } else {
+                                    copy.defaultAddress
+                                }
+                            },
                             photoUri = current.draft.photoUri ?: prefs.savedLogoUri,
                             showWatermark = if (prefs.isProUnlocked) false else current.draft.showWatermark
                         )
@@ -373,6 +391,7 @@ class StudioViewModel @JvmOverloads constructor(
         _uiState.update { current ->
             val template = TemplateCatalog.findById(current.draft.templateId)
             val copy = template.copyFor(language)
+            val prevTemplateCopy = template.copyFor(current.selectedLanguage)
             val prefs = current.preferences
             val activePreset = current.selectedQuickPresetId?.let { id ->
                 IndianQuickPresets.allPresets.firstOrNull { it.id == id }
@@ -382,6 +401,10 @@ class StudioViewModel @JvmOverloads constructor(
                 current.draft.badge == prevPresetCopy.badge &&
                 current.draft.title == prevPresetCopy.headline &&
                 current.draft.message == prevPresetCopy.message
+            val matchesPreviousTemplateCopy =
+                current.draft.badge == prevTemplateCopy.badge &&
+                    current.draft.title == prevTemplateCopy.title &&
+                    current.draft.message == prevTemplateCopy.message
 
             val nextDraft = when {
                 matchesActivePresetCopy -> {
@@ -393,13 +416,37 @@ class StudioViewModel @JvmOverloads constructor(
                     )
                 }
 
-                !current.hasManualTextEdits -> current.draft.copy(
+                !current.hasManualTextEdits || matchesPreviousTemplateCopy -> current.draft.copy(
                     badge = copy.badge,
                     title = copy.title,
                     message = copy.message,
-                    ownerOrShopName = prefs.savedShopName.ifBlank { copy.defaultName },
-                    phone = prefs.savedPhone.ifBlank { copy.defaultPhone },
-                    addressOrTagline = prefs.savedAddress.ifBlank { copy.defaultAddress }
+                    ownerOrShopName = prefs.savedShopName.ifBlank {
+                        if (current.draft.isBrandKitApplied && current.brandKit.brandName.isNotBlank()) {
+                            current.brandKit.brandName
+                        } else if (current.draft.ownerOrShopName.isBlank() || current.draft.ownerOrShopName == prevTemplateCopy.defaultName) {
+                            copy.defaultName
+                        } else {
+                            current.draft.ownerOrShopName
+                        }
+                    },
+                    phone = prefs.savedPhone.ifBlank {
+                        if (current.draft.isBrandKitApplied && current.brandKit.phone.isNotBlank()) {
+                            current.brandKit.phone
+                        } else if (current.draft.phone == prevTemplateCopy.defaultPhone) {
+                            copy.defaultPhone
+                        } else {
+                            current.draft.phone
+                        }
+                    },
+                    addressOrTagline = prefs.savedAddress.ifBlank {
+                        if (current.draft.isBrandKitApplied && current.brandKit.addressOrTagline.isNotBlank()) {
+                            current.brandKit.addressOrTagline
+                        } else if (current.draft.addressOrTagline.isBlank() || current.draft.addressOrTagline == prevTemplateCopy.defaultAddress) {
+                            copy.defaultAddress
+                        } else {
+                            current.draft.addressOrTagline
+                        }
+                    }
                 )
 
                 else -> current.draft
@@ -422,6 +469,74 @@ class StudioViewModel @JvmOverloads constructor(
         }
         if (hadGeneratedBundle) {
             generateAiBundle(incrementVariation = false)
+        }
+    }
+
+    fun convertActiveTemplateToLanguage(targetLanguage: StudioLanguage = _uiState.value.selectedLanguage) {
+        viewModelScope.launch {
+            prefsRepo.setLanguageCode(targetLanguage.code)
+        }
+        _uiState.update { current ->
+            val template = TemplateCatalog.findById(current.draft.templateId)
+            val copy = template.copyFor(targetLanguage)
+            val prevTemplateCopy = template.copyFor(current.selectedLanguage)
+            val prefs = current.preferences
+            val activePreset = current.selectedQuickPresetId?.let { id ->
+                IndianQuickPresets.allPresets.firstOrNull { it.id == id }
+            }
+
+            val resolvedBadge: String
+            val resolvedTitle: String
+            val resolvedMessage: String
+            if (activePreset != null) {
+                val pCopy = activePreset.copyFor(targetLanguage)
+                resolvedBadge = pCopy.badge
+                resolvedTitle = pCopy.headline
+                resolvedMessage = pCopy.message
+            } else {
+                resolvedBadge = copy.badge
+                resolvedTitle = copy.title
+                resolvedMessage = copy.message
+            }
+
+            val updatedDraft = current.draft.copy(
+                badge = resolvedBadge,
+                title = resolvedTitle,
+                message = resolvedMessage,
+                ownerOrShopName = prefs.savedShopName.ifBlank {
+                    if (current.draft.isBrandKitApplied && current.brandKit.brandName.isNotBlank()) {
+                        current.brandKit.brandName
+                    } else if (current.draft.ownerOrShopName.isBlank() || current.draft.ownerOrShopName == prevTemplateCopy.defaultName) {
+                        copy.defaultName
+                    } else {
+                        current.draft.ownerOrShopName
+                    }
+                },
+                phone = prefs.savedPhone.ifBlank {
+                    if (current.draft.isBrandKitApplied && current.brandKit.phone.isNotBlank()) {
+                        current.brandKit.phone
+                    } else if (current.draft.phone == prevTemplateCopy.defaultPhone) {
+                        copy.defaultPhone
+                    } else {
+                        current.draft.phone
+                    }
+                },
+                addressOrTagline = prefs.savedAddress.ifBlank {
+                    if (current.draft.isBrandKitApplied && current.brandKit.addressOrTagline.isNotBlank()) {
+                        current.brandKit.addressOrTagline
+                    } else if (current.draft.addressOrTagline.isBlank() || current.draft.addressOrTagline == prevTemplateCopy.defaultAddress) {
+                        copy.defaultAddress
+                    } else {
+                        current.draft.addressOrTagline
+                    }
+                }
+            )
+            current.copy(
+                selectedLanguage = targetLanguage,
+                draft = updatedDraft,
+                hasManualTextEdits = false,
+                snackbarMessage = "पोस्टर ${targetLanguage.nativeName} में कन्वर्ट हो गया ✓"
+            )
         }
     }
 
@@ -627,19 +742,19 @@ class StudioViewModel @JvmOverloads constructor(
 
     fun updateOwnerOrShopName(name: String) {
         _uiState.update {
-            it.copy(draft = it.draft.copy(ownerOrShopName = name), hasManualTextEdits = true)
+            it.copy(draft = it.draft.copy(ownerOrShopName = name))
         }
     }
 
     fun updatePhone(phone: String) {
         _uiState.update {
-            it.copy(draft = it.draft.copy(phone = phone), hasManualTextEdits = true)
+            it.copy(draft = it.draft.copy(phone = phone))
         }
     }
 
     fun updateAddress(address: String) {
         _uiState.update {
-            it.copy(draft = it.draft.copy(addressOrTagline = address), hasManualTextEdits = true)
+            it.copy(draft = it.draft.copy(addressOrTagline = address))
         }
     }
 
@@ -913,7 +1028,6 @@ class StudioViewModel @JvmOverloads constructor(
                 current.copy(
                     brandKit = profile,
                     draft = nextDraft,
-                    hasManualTextEdits = if (applyNow) true else current.hasManualTextEdits,
                     showBrandKitSheet = false,
                     cloudSyncError = syncRes?.exceptionOrNull()?.localizedMessage ?: if (syncRes?.isSuccess == true) null else current.cloudSyncError,
                     snackbarMessage = if (applyNow) {
@@ -945,7 +1059,6 @@ class StudioViewModel @JvmOverloads constructor(
             _uiState.update { state ->
                 state.copy(
                     draft = applyKitToDraft(state.draft, kit),
-                    hasManualTextEdits = true,
                     snackbarMessage = if (kit.isConfigured) {
                         "Brand Kit applied to poster!"
                     } else {
@@ -1287,6 +1400,62 @@ class StudioViewModel @JvmOverloads constructor(
                         snackbarMessage = "सुरक्षित क्लाउड अकाउंट प्रोफ़ाइल सेव हो गई ✅"
                     )
                 }
+            }
+        }
+    }
+
+    fun applyRegistrationProfileIfProvided(
+        displayName: String,
+        shopName: String,
+        phoneNumber: String
+    ) {
+        val cleanName = displayName.trim()
+        val cleanShop = shopName.trim()
+        val cleanPhone = phoneNumber.trim()
+        if (cleanName.isBlank() && cleanShop.isBlank() && cleanPhone.isBlank()) return
+
+        viewModelScope.launch {
+            val prefs = prefsRepo.preferences.first()
+            val mergedShop = cleanShop.ifBlank { prefs.savedShopName }
+            val mergedPhone = cleanPhone.ifBlank { prefs.savedPhone }
+            prefsRepo.saveShopBranding(
+                shopName = mergedShop,
+                phone = mergedPhone,
+                address = prefs.savedAddress,
+                logoUri = prefs.savedLogoUri
+            )
+            val fallbackName = cleanName.ifBlank {
+                runCatching { Firebase.auth.currentUser?.displayName }.getOrNull().orEmpty()
+            }
+            val currentKit = _uiState.value.brandKit
+            if (!currentKit.isConfigured && (mergedShop.isNotBlank() || mergedPhone.isNotBlank())) {
+                val starterKit = currentKit.copy(
+                    brandName = mergedShop,
+                    phone = mergedPhone
+                )
+                prefsRepo.saveBrandKit(
+                    starterKit,
+                    maxProfiles = prefs.activeSubscription.maxBrandProfilesAllowed()
+                )
+                firestoreSyncRepo?.upsertBrandProfile(starterKit)
+            }
+            val syncRes = firestoreSyncRepo?.updateAccountContactProfile(
+                displayName = fallbackName,
+                phoneNumber = mergedPhone,
+                shopName = mergedShop,
+                address = prefs.savedAddress,
+                preferredLanguage = _uiState.value.selectedLanguage.code
+            )
+            _uiState.update { current ->
+                val updatedDraft = current.draft.copy(
+                    ownerOrShopName = mergedShop.ifBlank { current.draft.ownerOrShopName },
+                    phone = mergedPhone.ifBlank { current.draft.phone }
+                )
+                current.copy(
+                    draft = updatedDraft,
+                    cloudSyncError = syncRes?.exceptionOrNull()?.localizedMessage ?: if (syncRes?.isSuccess == true) null else current.cloudSyncError,
+                    snackbarMessage = "स्वागत है ${fallbackName.ifBlank { mergedShop }.ifBlank { "स्टूडियो यूज़र" }}! आपकी प्रोफ़ाइल व ब्रांडिंग सेव हो गई ✅"
+                )
             }
         }
     }

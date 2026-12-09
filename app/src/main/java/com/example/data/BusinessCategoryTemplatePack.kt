@@ -15,20 +15,12 @@ internal object BusinessCategoryTemplatePack {
         en: LocalizedTemplateCopy,
         mr: LocalizedTemplateCopy? = null,
         gu: LocalizedTemplateCopy? = null
-    ): Map<StudioLanguage, LocalizedTemplateCopy> = mapOf(
-        StudioLanguage.HINDI to hi,
-        StudioLanguage.ENGLISH to en,
-        StudioLanguage.MARATHI to (mr ?: hi),
-        StudioLanguage.BENGALI to en,
-        StudioLanguage.TAMIL to en,
-        StudioLanguage.TELUGU to en,
-        StudioLanguage.GUJARATI to (gu ?: hi),
-        StudioLanguage.KANNADA to en,
-        StudioLanguage.MALAYALAM to en,
-        StudioLanguage.PUNJABI to hi,
-        StudioLanguage.ODIA to en,
-        StudioLanguage.ASSAMESE to en
-    )
+    ): Map<StudioLanguage, LocalizedTemplateCopy> = buildMap {
+        put(StudioLanguage.HINDI, hi)
+        put(StudioLanguage.ENGLISH, en)
+        mr?.let { put(StudioLanguage.MARATHI, it) }
+        gu?.let { put(StudioLanguage.GUJARATI, it) }
+    }
 
     val list: List<PosterTemplate> = listOf(
         // 1. Kirana & Ration Rate Card

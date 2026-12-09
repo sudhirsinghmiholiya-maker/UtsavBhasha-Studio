@@ -1,5 +1,6 @@
 package com.example.data
 
+import com.example.data.translations.TemplateExtraTranslationsRegistry
 import com.example.model.GalleryFilterCategory
 import com.example.model.PosterDraft
 import com.example.model.PosterTemplate
@@ -8,7 +9,7 @@ import com.example.model.TemplateCategory
 import java.util.Calendar
 
 object TemplateCatalog {
-    val allTemplates: List<PosterTemplate> =
+    val allTemplates: List<PosterTemplate> = TemplateExtraTranslationsRegistry.enrich(
         GreetingTemplates.list +
             FestivalTemplates.list +
             BusinessAndInviteTemplates.list +
@@ -18,6 +19,7 @@ object TemplateCatalog {
             CelebrationAndBhaktiPack.list +
             BusinessCategoryTemplatePack.list +
             GlobalTemplatesPack.list
+    )
 
     fun templatesFor(category: TemplateCategory?): List<PosterTemplate> =
         if (category == null) allTemplates else allTemplates.filter { it.category == category }

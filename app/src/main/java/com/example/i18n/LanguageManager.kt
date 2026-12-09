@@ -15,13 +15,18 @@ import com.example.ui.theme.NotoBengaliFamily
 import com.example.ui.theme.NotoDevanagariFamily
 import com.example.ui.theme.NotoGujaratiFamily
 import com.example.ui.theme.NotoGurmukhiFamily
+import com.example.ui.theme.NotoJpFamily
 import com.example.ui.theme.NotoKannadaFamily
+import com.example.ui.theme.NotoKrFamily
 import com.example.ui.theme.NotoMalayalamFamily
 import com.example.ui.theme.NotoOriyaFamily
 import com.example.ui.theme.NotoSansFamily
+import com.example.ui.theme.NotoScFamily
 import com.example.ui.theme.NotoTamilFamily
 import com.example.ui.theme.NotoTeluguFamily
+import com.example.ui.theme.NotoThaiFamily
 import com.example.ui.theme.PlayfairDisplayFamily
+import com.example.ui.theme.RobotoFamily
 import com.example.ui.theme.typographyForFontFamily
 import java.util.Locale
 
@@ -121,7 +126,17 @@ object LanguageManager {
         StudioLanguage.SPANISH,
         StudioLanguage.FRENCH,
         StudioLanguage.PORTUGUESE,
-        StudioLanguage.INDONESIAN -> NotoSansFamily
+        StudioLanguage.GERMAN,
+        StudioLanguage.ITALIAN,
+        StudioLanguage.TURKISH,
+        StudioLanguage.INDONESIAN,
+        StudioLanguage.MALAY -> NotoSansFamily
+        StudioLanguage.RUSSIAN,
+        StudioLanguage.VIETNAMESE -> RobotoFamily
+        StudioLanguage.CHINESE -> NotoScFamily
+        StudioLanguage.JAPANESE -> NotoJpFamily
+        StudioLanguage.KOREAN -> NotoKrFamily
+        StudioLanguage.THAI -> NotoThaiFamily
         StudioLanguage.ARABIC -> com.example.ui.theme.NotoArabicFamily
         StudioLanguage.TAMIL -> NotoTamilFamily
         StudioLanguage.TELUGU -> NotoTeluguFamily
@@ -140,7 +155,17 @@ object LanguageManager {
         StudioLanguage.SPANISH,
         StudioLanguage.FRENCH,
         StudioLanguage.PORTUGUESE,
-        StudioLanguage.INDONESIAN -> R.font.noto_sans
+        StudioLanguage.GERMAN,
+        StudioLanguage.ITALIAN,
+        StudioLanguage.TURKISH,
+        StudioLanguage.INDONESIAN,
+        StudioLanguage.MALAY -> R.font.noto_sans
+        StudioLanguage.RUSSIAN,
+        StudioLanguage.VIETNAMESE -> R.font.roboto
+        StudioLanguage.CHINESE -> R.font.noto_sans_sc
+        StudioLanguage.JAPANESE -> R.font.noto_sans_jp
+        StudioLanguage.KOREAN -> R.font.noto_sans_kr
+        StudioLanguage.THAI -> R.font.noto_sans_thai
         StudioLanguage.ARABIC -> R.font.noto_sans_arabic
         StudioLanguage.TAMIL -> R.font.noto_sans_tamil
         StudioLanguage.TELUGU -> R.font.noto_sans_telugu
@@ -158,7 +183,17 @@ object LanguageManager {
         StudioLanguage.SPANISH,
         StudioLanguage.FRENCH,
         StudioLanguage.PORTUGUESE,
-        StudioLanguage.INDONESIAN -> "noto_sans"
+        StudioLanguage.GERMAN,
+        StudioLanguage.ITALIAN,
+        StudioLanguage.TURKISH,
+        StudioLanguage.INDONESIAN,
+        StudioLanguage.MALAY -> "noto_sans"
+        StudioLanguage.RUSSIAN,
+        StudioLanguage.VIETNAMESE -> "roboto"
+        StudioLanguage.CHINESE -> "noto_sans_sc"
+        StudioLanguage.JAPANESE -> "noto_sans_jp"
+        StudioLanguage.KOREAN -> "noto_sans_kr"
+        StudioLanguage.THAI -> "noto_sans_thai"
         StudioLanguage.ARABIC -> "noto_sans_arabic"
         StudioLanguage.TAMIL -> "noto_sans_tamil"
         StudioLanguage.TELUGU -> "noto_sans_telugu"

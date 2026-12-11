@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.CurrencyRupee
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.LocalShipping
+import androidx.compose.material.icons.filled.LockReset
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
@@ -91,6 +92,8 @@ fun InfoComplianceScreen(
     accountShopName: String = "",
     accountAddress: String = "",
     isSignedIn: Boolean = false,
+    isEmailVerified: Boolean = true,
+    isEmailPasswordUser: Boolean = false,
     cloudSyncError: String? = null,
     onSaveCloudProfile: (displayName: String, phoneNumber: String, shopName: String, address: String) -> Unit = { _, _, _, _ -> },
     onSignInClick: () -> Unit = {},
@@ -119,6 +122,7 @@ fun InfoComplianceScreen(
     var phoneInput by remember(accountPhoneNumber) { mutableStateOf(accountPhoneNumber) }
     var shopInput by remember(accountShopName) { mutableStateOf(accountShopName) }
     var addressInput by remember(accountAddress) { mutableStateOf(accountAddress) }
+    var showChangePasswordDialog by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -233,7 +237,7 @@ fun InfoComplianceScreen(
                     value = phoneInput,
                     onValueChange = { phoneInput = it.take(24) },
                     label = { Text("दुकानदार का मोबाइल / WhatsApp नंबर") },
-                    supportingText = { Text("केवल दुकान व पोस्टर संपर्क जानकारी के लिए (OTP लॉगिन नहीं)") },
+                    supportingText = { Text("केवल दुकान व पोस्टर संपर्क जानकारी के लिए") },
                     placeholder = { Text("+91 98XXXXXXXX") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     singleLine = true,
@@ -280,6 +284,24 @@ fun InfoComplianceScreen(
                 }
 
                 if (isSignedIn) {
+                    if (isEmailPasswordUser) {
+                        OutlinedButton(
+                            onClick = { showChangePasswordDialog = true },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("change_password_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.LockReset,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("पासवर्ड बदलें / रीसेट करें", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+
                     OutlinedButton(
                         onClick = onSignOut,
                         modifier = Modifier
@@ -604,6 +626,15 @@ fun InfoComplianceScreen(
                 onShowMessage("$label copied to clipboard.")
             },
             onDismiss = { onOpenComplianceDoc(null) }
+        )
+    }
+
+    if (showChangePasswordDialog) {
+        ChangeOrResetPasswordDialog(
+            userEmail = accountEmail,
+            isEmailVerified = isEmailVerified,
+            onSuccessMessage = onShowMessage,
+            onDismiss = { showChangePasswordDialog = false }
         )
     }
 }

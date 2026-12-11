@@ -9,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -28,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LockOpen
@@ -64,9 +67,11 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -86,6 +91,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.ai.configureAppCheck
 import com.example.auth.authStateFlow
+import com.example.auth.isEmailPasswordUser
+import com.example.auth.isUserEmailVerifiedOrGoogle
 import com.example.auth.signOutUser
 import com.example.billing.OccasionReminderScheduler
 import com.example.billing.PlanNotificationHelper
@@ -105,6 +112,7 @@ import com.example.ui.components.StudioBannerAd
 import com.example.ui.components.WelcomeGreetingDialog
 import com.example.ui.components.detectDevicePricingRegion
 import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.EmailVerificationPendingScreen
 import com.example.ui.screens.RegistrationProfileDraft
 import com.example.ui.screens.BrandKitScreen
 import com.example.ui.screens.EditorScreen
@@ -200,8 +208,12 @@ class MainActivity : ComponentActivity() {
             } else {
                 val currentUser by firebaseAuth.authStateFlow()
                     .collectAsStateWithLifecycle(initialValue = firebaseAuth.currentUser)
+                var emailVerifiedNonce by remember { mutableStateOf(0) }
 
                 val user = currentUser
+                val isUserVerified = remember(user?.uid, user?.isEmailVerified, emailVerifiedNonce) {
+                    user != null && isUserEmailVerifiedOrGoogle(user)
+                }
                 if (user == null) {
                     UtsavBhashaTheme(language = StudioLanguage.HINDI) {
                         AuthScreen(
@@ -209,6 +221,24 @@ class MainActivity : ComponentActivity() {
                                 if (draft.hasAnyField()) {
                                     pendingOnboardingProfile = draft
                                 }
+                            }
+                        )
+                    }
+                } else if (!isUserVerified) {
+                    UtsavBhashaTheme(language = StudioLanguage.HINDI) {
+                        EmailVerificationPendingScreen(
+                            email = user.email.orEmpty(),
+                            displayName = pendingOnboardingProfile?.displayName?.ifBlank { user.displayName.orEmpty() }
+                                ?: user.displayName.orEmpty(),
+                            initialCooldownSeconds = if (pendingOnboardingProfile != null) 60 else 0,
+                            onVerifiedContinue = {
+                                emailVerifiedNonce += 1
+                            },
+                            onSignOut = {
+                                signOutUser(
+                                    credentialManager = credentialManager,
+                                    scope = scope
+                                )
                             }
                         )
                     }
@@ -252,6 +282,8 @@ class MainActivity : ComponentActivity() {
                                 accountEmail = user.email.orEmpty(),
                                 fallbackDisplayName = user.displayName.orEmpty(),
                                 isSignedIn = true,
+                                isEmailVerified = isUserVerified,
+                                isEmailPasswordUser = isEmailPasswordUser(user),
                                 onSignOut = {
                                     signOutUser(
                                         credentialManager = credentialManager,
@@ -282,6 +314,8 @@ fun UtsavBhashaApp(
     accountEmail: String = "",
     fallbackDisplayName: String = "",
     isSignedIn: Boolean = false,
+    isEmailVerified: Boolean = true,
+    isEmailPasswordUser: Boolean = false,
     onSignInClick: () -> Unit = {},
     onSignOut: () -> Unit = {},
     launchedTemplateId: String? = null,
@@ -303,6 +337,15 @@ fun UtsavBhashaApp(
     }
     var hasPlayedLaunchChime by remember { mutableStateOf(false) }
     var showAccountDialog by remember { mutableStateOf(false) }
+    var showLoginCelebrationDialog by remember { mutableStateOf(false) }
+    var hasCelebratedThisSession by rememberSaveable(accountEmail) { mutableStateOf(false) }
+
+    LaunchedEffect(isSignedIn) {
+        if (isSignedIn && !hasCelebratedThisSession) {
+            hasCelebratedThisSession = true
+            showLoginCelebrationDialog = true
+        }
+    }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -478,19 +521,67 @@ fun UtsavBhashaApp(
                             )
                         }
 
-                        IconButton(
-                            onClick = { showAccountDialog = true },
-                            modifier = Modifier.testTag("topbar_account_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.AccountCircle,
-                                contentDescription = if (isSignedIn) "Account & Logout" else "Login",
-                                tint = if (isSignedIn) {
-                                    MaterialTheme.colorScheme.tertiary
-                                } else {
-                                    MaterialTheme.colorScheme.error
+                        val resolvedEmail = state.userAccount?.email?.ifBlank { accountEmail } ?: accountEmail
+                        val resolvedName = state.userAccount?.displayName?.ifBlank { fallbackDisplayName } ?: fallbackDisplayName
+                        val displayNameShort = (resolvedName.ifBlank { resolvedEmail.substringBefore("@") }).take(10).ifBlank { "User" }
+
+                        if (isSignedIn) {
+                            Surface(
+                                color = Color(0xFFDCFCE7),
+                                shape = RoundedCornerShape(50),
+                                border = BorderStroke(1.dp, Color(0xFF16A34A)),
+                                modifier = Modifier
+                                    .clickable { showAccountDialog = true }
+                                    .testTag("topbar_account_badge")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.CheckCircle,
+                                        contentDescription = null,
+                                        tint = Color(0xFF15803D),
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = "$displayNameShort ✓",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF166534),
+                                        maxLines = 1
+                                    )
                                 }
-                            )
+                            }
+                        } else {
+                            Surface(
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                shape = RoundedCornerShape(50),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                                modifier = Modifier
+                                    .clickable { onSignInClick() }
+                                    .testTag("topbar_guest_login_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.AccountCircle,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = "लॉगिन करें",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                }
+                            }
                         }
                     }
                 )
@@ -590,6 +681,11 @@ fun UtsavBhashaApp(
                                     brandKit = state.brandKit,
                                     savedDrafts = state.savedDrafts,
                                     selectedShopType = state.selectedShopType,
+                                    isSignedIn = isSignedIn,
+                                    accountEmail = accountEmail,
+                                    accountDisplayName = fallbackDisplayName,
+                                    onSignInClick = onSignInClick,
+                                    onOpenAccountDialog = { showAccountDialog = true },
                                     onSelectLanguage = viewModel::selectLanguage,
                                     onOpenAllLanguages = { viewModel.setLanguageSheetVisible(true) },
                                     onSelectGalleryFilter = viewModel::selectGalleryFilter,
@@ -734,6 +830,8 @@ fun UtsavBhashaApp(
                                     accountShopName = state.userAccount?.shopName?.ifBlank { state.preferences.savedShopName } ?: state.preferences.savedShopName,
                                     accountAddress = state.userAccount?.address?.ifBlank { state.preferences.savedAddress } ?: state.preferences.savedAddress,
                                     isSignedIn = isSignedIn,
+                                    isEmailVerified = isEmailVerified,
+                                    isEmailPasswordUser = isEmailPasswordUser,
                                     cloudSyncError = state.cloudSyncError,
                                     onSaveCloudProfile = viewModel::updateCloudAccountProfile,
                                     onSignInClick = onSignInClick,
@@ -906,6 +1004,70 @@ fun UtsavBhashaApp(
                 navigateTo(ROUTE_STUDIO)
             },
             onDismiss = viewModel::dismissWelcomeGreeting
+        )
+    }
+
+    if (showLoginCelebrationDialog) {
+        val resolvedEmail = state.userAccount?.email?.ifBlank { accountEmail } ?: accountEmail
+        val resolvedName = state.userAccount?.displayName?.ifBlank { fallbackDisplayName } ?: fallbackDisplayName
+        AlertDialog(
+            onDismissRequest = { showLoginCelebrationDialog = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.CheckCircle,
+                    contentDescription = null,
+                    tint = Color(0xFF15803D),
+                    modifier = Modifier.size(40.dp)
+                )
+            },
+            title = {
+                Text(
+                    text = "🎉 लॉगिन सफल!",
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleLarge
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Surface(
+                        color = Color(0xFFECFDF5),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "स्वागत है, ${resolvedName.ifBlank { "स्टूडियो यूज़र" }}!",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF065F46)
+                            )
+                            if (resolvedEmail.isNotBlank()) {
+                                Text(
+                                    text = "Google खाता: $resolvedEmail",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFF047857)
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = "आपका खाता सुरक्षित रूप से सर्वर से जुड़ चुका है। अब आपका एक्टिव प्लान, ब्रांड किट और सभी बनाए गए पोस्टर क्लाउड में सुरक्षित और सिंक रहेंगे।",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { showLoginCelebrationDialog = false },
+                    modifier = Modifier.testTag("dismiss_login_celebration_button")
+                ) {
+                    Text("स्टूडियो शुरू करें ✓", fontWeight = FontWeight.Bold)
+                }
+            }
         )
     }
 

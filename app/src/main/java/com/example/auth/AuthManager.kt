@@ -3,6 +3,7 @@ package com.example.auth
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.net.Uri
 import android.util.Log
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
@@ -15,9 +16,12 @@ import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
+import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.auth.UserProfileChangeRequest
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
@@ -189,3 +193,135 @@ fun signOutUser(
         }
     }
 }
+
+suspend fun registerUserWithEmailPassword(
+    name: String,
+    phone: String,
+    email: String,
+    password: String
+): Result<FirebaseUser> = runCatching {
+    val auth = Firebase.auth
+    val authResult = auth.createUserWithEmailAndPassword(email.trim(), password).await()
+    val user = checkNotNull(authResult.user) { "यूज़र अकाउंट नहीं बन सका।" }
+    if (name.isNotBlank()) {
+        runCatching {
+            val profileUpdates = UserProfileChangeRequest.Builder()
+                .setDisplayName(name.trim())
+                .build()
+            user.updateProfile(profileUpdates).await()
+        }
+    }
+    runCatching {
+        user.sendEmailVerification().await()
+    }
+    user
+}
+
+suspend fun signInWithEmailPassword(
+    email: String,
+    password: String
+): Result<FirebaseUser> = runCatching {
+    val auth = Firebase.auth
+    val authResult = auth.signInWithEmailAndPassword(email.trim(), password).await()
+    checkNotNull(authResult.user) { "लॉगिन विफल रहा।" }
+}
+
+suspend fun resendEmailVerification(): Result<Unit> = runCatching {
+    val user = checkNotNull(Firebase.auth.currentUser) { "कोई एक्टिव अकाउंट नहीं मिला।" }
+    user.sendEmailVerification().await()
+}
+
+suspend fun reloadAndCheckEmailVerified(): Result<Boolean> = runCatching {
+    val user = checkNotNull(Firebase.auth.currentUser) { "कोई एक्टिव अकाउंट नहीं मिला।" }
+    user.reload().await()
+    val refreshed = Firebase.auth.currentUser
+    refreshed?.let { isUserEmailVerifiedOrGoogle(it) } == true
+}
+
+fun isUserEmailVerifiedOrGoogle(user: FirebaseUser): Boolean {
+    return user.isEmailVerified || user.providerData.any { it.providerId == GoogleAuthProvider.PROVIDER_ID }
+}
+
+fun isEmailPasswordUser(user: FirebaseUser): Boolean {
+    return user.providerData.any { it.providerId == EmailAuthProvider.PROVIDER_ID }
+}
+
+suspend fun sendPasswordReset(email: String): Result<Unit> = runCatching {
+    Firebase.auth.sendPasswordResetEmail(email.trim()).await()
+}
+
+fun extractOobCode(rawInput: String): String {
+    val trimmed = rawInput.trim()
+    if (trimmed.contains("oobCode=", ignoreCase = true)) {
+        val parsed = runCatching { Uri.parse(trimmed).getQueryParameter("oobCode") }.getOrNull()
+        if (!parsed.isNullOrBlank()) return parsed.trim()
+    }
+    return trimmed
+}
+
+suspend fun verifyResetCode(codeOrLink: String): Result<String> = runCatching {
+    val code = extractOobCode(codeOrLink)
+    require(code.isNotBlank()) { "कृपया वैध रीसेट कोड या ईमेल लिंक दर्ज करें।" }
+    Firebase.auth.verifyPasswordResetCode(code).await()
+}
+
+suspend fun confirmResetPassword(
+    codeOrLink: String,
+    newPassword: String
+): Result<Unit> = runCatching {
+    val code = extractOobCode(codeOrLink)
+    require(code.isNotBlank()) { "कृपया वैध रीसेट कोड या ईमेल लिंक दर्ज करें।" }
+    Firebase.auth.confirmPasswordReset(code, newPassword).await()
+}
+
+suspend fun updatePasswordWithVerification(
+    currentPassword: String,
+    newPassword: String
+): Result<Unit> = runCatching {
+    val user = checkNotNull(Firebase.auth.currentUser) { "कृपया पहले लॉगिन करें।" }
+    user.reload().await()
+    val refreshed = checkNotNull(Firebase.auth.currentUser) { "कृपया पहले लॉगिन करें।" }
+    require(isUserEmailVerifiedOrGoogle(refreshed)) {
+        "पासवर्ड बदलने से पहले अपनी ईमेल ID वेरीफाई करना ज़रूरी है।"
+    }
+    val email = refreshed.email.orEmpty()
+    require(email.isNotBlank()) { "इस अकाउंट में ईमेल ID उपलब्ध नहीं है।" }
+    val credential = EmailAuthProvider.getCredential(email, currentPassword)
+    refreshed.reauthenticate(credential).await()
+    refreshed.updatePassword(newPassword).await()
+}
+
+fun mapFirebaseAuthErrorMessage(error: Throwable, fallback: String): String {
+    val code = (error as? FirebaseAuthException)?.errorCode.orEmpty()
+    val msg = error.localizedMessage.orEmpty()
+    return when {
+        code == "ERROR_OPERATION_NOT_ALLOWED" ||
+            msg.contains("OPERATION_NOT_ALLOWED", ignoreCase = true) ||
+            msg.contains("not enabled", ignoreCase = true) ->
+            "ईमेल/पासवर्ड सेवा सर्वर पर सक्रिय नहीं है। कृपया नीचे 'Google से 1-टैप में लॉगिन करें' का उपयोग करें।"
+        code == "ERROR_INVALID_EMAIL" || msg.contains("badly formatted", ignoreCase = true) ->
+            "ईमेल ID का फ़ॉर्मेट सही नहीं है। कृपया सही ईमेल दर्ज करें।"
+        code == "ERROR_USER_NOT_FOUND" || msg.contains("user-not-found", ignoreCase = true) ->
+            "इस ईमेल ID से कोई अकाउंट रजिस्टर्ड नहीं मिला।"
+        code == "ERROR_WRONG_PASSWORD" ||
+            code == "ERROR_INVALID_CREDENTIAL" ||
+            msg.contains("invalid-credential", ignoreCase = true) ||
+            msg.contains("wrong-password", ignoreCase = true) ->
+            "ईमेल ID या पासवर्ड गलत है। कृपया पुनः जांचें।"
+        code == "ERROR_EMAIL_ALREADY_IN_USE" || msg.contains("already in use", ignoreCase = true) ->
+            "यह ईमेल ID पहले से रजिस्टर्ड है। कृपया लॉगिन करें या 'पासवर्ड भूल गए?' से नया पासवर्ड सेट करें।"
+        code == "ERROR_WEAK_PASSWORD" || msg.contains("weak-password", ignoreCase = true) ->
+            "पासवर्ड बहुत छोटा या कमज़ोर है। कृपया 8 से 32 अक्षरों का मजबूत पासवर्ड बनाएं।"
+        code == "ERROR_EXPIRED_ACTION_CODE" || msg.contains("expired", ignoreCase = true) ->
+            "यह वेरिफिकेशन / रीसेट लिंक एक्सपायर हो चुका है। कृपया नया ईमेल भेजें।"
+        code == "ERROR_INVALID_ACTION_CODE" || msg.contains("action code", ignoreCase = true) ->
+            "रीसेट कोड या लिंक अमान्य है या पहले इस्तेमाल हो चुका है। कृपया नया रीसेट ईमेल मँगवाएं।"
+        code == "ERROR_TOO_MANY_REQUESTS" || msg.contains("too-many-requests", ignoreCase = true) ->
+            "बहुत अधिक प्रयास किए गए हैं। कृपया कुछ मिनट बाद पुनः प्रयास करें।"
+        msg.contains("network", ignoreCase = true) ->
+            "इंटरनेट कनेक्शन उपलब्ध नहीं है। कृपया नेटवर्क जांचकर पुनः प्रयास करें।"
+        else -> msg.ifBlank { fallback }
+    }
+}
+
+

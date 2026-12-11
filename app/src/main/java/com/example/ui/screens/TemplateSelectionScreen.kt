@@ -28,12 +28,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Translate
@@ -96,6 +99,11 @@ fun TemplateSelectionScreen(
     brandKit: BrandKitProfile,
     savedDrafts: List<SavedPosterDraft>,
     selectedShopType: ShopBusinessType?,
+    isSignedIn: Boolean = false,
+    accountEmail: String = "",
+    accountDisplayName: String = "",
+    onSignInClick: () -> Unit = {},
+    onOpenAccountDialog: () -> Unit = {},
     onSelectLanguage: (StudioLanguage) -> Unit,
     onOpenAllLanguages: () -> Unit,
     onSelectGalleryFilter: (GalleryFilterCategory) -> Unit,
@@ -135,6 +143,17 @@ fun TemplateSelectionScreen(
                 isProUnlocked = isProUnlocked,
                 onOpenAllLanguages = onOpenAllLanguages,
                 onOpenProSheet = onOpenProSheet
+            )
+        }
+
+        // 1b. Live Account Status Banner (Unmistakable Login/Guest Feedback)
+        item(span = { GridItemSpan(columns) }) {
+            AccountStatusBannerCard(
+                isSignedIn = isSignedIn,
+                accountEmail = accountEmail,
+                accountDisplayName = accountDisplayName,
+                onSignInClick = onSignInClick,
+                onOpenAccountDialog = onOpenAccountDialog
             )
         }
 
@@ -1249,3 +1268,128 @@ private fun TemplateLayoutGridCard(
         }
     }
 }
+
+@Composable
+fun AccountStatusBannerCard(
+    isSignedIn: Boolean,
+    accountEmail: String,
+    accountDisplayName: String,
+    onSignInClick: () -> Unit,
+    onOpenAccountDialog: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (isSignedIn) {
+        Card(
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFFECFDF5)),
+            border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.5f)),
+            modifier = modifier
+                .fillMaxWidth()
+                .clickable { onOpenAccountDialog() }
+                .testTag("account_status_banner_signed_in")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color(0xFF10B981),
+                    modifier = Modifier.size(26.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "🟢 क्लाउड खाता सक्रिय: ${accountDisplayName.ifBlank { accountEmail.ifBlank { "Google User" } }}",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF065F46),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Google बैकअप चालू ✓ सभी 83 टेम्पलेट, प्लान व ब्रांडिंग सुरक्षित हैं",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF047857)
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Default.ChevronRight,
+                    contentDescription = null,
+                    tint = Color(0xFF059669),
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    } else {
+        Card(
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFBEB)),
+            border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.6f)),
+            modifier = modifier
+                .fillMaxWidth()
+                .clickable { onSignInClick() }
+                .testTag("account_status_banner_guest")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color(0xFFF59E0B),
+                    modifier = Modifier.size(26.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.AccountCircle,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "अभी गेस्ट मोड में हैं • लॉगिन / रजिस्टर करें",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF92400E)
+                    )
+                    Text(
+                        text = "फोन बदलने पर आपके प्लान और बनाए गए पोस्टर सुरक्षित रहेंगे",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFB45309)
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color(0xFF991B1B)
+                ) {
+                    Text(
+                        text = "लॉगिन करें",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+

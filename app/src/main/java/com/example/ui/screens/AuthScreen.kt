@@ -111,13 +111,15 @@ data class RegistrationProfileDraft(
     val displayName: String = "",
     val shopName: String = "",
     val phoneNumber: String = "",
-    val address: String = ""
+    val address: String = "",
+    val email: String = ""
 ) {
     fun hasAnyField(): Boolean {
         return displayName.isNotBlank() ||
             shopName.isNotBlank() ||
             phoneNumber.isNotBlank() ||
-            address.isNotBlank()
+            address.isNotBlank() ||
+            email.isNotBlank()
     }
 }
 
@@ -244,9 +246,14 @@ fun AuthScreen(
         attemptAutoSignIn(
             context = context,
             credentialManager = credentialManager,
-            onAuthSuccess = {
+            onAuthSuccess = { profile ->
                 isCheckingSession = false
-                onAuthSuccess(RegistrationProfileDraft())
+                onAuthSuccess(
+                    RegistrationProfileDraft(
+                        displayName = profile.displayName,
+                        email = profile.email
+                    )
+                )
             },
             onUnauthenticated = {
                 isCheckingSession = false
@@ -770,7 +777,8 @@ fun AuthScreen(
                                         onSuccess = { user ->
                                             onAuthSuccess(
                                                 RegistrationProfileDraft(
-                                                    displayName = user.displayName.orEmpty()
+                                                    displayName = user.displayName.orEmpty(),
+                                                    email = user.email.orEmpty().ifBlank { cleanEmail }
                                                 )
                                             )
                                         },
@@ -855,9 +863,14 @@ fun AuthScreen(
                             onGoogleSignInClicked(
                                 context = context,
                                 credentialManager = credentialManager,
-                                onAuthSuccess = {
+                                onAuthSuccess = { profile ->
                                     isGoogleSigningIn = false
-                                    onAuthSuccess(capturedDraft)
+                                    onAuthSuccess(
+                                        capturedDraft.copy(
+                                            displayName = profile.displayName.ifBlank { capturedDraft.displayName },
+                                            email = profile.email
+                                        )
+                                    )
                                 },
                                 onAuthError = { msg ->
                                     isGoogleSigningIn = false

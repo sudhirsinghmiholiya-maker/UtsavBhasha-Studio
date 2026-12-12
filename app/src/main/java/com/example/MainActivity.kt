@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -168,10 +169,17 @@ class MainActivity : ComponentActivity() {
 
             if (firebaseAuth == null) {
                 var showFallbackAuthScreen by remember { mutableStateOf(false) }
+                var localSignedInEmail by rememberSaveable { mutableStateOf("") }
+                var localSignedInName by rememberSaveable { mutableStateOf("") }
                 if (showFallbackAuthScreen) {
+                    BackHandler { showFallbackAuthScreen = false }
                     UtsavBhashaTheme(language = StudioLanguage.HINDI) {
                         AuthScreen(
                             onAuthSuccess = { draft ->
+                                if (draft.email.isNotBlank()) {
+                                    localSignedInEmail = draft.email
+                                    localSignedInName = draft.displayName
+                                }
                                 pendingOnboardingProfile = draft
                                 showFallbackAuthScreen = false
                             }
@@ -203,8 +211,19 @@ class MainActivity : ComponentActivity() {
                     UtsavBhashaTheme(language = state.selectedLanguage) {
                         UtsavBhashaApp(
                             viewModel = localViewModel,
-                            isSignedIn = false,
+                            accountEmail = localSignedInEmail,
+                            fallbackDisplayName = localSignedInName,
+                            isSignedIn = localSignedInEmail.isNotBlank(),
+                            isEmailVerified = localSignedInEmail.isNotBlank(),
                             onSignInClick = { showFallbackAuthScreen = true },
+                            onSignOut = {
+                                localSignedInEmail = ""
+                                localSignedInName = ""
+                                signOutUser(
+                                    credentialManager = credentialManager,
+                                    scope = scope
+                                )
+                            },
                             launchedTemplateId = launchedTemplateIdState.value,
                             onConsumeLaunchedTemplate = { launchedTemplateIdState.value = null }
                         )
@@ -390,7 +409,7 @@ fun UtsavBhashaApp(
         }
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(state.showWelcomeGreeting, state.preferences.welcomeSoundEnabled) {
         if (!hasPlayedLaunchChime && state.preferences.welcomeSoundEnabled && state.showWelcomeGreeting) {
             hasPlayedLaunchChime = true
             WelcomeChimePlayer.playFestiveWelcomeChime(context)
@@ -908,11 +927,11 @@ fun UtsavBhashaApp(
                                     onToggleWelcomeSound = { enabled ->
                                         viewModel.setWelcomeSoundEnabled(enabled)
                                         if (enabled) {
-                                            WelcomeChimePlayer.playFestiveWelcomeChime(context)
+                                            WelcomeChimePlayer.playFestiveWelcomeChime(context, forcePlay = true)
                                         }
                                     },
                                     onReplayWelcomeSound = {
-                                        WelcomeChimePlayer.playFestiveWelcomeChime(context)
+                                        WelcomeChimePlayer.playFestiveWelcomeChime(context, forcePlay = true)
                                     },
                                     onToggleOccasionReminders = { enabled ->
                                         if (enabled) {
@@ -1078,11 +1097,11 @@ fun UtsavBhashaApp(
                 val next = !state.preferences.welcomeSoundEnabled
                 viewModel.setWelcomeSoundEnabled(next)
                 if (next) {
-                    WelcomeChimePlayer.playFestiveWelcomeChime(context)
+                    WelcomeChimePlayer.playFestiveWelcomeChime(context, forcePlay = true)
                 }
             },
             onReplaySound = {
-                WelcomeChimePlayer.playFestiveWelcomeChime(context)
+                WelcomeChimePlayer.playFestiveWelcomeChime(context, forcePlay = true)
             },
             onEnableReminders = {
                 enableRemindersWithPermission()

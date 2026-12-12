@@ -10,12 +10,14 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseException
 import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
@@ -28,6 +30,7 @@ import com.google.firebase.auth.PhoneAuthProvider
 import com.google.firebase.auth.UserProfileChangeRequest
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -39,6 +42,14 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.TimeUnit
 
 private const val AUTH_TAG = "Auth"
+
+data class GoogleSignInProfile(
+    val email: String = "",
+    val displayName: String = ""
+)
+
+@Volatile
+private var activeAutoSignInJob: Job? = null
 
 fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
     val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
@@ -79,13 +90,21 @@ fun resolveWebClientId(context: Context): String {
 fun attemptAutoSignIn(
     context: Context,
     credentialManager: CredentialManager?,
-    onAuthSuccess: () -> Unit,
+    onAuthSuccess: (GoogleSignInProfile) -> Unit,
     onUnauthenticated: () -> Unit,
     scope: CoroutineScope
 ) {
-    val auth = runCatching { Firebase.auth }.getOrNull()
+    val appCtx = context.applicationContext ?: context
+    val hasFirebase = FirebaseApp.getApps(appCtx).isNotEmpty()
+    val auth = if (hasFirebase) runCatching { Firebase.auth }.getOrNull() else null
     if (auth?.currentUser != null) {
-        onAuthSuccess()
+        val current = auth.currentUser
+        onAuthSuccess(
+            GoogleSignInProfile(
+                email = current?.email.orEmpty(),
+                displayName = current?.displayName.orEmpty()
+            )
+        )
         return
     }
     if (auth == null || credentialManager == null) {
@@ -97,6 +116,7 @@ fun attemptAutoSignIn(
         onUnauthenticated()
         return
     }
+    val hostContext = context.findActivity() ?: context
     val googleIdOption = GetGoogleIdOption.Builder()
         .setFilterByAuthorizedAccounts(true)
         .setServerClientId(clientId)
@@ -106,16 +126,22 @@ fun attemptAutoSignIn(
         .addCredentialOption(googleIdOption)
         .build()
 
-    scope.launch {
+    activeAutoSignInJob?.cancel()
+    activeAutoSignInJob = scope.launch {
         try {
-            val result = withTimeoutOrNull(2500L) {
-                credentialManager.getCredential(context, request)
+            val result = withTimeoutOrNull(1800L) {
+                credentialManager.getCredential(hostContext, request)
             }
             val cred = result?.credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
-                onAuthSuccess()
+                val googleCred = GoogleIdTokenCredential.createFrom(cred.data)
+                auth.signInWithCredential(GoogleAuthProvider.getCredential(googleCred.idToken, null)).await()
+                onAuthSuccess(
+                    GoogleSignInProfile(
+                        email = googleCred.id,
+                        displayName = googleCred.displayName.orEmpty()
+                    )
+                )
             } else {
                 onUnauthenticated()
             }
@@ -128,18 +154,22 @@ fun attemptAutoSignIn(
 fun onGoogleSignInClicked(
     context: Context,
     credentialManager: CredentialManager?,
-    onAuthSuccess: () -> Unit,
+    onAuthSuccess: (GoogleSignInProfile) -> Unit,
     onAuthError: (String) -> Unit,
     scope: CoroutineScope,
     onAuthCancelled: () -> Unit = {}
 ) {
+    val previousAutoJob = activeAutoSignInJob
+    activeAutoSignInJob = null
+    previousAutoJob?.cancel()
+
     if (credentialManager == null) {
         onAuthError("इस डिवाइस पर Google Credential सेवा उपलब्ध नहीं है।")
         return
     }
     val clientId = resolveWebClientId(context)
     if (clientId.isBlank()) {
-        onAuthError("इस APK में Google Sign-In सेटअप (google-services.json) शामिल नहीं है। कृपया AI Studio से APK डाउनलोड करें या GitHub के app/ फ़ोल्डर में google-services.json जोड़ें।")
+        onAuthError("इस APK में Google Sign-In सेटअप शामिल नहीं है।")
         return
     }
     val activity = context.findActivity()
@@ -155,10 +185,19 @@ fun onGoogleSignInClicked(
 
     scope.launch {
         try {
+            if (previousAutoJob != null) {
+                runCatching { previousAutoJob.join() }
+            }
             val result = try {
                 credentialManager.getCredential(activity, primaryRequest)
-            } catch (noCred: NoCredentialException) {
-                Log.w(AUTH_TAG, "GetSignInWithGoogleOption had no credential; trying GetGoogleIdOption fallback", noCred)
+            } catch (cancel: GetCredentialCancellationException) {
+                throw cancel
+            } catch (primaryErr: GetCredentialException) {
+                Log.w(
+                    AUTH_TAG,
+                    "GetSignInWithGoogleOption failed (${primaryErr::class.simpleName}: ${primaryErr.message}); trying GetGoogleIdOption account picker",
+                    primaryErr
+                )
                 val fallbackOption = GetGoogleIdOption.Builder()
                     .setFilterByAuthorizedAccounts(false)
                     .setServerClientId(clientId)
@@ -171,9 +210,21 @@ fun onGoogleSignInClicked(
             }
             val cred = result.credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
-                onAuthSuccess()
+                val googleCred = GoogleIdTokenCredential.createFrom(cred.data)
+                val appCtx = activity.applicationContext ?: activity
+                val hasFirebase = FirebaseApp.getApps(appCtx).isNotEmpty() ||
+                    runCatching { FirebaseApp.initializeApp(appCtx) != null }.getOrDefault(false)
+                if (hasFirebase) {
+                    Firebase.auth.signInWithCredential(
+                        GoogleAuthProvider.getCredential(googleCred.idToken, null)
+                    ).await()
+                }
+                onAuthSuccess(
+                    GoogleSignInProfile(
+                        email = googleCred.id,
+                        displayName = googleCred.displayName.orEmpty()
+                    )
+                )
             } else {
                 onAuthError("अमान्य लॉगिन क्रेडेंशियल प्राप्त हुआ।")
             }
@@ -182,10 +233,20 @@ fun onGoogleSignInClicked(
             onAuthCancelled()
         } catch (e: NoCredentialException) {
             Log.w(AUTH_TAG, "No Google credential found on device: ${e.message}", e)
-            onAuthError("इस डिवाइस में कोई Google अकाउंट लॉगिन नहीं मिला। कृपया फोन की Settings → Accounts में अपना Gmail / Google अकाउंट जोड़ें और पुनः प्रयास करें।")
+            onAuthError("इस डिवाइस में कोई Google अकाउंट लॉगिन नहीं मिला। कृपया फोन की Settings → Accounts में अपना Gmail अकाउंट जोड़ें और पुनः प्रयास करें।")
         } catch (e: Throwable) {
             Log.e(AUTH_TAG, "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Google Sign-In विफल रहा। कृपया पुनः प्रयास करें।")
+            val rawMsg = e.localizedMessage.orEmpty()
+            val friendly = when {
+                rawMsg.contains("28444") ||
+                    rawMsg.contains("Developer console", ignoreCase = true) ||
+                    rawMsg.contains("10:", ignoreCase = true) ->
+                    "Google Sign-In कॉन्फ़िगरेशन (SHA-1 / Client ID) मैच नहीं हो रहा है। कृपया अपने Play/Debug SHA-1 को Firebase Console में जांचें।"
+                rawMsg.contains("network", ignoreCase = true) ->
+                    "इंटरनेट कनेक्शन कमजोर है। कृपया नेटवर्क जांचकर पुनः प्रयास करें।"
+                else -> rawMsg.ifBlank { "Google Sign-In विफल रहा। कृपया पुनः प्रयास करें।" }
+            }
+            onAuthError(friendly)
         }
     }
 }

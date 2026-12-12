@@ -132,9 +132,20 @@ enum class PhotoCropMode(val id: String, val label: String) {
     FIT_INSIDE("fit", "Fit Logo")
 }
 
-enum class PhotoShapeMode(val id: String, val label: String) {
-    CIRCLE("circle", "Circle"),
-    ROUNDED("rounded", "Rounded")
+enum class PhotoShapeMode(
+    val id: String,
+    val label: String,
+    val emoji: String = "⭕"
+) {
+    CIRCLE("circle", "Round", "⭕"),
+    GOLDEN_ROUND("golden_round", "Golden Ring", "🟡"),
+    GOLDEN_ORNAMENTAL("golden_ornament", "Royal Frame", "👑"),
+    ROUNDED("rounded", "Soft Rounded", "🔲");
+
+    companion object {
+        fun fromId(id: String?): PhotoShapeMode =
+            entries.firstOrNull { it.id == id } ?: CIRCLE
+    }
 }
 
 enum class MoodPreset(
@@ -568,6 +579,7 @@ enum class PosterAnimationStyle(
     val emoji: String
 ) {
     NONE("none", "Static", "🖼️"),
+    FESTIVE_PARTICLES_SPARKLE("particles_sparkle", "Particles & Sparkles", "🎆"),
     FESTIVE_SPARKLE("sparkle", "Sparkle", "✨"),
     ZOOM_GLOW("zoom", "Zoom Pulse", "🌟"),
     CONFETTI_CELEBRATION("confetti", "Confetti", "🎊"),
@@ -601,6 +613,15 @@ data class PosterDraft(
     val qrOffsetY: Float = -0.32f,
     val qrScale: Float = 1f,
     val animationStyle: PosterAnimationStyle = PosterAnimationStyle.NONE,
+    val particleDensity: ParticleDensity = ParticleDensity.FESTIVE,
+    val reelMusicTrack: ReelMusicTrack = ReelMusicTrack.NONE,
+    val customMusicUri: String? = null,
+    val customMusicName: String? = null,
+    val voiceOverMode: VoiceOverMode = VoiceOverMode.NONE,
+    val voiceOverUri: String? = null,
+    val voiceOverName: String? = null,
+    val voiceOverScript: String = "",
+    val musicVolume: Float = 0.72f,
     val themeId: String = "kumkum_gold",
     val fontStyle: PosterFontStyle = PosterFontStyle.CLASSIC,
     val backdropStyle: PosterBackdropStyle = PosterBackdropStyle.MANDALA_FRAME,
@@ -616,10 +637,35 @@ data class PosterDraft(
     val logoPlaceholderIcon: BrandLogoPlaceholderIcon? = null,
     val offerStamp: String = "",
     val textScale: PosterTextScale = PosterTextScale.STANDARD,
-    val ctaBannerText: String = ""
+    val ctaBannerText: String = "",
+    val recipientCustomerName: String = "",
+    val originalPriceStrike: String = "",
+    val offerPrice: String = "",
+    val discountTag: String = ""
 ) {
+    fun hasPriceOffer(): Boolean =
+        offerPrice.isNotBlank() || originalPriceStrike.isNotBlank() || discountTag.isNotBlank()
+
+    fun formattedPriceTag(): String = buildString {
+        if (originalPriceStrike.isNotBlank()) {
+            append(originalPriceStrike)
+            if (offerPrice.isNotBlank()) append(" → ")
+        }
+        if (offerPrice.isNotBlank()) append(offerPrice)
+        if (discountTag.isNotBlank()) {
+            if (isNotEmpty()) append(" (")
+            append(discountTag)
+            if (isNotEmpty() && (originalPriceStrike.isNotBlank() || offerPrice.isNotBlank())) append(")")
+        }
+    }
+
     fun effectivePhotoUri(): String? =
         photoRemovedBgUri?.takeIf { it.isNotBlank() } ?: photoUri?.takeIf { it.isNotBlank() }
+
+    fun defaultVoiceOverScript(): String =
+        listOf(title.trim(), message.trim(), ownerOrShopName.trim())
+            .filter { it.isNotBlank() }
+            .joinToString(". ")
 
     fun clampedWithTransforms(
         photoX: Float = photoOffsetX,

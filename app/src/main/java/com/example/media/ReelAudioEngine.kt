@@ -1,0 +1,722 @@
+package com.example.media
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.AudioTrack
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaRecorder
+import android.net.Uri
+import android.os.Bundle
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import androidx.core.content.ContextCompat
+import com.example.i18n.LanguageManager
+import com.example.model.PosterDraft
+import com.example.model.ReelMusicTrack
+import com.example.model.StudioLanguage
+import com.example.model.VoiceOverMode
+import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.resume
+import kotlin.math.PI
+import kotlin.math.exp
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+object ReelAudioEngine {
+
+    const val SAMPLE_RATE = 44_100
+    const val REEL_DURATION_SECONDS = 5
+    const val REEL_TOTAL_SAMPLES = SAMPLE_RATE * REEL_DURATION_SECONDS
+
+    fun synthesizeMusicPcm(
+        track: ReelMusicTrack,
+        durationSeconds: Int = REEL_DURATION_SECONDS
+    ): ShortArray {
+        val totalSamples = (SAMPLE_RATE * durationSeconds).coerceAtLeast(SAMPLE_RATE)
+        if (track == ReelMusicTrack.NONE || track == ReelMusicTrack.CUSTOM_AUDIO) {
+            return ShortArray(totalSamples)
+        }
+        val out = ShortArray(totalSamples)
+        when (track) {
+            ReelMusicTrack.AARTI_BELLS -> synthesizeAartiBells(out)
+            ReelMusicTrack.BHAJAN_TANPURA -> synthesizeBhajanTanpura(out)
+            ReelMusicTrack.DEVOTIONAL_BANSURI -> synthesizeDevotionalBansuri(out)
+            ReelMusicTrack.UTSAV_SHEHNAI -> synthesizeUtsavShehnai(out)
+            ReelMusicTrack.SHUBH_VIVAH_BEAT -> synthesizeShubhVivahBeat(out)
+            ReelMusicTrack.CELEBRATION_JOY -> synthesizeCelebrationJoy(out)
+            ReelMusicTrack.NONE,
+            ReelMusicTrack.CUSTOM_AUDIO -> Unit
+        }
+        return out
+    }
+
+    private fun synthesizeAartiBells(out: ShortArray) {
+        val bellHits = doubleArrayOf(0.05, 0.95, 1.85, 2.75, 3.65, 4.40)
+        val bellFreqs = doubleArrayOf(783.99, 880.0, 1046.50, 783.99, 987.77, 1046.50)
+        for (i in out.indices) {
+            val t = i.toDouble() / SAMPLE_RATE
+            val shankhFade = fadeEnvelope(t, out.size.toDouble() / SAMPLE_RATE)
+            val drone = (0.34 * sin(2.0 * PI * 130.81 * t) +
+                0.22 * sin(2.0 * PI * 196.00 * t) +
+                0.14 * sin(2.0 * PI * 261.63 * t)) * shankhFade
+
+            var bellSum = 0.0
+            for (b in bellHits.indices) {
+                val dt = t - bellHits[b]
+                if (dt >= 0.0 && dt < 1.3) {
+                    val env = (dt / 0.008).coerceIn(0.0, 1.0) * exp(-dt * 4.5)
+                    val f = bellFreqs[b]
+                    bellSum += env * (0.65 * sin(2.0 * PI * f * dt) +
+                        0.25 * sin(2.0 * PI * f * 2.0 * dt) +
+                        0.12 * sin(2.0 * PI * f * 2.756 * dt))
+                }
+            }
+            val sample = (drone * 4200.0 + bellSum * 9200.0).roundToInt()
+            out[i] = sample.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+        }
+    }
+
+    private fun synthesizeBhajanTanpura(out: ShortArray) {
+        val notes = doubleArrayOf(293.66, 329.63, 392.00, 440.00, 587.33, 440.00, 392.00, 293.66)
+        val noteDur = 0.62
+        for (i in out.indices) {
+            val t = i.toDouble() / SAMPLE_RATE
+            val envAll = fadeEnvelope(t, out.size.toDouble() / SAMPLE_RATE)
+            val tanpura = (0.42 * sin(2.0 * PI * 146.83 * t) +
+                0.28 * sin(2.0 * PI * 220.00 * t) +
+                0.20 * sin(2.0 * PI * 293.66 * t) +
+                0.10 * sin(2.0 * PI * 440.00 * t)) * envAll
+
+            val idx = ((t / noteDur).toInt()).coerceIn(0, notes.lastIndex)
+            val localT = t - idx * noteDur
+            val chimeEnv = (localT / 0.03).coerceIn(0.0, 1.0) * exp(-localT * 3.8)
+            val chime = chimeEnv * (0.75 * sin(2.0 * PI * notes[idx] * localT) +
+                0.25 * sin(2.0 * PI * notes[idx] * 2.0 * localT))
+
+            val sample = (tanpura * 4800.0 + chime * 6200.0).roundToInt()
+            out[i] = sample.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+        }
+    }
+
+    private fun synthesizeDevotionalBansuri(out: ShortArray) {
+        // Raag Bhupali (Sa Re Ga Pa Dha Sa')
+        val melody = doubleArrayOf(523.25, 587.33, 659.25, 783.99, 880.00, 1046.50, 880.00, 783.99, 659.25, 523.25)
+        val noteLen = 0.50
+        for (i in out.indices) {
+            val t = i.toDouble() / SAMPLE_RATE
+            val envAll = fadeEnvelope(t, out.size.toDouble() / SAMPLE_RATE)
+            val tanpura = 0.35 * sin(2.0 * PI * 130.81 * t) + 0.22 * sin(2.0 * PI * 196.00 * t)
+            val idx = ((t / noteLen).toInt()).coerceIn(0, melody.lastIndex)
+            val lt = t - idx * noteLen
+            val vibrato = 1.0 + 0.006 * sin(2.0 * PI * 5.2 * lt)
+            val freq = melody[idx] * vibrato
+            val fluteEnv = (lt / 0.06).coerceIn(0.0, 1.0) * ((noteLen - lt) / 0.08).coerceIn(0.0, 1.0)
+            val flute = fluteEnv * (0.86 * sin(2.0 * PI * freq * t) + 0.14 * sin(2.0 * PI * freq * 2.0 * t))
+            val sample = ((tanpura * 3400.0 + flute * 8200.0) * envAll).roundToInt()
+            out[i] = sample.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+        }
+    }
+
+    private fun synthesizeUtsavShehnai(out: ShortArray) {
+        val melody = doubleArrayOf(392.00, 440.00, 493.88, 587.33, 659.25, 783.99, 659.25, 587.33, 493.88, 587.33)
+        val noteLen = 0.50
+        for (i in out.indices) {
+            val t = i.toDouble() / SAMPLE_RATE
+            val envAll = fadeEnvelope(t, out.size.toDouble() / SAMPLE_RATE)
+            val idx = ((t / noteLen).toInt()).coerceIn(0, melody.lastIndex)
+            val lt = t - idx * noteLen
+            val env = (lt / 0.03).coerceIn(0.0, 1.0) * exp(-lt * 1.4)
+            val f = melody[idx] * (1.0 + 0.008 * sin(2.0 * PI * 6.0 * t))
+            // Warm reed-like odd+even harmonics
+            val shehnai = env * (0.60 * sin(2.0 * PI * f * t) +
+                0.24 * sin(2.0 * PI * f * 2.0 * t) +
+                0.16 * sin(2.0 * PI * f * 3.0 * t))
+            // Soft festive beat every 0.5s
+            val beatT = t % 0.5
+            val dhol = exp(-beatT * 20.0) * sin(2.0 * PI * (115.0 * exp(-beatT * 8.0) + 55.0) * beatT)
+            val sample = ((shehnai * 7600.0 + dhol * 3400.0) * envAll).roundToInt()
+            out[i] = sample.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+        }
+    }
+
+    private fun synthesizeShubhVivahBeat(out: ShortArray) {
+        val chord = doubleArrayOf(523.25, 659.25, 783.99, 1046.50, 783.99, 659.25, 587.33, 783.99, 659.25, 523.25)
+        for (i in out.indices) {
+            val t = i.toDouble() / SAMPLE_RATE
+            val envAll = fadeEnvelope(t, out.size.toDouble() / SAMPLE_RATE)
+            val beatStep = (t / 0.25).toInt()
+            val bt = t % 0.25
+            val drum = if (beatStep % 2 == 0) {
+                exp(-bt * 18.0) * sin(2.0 * PI * 98.0 * bt)
+            } else {
+                exp(-bt * 28.0) * (0.7 * sin(2.0 * PI * 320.0 * bt) + 0.3 * sin(2.0 * PI * 640.0 * bt))
+            }
+            val melIdx = ((t / 0.5).toInt()).coerceIn(0, chord.lastIndex)
+            val mLt = t % 0.5
+            val chime = (mLt / 0.02).coerceIn(0.0, 1.0) * exp(-mLt * 3.2) *
+                (0.7 * sin(2.0 * PI * chord[melIdx] * mLt) + 0.3 * sin(2.0 * PI * chord[melIdx] * 2.0 * mLt))
+            val sample = ((drum * 5200.0 + chime * 6600.0) * envAll).roundToInt()
+            out[i] = sample.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+        }
+    }
+
+    private fun synthesizeCelebrationJoy(out: ShortArray) {
+        val arp = doubleArrayOf(523.25, 659.25, 783.99, 1046.50, 880.00, 1046.50, 783.99, 659.25, 587.33, 659.25, 783.99, 1046.50, 1318.51, 1046.50)
+        val stepDur = 0.35
+        for (i in out.indices) {
+            val t = i.toDouble() / SAMPLE_RATE
+            val envAll = fadeEnvelope(t, out.size.toDouble() / SAMPLE_RATE)
+            val idx = ((t / stepDur).toInt()).coerceIn(0, arp.lastIndex)
+            val lt = t - idx * stepDur
+            val env = (lt / 0.015).coerceIn(0.0, 1.0) * exp(-lt * 6.5)
+            val f = arp[idx]
+            val tone = env * (0.76 * sin(2.0 * PI * f * lt) + 0.24 * sin(2.0 * PI * f * 2.0 * lt))
+            val bass = 0.25 * sin(2.0 * PI * 261.63 * t)
+            val sample = ((tone * 9400.0 + bass * 3200.0) * envAll).roundToInt()
+            out[i] = sample.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+        }
+    }
+
+    private fun fadeEnvelope(t: Double, totalSec: Double): Double {
+        val fadeIn = (t / 0.15).coerceIn(0.0, 1.0)
+        val fadeOut = ((totalSec - t) / 0.35).coerceIn(0.0, 1.0)
+        return fadeIn * fadeOut
+    }
+
+    fun mixPcmTracks(
+        musicPcm: ShortArray?,
+        voicePcm: ShortArray?,
+        musicVolume: Float = 0.72f,
+        voiceVolume: Float = 1.0f,
+        targetSamples: Int = REEL_TOTAL_SAMPLES
+    ): ShortArray {
+        val hasVoice = voicePcm != null && voicePcm.any { kotlin.math.abs(it.toInt()) > 120 }
+        val effectiveMusicGain = if (hasVoice) {
+            musicVolume.coerceIn(0f, 1f) * 0.32f
+        } else {
+            musicVolume.coerceIn(0f, 1f)
+        }
+        val effectiveVoiceGain = voiceVolume.coerceIn(0f, 1.25f)
+        val out = ShortArray(targetSamples)
+        for (i in 0 until targetSamples) {
+            val m = if (musicPcm != null && musicPcm.isNotEmpty()) {
+                musicPcm[i % musicPcm.size].toFloat() * effectiveMusicGain
+            } else {
+                0f
+            }
+            val v = if (voicePcm != null && i < voicePcm.size) {
+                voicePcm[i].toFloat() * effectiveVoiceGain
+            } else {
+                0f
+            }
+            out[i] = (m + v).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+        }
+        return out
+    }
+
+    fun buildWavHeaderBytes(pcmDataByteLength: Int, sampleRate: Int = SAMPLE_RATE, channels: Int = 1): ByteArray {
+        val totalDataLen = pcmDataByteLength + 36
+        val byteRate = sampleRate * channels * 2
+        val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
+        header.put("RIFF".toByteArray(Charsets.US_ASCII))
+        header.putInt(totalDataLen)
+        header.put("WAVE".toByteArray(Charsets.US_ASCII))
+        header.put("fmt ".toByteArray(Charsets.US_ASCII))
+        header.putInt(16) // PCM chunk size
+        header.putShort(1.toShort()) // PCM format
+        header.putShort(channels.toShort())
+        header.putInt(sampleRate)
+        header.putInt(byteRate)
+        header.putShort((channels * 2).toShort())
+        header.putShort(16.toShort()) // bits per sample
+        header.put("data".toByteArray(Charsets.US_ASCII))
+        header.putInt(pcmDataByteLength)
+        return header.array()
+    }
+
+    fun writeWavFile(pcm: ShortArray, outFile: File, sampleRate: Int = SAMPLE_RATE) {
+        outFile.parentFile?.mkdirs()
+        val dataBytes = ByteBuffer.allocate(pcm.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+        pcm.forEach { dataBytes.putShort(it) }
+        val raw = dataBytes.array()
+        FileOutputStream(outFile).use { fos ->
+            fos.write(buildWavHeaderBytes(raw.size, sampleRate = sampleRate, channels = 1))
+            fos.write(raw)
+        }
+    }
+
+    fun readWavPcmResampled(file: File, targetSamples: Int = REEL_TOTAL_SAMPLES): ShortArray? {
+        if (!file.exists() || file.length() <= 44L) return null
+        return runCatching {
+            val bytes = file.readBytes()
+            if (bytes.size <= 44) return null
+            val hdr = ByteBuffer.wrap(bytes, 0, 44).order(ByteOrder.LITTLE_ENDIAN)
+            if (String(bytes, 0, 4, Charsets.US_ASCII) != "RIFF") return null
+            val channels = hdr.getShort(22).toInt().coerceAtLeast(1)
+            val srcRate = hdr.getInt(24).coerceAtLeast(8000)
+            // Find 'data' chunk robustly
+            var offset = 12
+            var dataStart = 44
+            var dataSize = bytes.size - 44
+            while (offset + 8 <= bytes.size) {
+                val tag = String(bytes, offset, 4, Charsets.US_ASCII)
+                val chunkSize = ByteBuffer.wrap(bytes, offset + 4, 4).order(ByteOrder.LITTLE_ENDIAN).int
+                if (tag == "data") {
+                    dataStart = offset + 8
+                    dataSize = chunkSize.coerceIn(0, bytes.size - dataStart)
+                    break
+                }
+                offset += 8 + chunkSize.coerceAtLeast(0)
+            }
+            val sampleCount = dataSize / (2 * channels)
+            if (sampleCount <= 0) return null
+            val mono = ShortArray(sampleCount)
+            val bb = ByteBuffer.wrap(bytes, dataStart, dataSize).order(ByteOrder.LITTLE_ENDIAN)
+            for (i in 0 until sampleCount) {
+                var sum = 0
+                for (c in 0 until channels) {
+                    sum += bb.short.toInt()
+                }
+                mono[i] = (sum / channels).toShort()
+            }
+            resampleLinear(mono, srcRate, SAMPLE_RATE, targetSamples, loopIfShorter = false)
+        }.getOrNull()
+    }
+
+    fun resampleLinear(
+        input: ShortArray,
+        srcSampleRate: Int,
+        dstSampleRate: Int,
+        maxOutputSamples: Int,
+        loopIfShorter: Boolean
+    ): ShortArray {
+        if (input.isEmpty()) return ShortArray(0)
+        val ratio = srcSampleRate.toDouble() / dstSampleRate.toDouble().coerceAtLeast(1.0)
+        val naturalLength = ((input.size.toDouble() / ratio).roundToInt()).coerceAtLeast(1)
+        val finalLen = if (loopIfShorter) maxOutputSamples else naturalLength.coerceAtMost(maxOutputSamples)
+        val out = ShortArray(finalLen)
+        for (i in 0 until finalLen) {
+            val srcPos = if (loopIfShorter) {
+                (i * ratio) % input.size
+            } else {
+                (i * ratio).coerceAtMost((input.size - 1).toDouble())
+            }
+            val idx0 = srcPos.toInt().coerceIn(0, input.lastIndex)
+            val idx1 = if (loopIfShorter) (idx0 + 1) % input.size else (idx0 + 1).coerceAtMost(input.lastIndex)
+            val frac = srcPos - idx0
+            val v = input[idx0] * (1.0 - frac) + input[idx1] * frac
+            out[i] = v.roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+        }
+        return out
+    }
+
+    suspend fun resolveReelMixedAudioPcm(
+        context: Context,
+        draft: PosterDraft,
+        language: StudioLanguage
+    ): ShortArray? = withContext(Dispatchers.IO) {
+        val musicPcm: ShortArray? = when (draft.reelMusicTrack) {
+            ReelMusicTrack.NONE -> null
+            ReelMusicTrack.CUSTOM_AUDIO -> {
+                val uri = draft.customMusicUri
+                if (!uri.isNullOrBlank()) {
+                    decodeAudioSourceToPcm(context, uri, loopIfShorter = true)
+                } else {
+                    null
+                }
+            }
+            else -> synthesizeMusicPcm(draft.reelMusicTrack, REEL_DURATION_SECONDS)
+        }
+
+        val voicePcm: ShortArray? = when (draft.voiceOverMode) {
+            VoiceOverMode.NONE -> null
+            VoiceOverMode.AI_SPOKEN_GREETING -> {
+                val script = draft.voiceOverScript.ifBlank { draft.defaultVoiceOverScript() }
+                if (script.isNotBlank()) {
+                    val wavFile = synthesizeTtsVoiceOverToFile(context, script, language)
+                    wavFile?.let { readWavPcmResampled(it, REEL_TOTAL_SAMPLES) }
+                } else {
+                    null
+                }
+            }
+            VoiceOverMode.MIC_RECORDING,
+            VoiceOverMode.CUSTOM_VOICE_FILE -> {
+                val uri = draft.voiceOverUri
+                if (!uri.isNullOrBlank()) {
+                    decodeAudioSourceToPcm(context, uri, loopIfShorter = false)
+                } else {
+                    null
+                }
+            }
+        }
+
+        if (musicPcm == null && voicePcm == null) return@withContext null
+        mixPcmTracks(
+            musicPcm = musicPcm,
+            voicePcm = voicePcm,
+            musicVolume = draft.musicVolume,
+            voiceVolume = 1.05f,
+            targetSamples = REEL_TOTAL_SAMPLES
+        )
+    }
+
+    fun decodeAudioSourceToPcm(
+        context: Context,
+        uriString: String,
+        loopIfShorter: Boolean
+    ): ShortArray? {
+        val parsed = runCatching { Uri.parse(uriString) }.getOrNull() ?: return null
+        if (parsed.scheme == "file" && parsed.path != null) {
+            val file = File(parsed.path!!)
+            readWavPcmResampled(file, REEL_TOTAL_SAMPLES)?.let { decoded ->
+                return if (loopIfShorter && decoded.size < REEL_TOTAL_SAMPLES) {
+                    resampleLinear(decoded, SAMPLE_RATE, SAMPLE_RATE, REEL_TOTAL_SAMPLES, loopIfShorter = true)
+                } else {
+                    decoded
+                }
+            }
+        }
+
+        val extractor = MediaExtractor()
+        var codec: MediaCodec? = null
+        return runCatching {
+            extractor.setDataSource(context, parsed, null)
+            var audioTrackIndex = -1
+            var format: MediaFormat? = null
+            for (i in 0 until extractor.trackCount) {
+                val trackFormat = extractor.getTrackFormat(i)
+                val mime = trackFormat.getString(MediaFormat.KEY_MIME).orEmpty()
+                if (mime.startsWith("audio/")) {
+                    audioTrackIndex = i
+                    format = trackFormat
+                    break
+                }
+            }
+            if (audioTrackIndex < 0 || format == null) return null
+            extractor.selectTrack(audioTrackIndex)
+            val mime = format.getString(MediaFormat.KEY_MIME)!!
+            var sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+            var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
+
+            codec = MediaCodec.createDecoderByType(mime)
+            codec.configure(format, null, null, 0)
+            codec.start()
+
+            val pcmOut = ByteArrayOutputStream()
+            val maxSourceBytes = sampleRate * channels * 2 * (REEL_DURATION_SECONDS + 1)
+            val bufferInfo = MediaCodec.BufferInfo()
+            var sawInputEos = false
+            var sawOutputEos = false
+
+            while (!sawOutputEos && pcmOut.size() < maxSourceBytes) {
+                if (!sawInputEos) {
+                    val inIdx = codec.dequeueInputBuffer(10_000L)
+                    if (inIdx >= 0) {
+                        val inBuf = codec.getInputBuffer(inIdx)!!
+                        val sampleSize = extractor.readSampleData(inBuf, 0)
+                        if (sampleSize < 0) {
+                            codec.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            sawInputEos = true
+                        } else {
+                            codec.queueInputBuffer(inIdx, 0, sampleSize, extractor.sampleTime, 0)
+                            extractor.advance()
+                        }
+                    }
+                }
+                val outIdx = codec.dequeueOutputBuffer(bufferInfo, 10_000L)
+                when {
+                    outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        val outFmt = codec.outputFormat
+                        if (outFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                            sampleRate = outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                        }
+                        if (outFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                            channels = outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
+                        }
+                    }
+                    outIdx >= 0 -> {
+                        val outBuf = codec.getOutputBuffer(outIdx)
+                        if (outBuf != null && bufferInfo.size > 0) {
+                            outBuf.position(bufferInfo.offset)
+                            outBuf.limit(bufferInfo.offset + bufferInfo.size)
+                            val chunk = ByteArray(bufferInfo.size)
+                            outBuf.get(chunk)
+                            pcmOut.write(chunk)
+                        }
+                        codec.releaseOutputBuffer(outIdx, false)
+                        if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                            sawOutputEos = true
+                        }
+                    }
+                }
+            }
+
+            val rawBytes = pcmOut.toByteArray()
+            val frameCount = rawBytes.size / (2 * channels)
+            if (frameCount <= 0) return null
+            val mono = ShortArray(frameCount)
+            val bb = ByteBuffer.wrap(rawBytes).order(ByteOrder.LITTLE_ENDIAN)
+            for (i in 0 until frameCount) {
+                var sum = 0
+                for (c in 0 until channels) {
+                    sum += bb.short.toInt()
+                }
+                mono[i] = (sum / channels).toShort()
+            }
+            resampleLinear(mono, sampleRate, SAMPLE_RATE, REEL_TOTAL_SAMPLES, loopIfShorter = loopIfShorter)
+        }.getOrNull().also {
+            runCatching { codec?.stop() }
+            runCatching { codec?.release() }
+            runCatching { extractor.release() }
+        }
+    }
+
+    suspend fun synthesizeTtsVoiceOverToFile(
+        context: Context,
+        text: String,
+        language: StudioLanguage
+    ): File? = withTimeoutOrNull(12_000L) {
+        val dir = File(context.cacheDir, "voiceovers").apply { mkdirs() }
+        val outFile = File(dir, "tts_voice_${System.currentTimeMillis()}.wav")
+        val targetLocale = LanguageManager.localeFor(language)
+
+        withContext(Dispatchers.Main) {
+            suspendCancellableCoroutine { cont: CancellableContinuation<File?> ->
+                var tts: TextToSpeech? = null
+                val finished = AtomicBoolean(false)
+                fun finish(result: File?) {
+                    if (finished.compareAndSet(false, true)) {
+                        runCatching { tts?.stop() }
+                        runCatching { tts?.shutdown() }
+                        if (cont.isActive) cont.resume(result)
+                    }
+                }
+
+                tts = TextToSpeech(context.applicationContext) { status ->
+                    if (status != TextToSpeech.SUCCESS) {
+                        finish(null)
+                        return@TextToSpeech
+                    }
+                    val engine = tts ?: run {
+                        finish(null)
+                        return@TextToSpeech
+                    }
+                    val langSupport = engine.setLanguage(targetLocale)
+                    if (langSupport == TextToSpeech.LANG_MISSING_DATA || langSupport == TextToSpeech.LANG_NOT_SUPPORTED) {
+                        engine.setLanguage(java.util.Locale.getDefault())
+                    }
+                    engine.setSpeechRate(0.96f)
+                    val utteranceId = "utsav_vo_${System.currentTimeMillis()}"
+                    engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                        override fun onStart(id: String?) = Unit
+                        override fun onDone(id: String?) {
+                            if (id == utteranceId) {
+                                finish(outFile.takeIf { it.exists() && it.length() > 44L })
+                            }
+                        }
+
+                        @Deprecated("Deprecated in Java")
+                        override fun onError(id: String?) {
+                            if (id == utteranceId) finish(null)
+                        }
+
+                        override fun onError(id: String?, errorCode: Int) {
+                            if (id == utteranceId) finish(null)
+                        }
+                    })
+                    val params = Bundle()
+                    val synthRes = engine.synthesizeToFile(text.take(260), params, outFile, utteranceId)
+                    if (synthRes != TextToSpeech.SUCCESS) {
+                        finish(null)
+                    }
+                }
+
+                cont.invokeOnCancellation {
+                    if (finished.compareAndSet(false, true)) {
+                        runCatching { tts.stop() }
+                        runCatching { tts.shutdown() }
+                    }
+                }
+            }
+        }
+    }
+}
+
+object MicVoiceRecorder {
+    private val recording = AtomicBoolean(false)
+    private var recorderThread: Thread? = null
+    private var currentFile: File? = null
+
+    fun isRecording(): Boolean = recording.get()
+
+    fun hasMicPermission(context: Context): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+
+    fun startRecording(
+        context: Context,
+        onProgressSec: (Float) -> Unit,
+        onFinished: (File?) -> Unit
+    ): Boolean {
+        if (!hasMicPermission(context) || !recording.compareAndSet(false, true)) {
+            return false
+        }
+        val dir = File(context.cacheDir, "voiceovers").apply { mkdirs() }
+        val targetFile = File(dir, "mic_voice_${System.currentTimeMillis()}.wav")
+        currentFile = targetFile
+
+        val minBuf = AudioRecord.getMinBufferSize(
+            ReelAudioEngine.SAMPLE_RATE,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        ).coerceAtLeast(4096)
+
+        val audioRecord = runCatching {
+            AudioRecord(
+                MediaRecorder.AudioSource.MIC,
+                ReelAudioEngine.SAMPLE_RATE,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                minBuf * 2
+            )
+        }.getOrNull()
+
+        if (audioRecord == null || audioRecord.state != AudioRecord.STATE_INITIALIZED) {
+            runCatching { audioRecord?.release() }
+            recording.set(false)
+            return false
+        }
+
+        recorderThread = Thread({
+            val samplesList = ArrayList<Short>(ReelAudioEngine.REEL_TOTAL_SAMPLES)
+            val buf = ShortArray(minBuf / 2)
+            val maxSamples = (ReelAudioEngine.SAMPLE_RATE * 5.2).toInt()
+            var savedFile: File? = null
+            try {
+                audioRecord.startRecording()
+                while (recording.get() && samplesList.size < maxSamples) {
+                    val read = audioRecord.read(buf, 0, buf.size)
+                    if (read > 0) {
+                        for (i in 0 until read) {
+                            if (samplesList.size < maxSamples) samplesList.add(buf[i])
+                        }
+                        onProgressSec(samplesList.size.toFloat() / ReelAudioEngine.SAMPLE_RATE.toFloat())
+                    }
+                }
+                if (samplesList.isNotEmpty()) {
+                    ReelAudioEngine.writeWavFile(samplesList.toShortArray(), targetFile)
+                    savedFile = targetFile
+                }
+            } catch (_: Throwable) {
+                savedFile = null
+            } finally {
+                recording.set(false)
+                runCatching {
+                    audioRecord.stop()
+                    audioRecord.release()
+                }
+                onFinished(savedFile)
+            }
+        }, "MicVoiceRecorderThread").apply { start() }
+        return true
+    }
+
+    fun stopRecording() {
+        recording.set(false)
+    }
+}
+
+object ReelAudioPreviewPlayer {
+    private val isPlaying = AtomicBoolean(false)
+    @Volatile
+    private var activeTrack: AudioTrack? = null
+
+    fun isPreviewPlaying(): Boolean = isPlaying.get()
+
+    fun stop() {
+        isPlaying.set(false)
+        runCatching {
+            activeTrack?.stop()
+            activeTrack?.release()
+        }
+        activeTrack = null
+    }
+
+    suspend fun playPreview(
+        context: Context,
+        draft: PosterDraft,
+        language: StudioLanguage,
+        onComplete: () -> Unit
+    ) {
+        stop()
+        val mixedPcm = ReelAudioEngine.resolveReelMixedAudioPcm(context, draft, language)
+        if (mixedPcm == null || mixedPcm.isEmpty()) {
+            withContext(Dispatchers.Main) { onComplete() }
+            return
+        }
+        if (!isPlaying.compareAndSet(false, true)) return
+
+        withContext(Dispatchers.IO) {
+            var track: AudioTrack? = null
+            try {
+                val bufBytes = mixedPcm.size * 2
+                track = AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(ReelAudioEngine.SAMPLE_RATE)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(bufBytes)
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .build()
+
+                if (track.state == AudioTrack.STATE_INITIALIZED) {
+                    activeTrack = track
+                    track.write(mixedPcm, 0, mixedPcm.size)
+                    track.play()
+                    val stepMs = 100L
+                    var waited = 0L
+                    val maxWait = (ReelAudioEngine.REEL_DURATION_SECONDS * 1000L) + 150L
+                    while (isPlaying.get() && waited < maxWait) {
+                        Thread.sleep(stepMs)
+                        waited += stepMs
+                    }
+                }
+            } catch (_: Throwable) {
+                // Ignore headless emulator audio hardware limitations cleanly
+            } finally {
+                isPlaying.set(false)
+                runCatching {
+                    track?.stop()
+                    track?.release()
+                }
+                if (activeTrack === track) activeTrack = null
+                withContext(Dispatchers.Main) { onComplete() }
+            }
+        }
+    }
+}

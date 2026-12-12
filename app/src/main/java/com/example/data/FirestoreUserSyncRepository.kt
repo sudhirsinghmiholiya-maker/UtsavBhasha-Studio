@@ -5,6 +5,9 @@ import android.content.Context
 import android.util.Log
 import androidx.annotation.Keep
 import com.example.model.ActiveSubscriptionState
+import com.example.model.AdminAccessPolicy
+import com.example.model.AdminGlobalConfigState
+import com.example.model.AdminLiveAnalyticsState
 import com.example.model.BillingCycle
 import com.example.model.BrandKitProfile
 import com.example.model.BrandLogoPlaceholderIcon
@@ -222,6 +225,33 @@ data class CloudPosterDraftDoc(
             textScale = PosterTextScale.STANDARD,
             ctaBannerText = ctaBannerText
         )
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class GlobalAppConfigDoc(
+    @DocumentId val id: String = "",
+    val bannerAdsEnabled: Boolean = true,
+    val aiGeneratorEnabled: Boolean = true,
+    val freeTrialEnabled: Boolean = true,
+    val maintenanceBannerEnabled: Boolean = false,
+    val announcementBannerText: String = "",
+    val merchantUpiId: String = "",
+    val updatedByEmail: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toConfigState(): AdminGlobalConfigState = AdminGlobalConfigState(
+        bannerAdsEnabled = bannerAdsEnabled,
+        aiGeneratorEnabled = aiGeneratorEnabled,
+        freeTrialEnabled = freeTrialEnabled,
+        maintenanceBannerEnabled = maintenanceBannerEnabled,
+        announcementBannerText = announcementBannerText,
+        merchantUpiId = merchantUpiId,
+        updatedByEmail = updatedByEmail,
+        updatedAtMillis = (updatedAt ?: createdAt)?.toDate()?.time ?: 0L,
+        hasRemoteDoc = true
     )
 }
 
@@ -633,6 +663,146 @@ class FirestoreUserSyncRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    fun observeGlobalAppConfig(): Flow<AdminGlobalConfigState> = flow {
+        val uid = requireUserId()
+        val docRef = db.collection("app_config").document("global")
+        emitAll(
+            docRef.snapshots()
+                .map { snapshot ->
+                    if (snapshot.exists()) {
+                        snapshot.toObject(
+                            GlobalAppConfigDoc::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        )?.toConfigState() ?: AdminGlobalConfigState()
+                    } else {
+                        AdminGlobalConfigState()
+                    }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(exceptionToLog, OperationType.GET, docRef.path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun saveGlobalAppConfig(config: AdminGlobalConfigState): Result<Unit> {
+        val docPath = "app_config/global"
+        return try {
+            val user = auth.currentUser
+                ?: throw IllegalStateException("Admin must be signed in.")
+            val email = user.email.orEmpty().trim()
+            require(AdminAccessPolicy.isVerifiedAdmin(email, user.isEmailVerified)) {
+                "केवल वेरीफाइड Admin Gmail (${AdminAccessPolicy.ADMIN_EMAIL}) ही बदलाव सेव कर सकता है।"
+            }
+            val docRef = db.collection("app_config").document("global")
+            val existing = docRef.get().await()
+            val safeAnnouncement = config.announcementBannerText.trim().take(240)
+            val safeUpi = config.merchantUpiId.trim().take(120)
+            val safeUpdatedBy = email.take(120)
+            if (!existing.exists()) {
+                docRef.set(
+                    mapOf(
+                        "bannerAdsEnabled" to config.bannerAdsEnabled,
+                        "aiGeneratorEnabled" to config.aiGeneratorEnabled,
+                        "freeTrialEnabled" to config.freeTrialEnabled,
+                        "maintenanceBannerEnabled" to config.maintenanceBannerEnabled,
+                        "announcementBannerText" to safeAnnouncement,
+                        "merchantUpiId" to safeUpi,
+                        "updatedByEmail" to safeUpdatedBy,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                docRef.update(
+                    mapOf(
+                        "bannerAdsEnabled" to config.bannerAdsEnabled,
+                        "aiGeneratorEnabled" to config.aiGeneratorEnabled,
+                        "freeTrialEnabled" to config.freeTrialEnabled,
+                        "maintenanceBannerEnabled" to config.maintenanceBannerEnabled,
+                        "announcementBannerText" to safeAnnouncement,
+                        "merchantUpiId" to safeUpi,
+                        "updatedByEmail" to safeUpdatedBy,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun loadAdminUsersAnalytics(): Result<AdminLiveAnalyticsState> {
+        val colPath = "users"
+        return try {
+            val user = auth.currentUser
+                ?: throw IllegalStateException("Admin must be signed in.")
+            require(AdminAccessPolicy.isVerifiedAdmin(user.email, user.isEmailVerified)) {
+                "केवल वेरीफाइड Admin Gmail (${AdminAccessPolicy.ADMIN_EMAIL}) ही लाइव Analytics देख सकता है।"
+            }
+            val snapshot = db.collection(colPath).limit(500).get().await()
+            val docs = snapshot.documents.mapNotNull { snap ->
+                snap.toObject(
+                    UserAccountDoc::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                )
+            }
+            val tierMap = SubscriptionPlanTier.entries.associateWith { 0 }.toMutableMap()
+            val langMap = mutableMapOf<String, Int>()
+            var paidCount = 0
+            var trialCount = 0
+            var freeCount = 0
+            var mandateCount = 0
+
+            docs.forEach { doc ->
+                val tier = SubscriptionPlanTier.fromId(doc.activeTierId)
+                tierMap[tier] = (tierMap[tier] ?: 0) + 1
+                when (tier) {
+                    SubscriptionPlanTier.FREE -> freeCount++
+                    SubscriptionPlanTier.TRIAL_297 -> {
+                        trialCount++
+                        paidCount++
+                    }
+                    else -> paidCount++
+                }
+                if (doc.mandateActive) mandateCount++
+                val langCode = doc.preferredLanguage.trim().ifBlank { "hi" }
+                langMap[langCode] = (langMap[langCode] ?: 0) + 1
+            }
+
+            Result.success(
+                AdminLiveAnalyticsState(
+                    isLoading = false,
+                    errorMessage = null,
+                    totalUsers = docs.size,
+                    paidUsers = paidCount,
+                    trialUsers = trialCount,
+                    freeUsers = freeCount,
+                    mandateActiveUsers = mandateCount,
+                    tierCounts = tierMap,
+                    languageUserCounts = langMap,
+                    lastRefreshedMillis = System.currentTimeMillis()
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, colPath)
             Result.failure(e)
         }
     }

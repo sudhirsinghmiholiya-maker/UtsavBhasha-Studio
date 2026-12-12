@@ -16,6 +16,13 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    // Bootstrapped Admin strictly gated by verified Admin Gmail
+    function isAdmin() {
+      return isSignedIn() &&
+             request.auth.token.email == 'sudhirsinghmiholiya@gmail.com' &&
+             request.auth.token.email_verified == true;
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -99,10 +106,22 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
-    // 1. User Account Document (PII & subscription status strictly owner-only)
+    function isValidGlobalAppConfig(data) {
+      return data.bannerAdsEnabled is bool &&
+             data.aiGeneratorEnabled is bool &&
+             data.freeTrialEnabled is bool &&
+             data.maintenanceBannerEnabled is bool &&
+             data.announcementBannerText is string && data.announcementBannerText.size() <= 240 &&
+             data.merchantUpiId is string && data.merchantUpiId.size() <= 120 &&
+             data.updatedByEmail is string && data.updatedByEmail == request.auth.token.email && data.updatedByEmail.size() <= 120 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // 1. User Account Document (PII & subscription status owner-only, plus verified admin analytics read)
     match /users/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
-      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
 
       allow create: if isSignedIn() &&
                        isValidId(userId) &&
@@ -218,6 +237,40 @@ service cloud.firestore {
 
         allow delete: if isSignedIn() && isValidId(userId) && isValidId(draftId) && isOwner(userId);
       }
+    }
+
+    // 4. Global App Config (Readable by signed-in users for live flags; writable ONLY by verified Admin Gmail)
+    match /app_config/{configId} {
+      allow get: if isSignedIn() && isValidId(configId) && configId == 'global';
+      allow list: if false;
+
+      allow create: if isAdmin() &&
+                       isValidId(configId) &&
+                       configId == 'global' &&
+                       incoming().keys().hasAll([
+                         'bannerAdsEnabled', 'aiGeneratorEnabled', 'freeTrialEnabled',
+                         'maintenanceBannerEnabled', 'announcementBannerText', 'merchantUpiId',
+                         'updatedByEmail', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'bannerAdsEnabled', 'aiGeneratorEnabled', 'freeTrialEnabled',
+                         'maintenanceBannerEnabled', 'announcementBannerText', 'merchantUpiId',
+                         'updatedByEmail', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidGlobalAppConfig(incoming());
+
+      allow update: if isAdmin() &&
+                       isValidId(configId) &&
+                       configId == 'global' &&
+                       isValidGlobalAppConfig(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'bannerAdsEnabled', 'aiGeneratorEnabled', 'freeTrialEnabled',
+                         'maintenanceBannerEnabled', 'announcementBannerText', 'merchantUpiId',
+                         'updatedByEmail', 'updatedAt'
+                       ]);
+
+      allow delete: if false;
     }
   }
 }

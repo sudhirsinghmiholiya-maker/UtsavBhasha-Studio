@@ -1,0 +1,619 @@
+package com.example.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.SettingsRemote
+import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.data.TemplateCatalog
+import com.example.model.AdminAccessPolicy
+import com.example.model.AdminGlobalConfigState
+import com.example.model.AdminLiveAnalyticsState
+import com.example.model.CompetitorSuperiorityCatalog
+import com.example.model.SubscriptionCatalog
+import com.example.model.SubscriptionPlanTier
+import com.example.ui.components.CompetitorFeatureMatrixCard
+import com.example.ui.components.OverallSuperiorityCard
+import com.example.ui.components.TwelveLanguageComparativeSection
+
+@Composable
+fun AdminDashboardScreen(
+    isSignedIn: Boolean,
+    accountEmail: String,
+    isEmailVerified: Boolean,
+    globalConfig: AdminGlobalConfigState,
+    liveAnalytics: AdminLiveAnalyticsState,
+    isSavingConfig: Boolean,
+    onRefreshAnalytics: () -> Unit,
+    onSaveGlobalConfig: (AdminGlobalConfigState) -> Unit,
+    onSignOutForAdminLogin: () -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    BackHandler { onBack() }
+
+    val isAdminVerified = isSignedIn && AdminAccessPolicy.isVerifiedAdmin(accountEmail, isEmailVerified)
+
+    LaunchedEffect(isAdminVerified) {
+        if (isAdminVerified && liveAnalytics.lastRefreshedMillis == 0L && !liveAnalytics.isLoading) {
+            onRefreshAnalytics()
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // Top Header with Back & Verified Badge
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.testTag("admin_back_button")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back from Admin Panel"
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Admin Control & Analytics",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "12 Indian Languages Superiority + Live Cloud Controls",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Icon(
+                imageVector = Icons.Default.AdminPanelSettings,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(28.dp)
+            )
+        }
+
+        if (!isAdminVerified) {
+            AdminLockedGateCard(
+                isSignedIn = isSignedIn,
+                currentEmail = accountEmail,
+                isEmailVerified = isEmailVerified,
+                onSwitchToAdminGmail = onSignOutForAdminLogin,
+                onBack = onBack
+            )
+            return@Column
+        }
+
+        // Verified Admin Gmail Security Strip
+        Surface(
+            color = Color(0xFFECFDF5),
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.5f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("admin_verified_banner")
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.VerifiedUser,
+                    contentDescription = "Admin Gmail Verified",
+                    tint = Color(0xFF15803D),
+                    modifier = Modifier.size(22.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Admin Gmail Verified ✓",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF065F46)
+                    )
+                    Text(
+                        text = accountEmail,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF047857)
+                    )
+                }
+                Surface(
+                    color = Color(0xFF15803D),
+                    shape = RoundedCornerShape(50)
+                ) {
+                    Text(
+                        text = "ADMIN",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+        }
+
+        var selectedTab by remember { mutableIntStateOf(0) }
+        TabRow(selectedTabIndex = selectedTab) {
+            Tab(
+                selected = selectedTab == 0,
+                onClick = { selectedTab = 0 },
+                text = { Text("12-Lang Analytics") },
+                icon = { Icon(Icons.Default.Analytics, contentDescription = null) },
+                modifier = Modifier.testTag("admin_tab_analytics")
+            )
+            Tab(
+                selected = selectedTab == 1,
+                onClick = { selectedTab = 1 },
+                text = { Text("App Controls") },
+                icon = { Icon(Icons.Default.SettingsRemote, contentDescription = null) },
+                modifier = Modifier.testTag("admin_tab_controls")
+            )
+        }
+
+        if (selectedTab == 0) {
+            LiveCloudAnalyticsCard(
+                liveAnalytics = liveAnalytics,
+                onRefresh = onRefreshAnalytics
+            )
+
+            val languageMetrics = remember {
+                CompetitorSuperiorityCatalog.twelveLanguageMetrics(
+                    totalTemplates = TemplateCatalog.allTemplates.size
+                )
+            }
+            val summary = remember(languageMetrics) {
+                CompetitorSuperiorityCatalog.summarize(languageMetrics)
+            }
+
+            OverallSuperiorityCard(summary = summary)
+
+            TwelveLanguageComparativeSection(
+                metrics = languageMetrics,
+                liveAnalytics = liveAnalytics
+            )
+
+            CompetitorFeatureMatrixCard()
+        } else {
+            AdminRemoteControlsPanel(
+                globalConfig = globalConfig,
+                isSaving = isSavingConfig,
+                onSave = onSaveGlobalConfig
+            )
+        }
+    }
+}
+
+@Composable
+private fun AdminLockedGateCard(
+    isSignedIn: Boolean,
+    currentEmail: String,
+    isEmailVerified: Boolean,
+    onSwitchToAdminGmail: () -> Unit,
+    onBack: () -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("admin_locked_gate_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Icon(
+                imageVector = Icons.Default.Lock,
+                contentDescription = "Admin access locked",
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(36.dp)
+            )
+            Text(
+                text = "Admin Panel लॉक है",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = when {
+                    !isSignedIn ->
+                        "Admin Panel खोलने के लिए वेरीफाइड Admin Gmail (${AdminAccessPolicy.ADMIN_EMAIL}) से साइन-इन करना ज़रूरी है।"
+                    !isEmailVerified ->
+                        "आपका Gmail ($currentEmail) अभी वेरीफाइड नहीं है। पहले Gmail वेरीफाई करें।"
+                    else ->
+                        "मौजूदा अकाउंट ($currentEmail) को Admin अनुमति नहीं है। कृपया ${AdminAccessPolicy.ADMIN_EMAIL} से Gmail वेरीफाइड लॉगिन करें।"
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Button(
+                onClick = onSwitchToAdminGmail,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("admin_gate_switch_account_button")
+            ) {
+                Text("Admin Gmail से साइन-इन करें", fontWeight = FontWeight.Bold)
+            }
+            OutlinedButton(
+                onClick = onBack,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+            ) {
+                Text("वापस जाएं")
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LiveCloudAnalyticsCard(
+    liveAnalytics: AdminLiveAnalyticsState,
+    onRefresh: () -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("admin_live_analytics_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Live Cloud Users Overview",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    val refreshedStr = if (liveAnalytics.lastRefreshedMillis > 0L) {
+                        "Updated: ${SubscriptionCatalog.formatDate(liveAnalytics.lastRefreshedMillis)}"
+                    } else {
+                        "Firestore से रीयल-टाइम यूज़र डेटा लोड करें"
+                    }
+                    Text(
+                        text = refreshedStr,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                OutlinedButton(
+                    onClick = onRefresh,
+                    enabled = !liveAnalytics.isLoading,
+                    modifier = Modifier.testTag("admin_refresh_analytics_button")
+                ) {
+                    if (liveAnalytics.isLoading) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = "Refresh analytics",
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Refresh")
+                }
+            }
+
+            if (!liveAnalytics.errorMessage.isNullOrBlank()) {
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = liveAnalytics.errorMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                KpiBox(title = "Total Users", value = "${liveAnalytics.totalUsers}", modifier = Modifier.weight(1f))
+                KpiBox(title = "Paid + Trial", value = "${liveAnalytics.paidUsers}", modifier = Modifier.weight(1f))
+                KpiBox(title = "AutoPay Active", value = "${liveAnalytics.mandateActiveUsers}", modifier = Modifier.weight(1f))
+            }
+
+            if (liveAnalytics.tierCounts.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    SubscriptionPlanTier.entries.forEach { tier ->
+                        val count = liveAnalytics.tierCounts[tier] ?: 0
+                        FilterChip(
+                            selected = count > 0,
+                            onClick = {},
+                            label = { Text("${tier.name}: $count") }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KpiBox(
+    title: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+        shape = RoundedCornerShape(12.dp),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.onSecondaryContainer
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer
+            )
+        }
+    }
+}
+
+@Composable
+private fun AdminRemoteControlsPanel(
+    globalConfig: AdminGlobalConfigState,
+    isSaving: Boolean,
+    onSave: (AdminGlobalConfigState) -> Unit
+) {
+    var bannerAdsEnabled by remember(globalConfig) { mutableStateOf(globalConfig.bannerAdsEnabled) }
+    var aiGeneratorEnabled by remember(globalConfig) { mutableStateOf(globalConfig.aiGeneratorEnabled) }
+    var freeTrialEnabled by remember(globalConfig) { mutableStateOf(globalConfig.freeTrialEnabled) }
+    var maintenanceBannerEnabled by remember(globalConfig) { mutableStateOf(globalConfig.maintenanceBannerEnabled) }
+    var announcementBannerText by remember(globalConfig) { mutableStateOf(globalConfig.announcementBannerText) }
+    var merchantUpiId by remember(globalConfig) { mutableStateOf(globalConfig.merchantUpiId) }
+
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("admin_remote_controls_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Live App Controls (No APK Update Needed)",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "यहाँ से किए गए बदलाव तुरंत सभी यूज़र्स के ऐप में लागू होंगे।",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            ControlSwitchRow(
+                title = "Banner Ads Enable (बॉटम बैनर ऐड)",
+                subtitle = "Free और Starter मोड में बॉटम बैनर ऐड दिखाएं या रोकें",
+                checked = bannerAdsEnabled,
+                onCheckedChange = { bannerAdsEnabled = it },
+                tag = "admin_toggle_banner_ads"
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+
+            ControlSwitchRow(
+                title = "AI Poster & Caption Generator",
+                subtitle = "Editor में AI टेक्स्ट और कैप्शन जनरेटर चालू/बंद करें",
+                checked = aiGeneratorEnabled,
+                onCheckedChange = { aiGeneratorEnabled = it },
+                tag = "admin_toggle_ai_generator"
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+
+            ControlSwitchRow(
+                title = "5-Day Trial Offer (₹99 / $2.99)",
+                subtitle = "Pricing स्क्रीन पर 5-दिन का ट्रायल प्लान दिखाएं या छिपाएं",
+                checked = freeTrialEnabled,
+                onCheckedChange = { freeTrialEnabled = it },
+                tag = "admin_toggle_free_trial"
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+
+            ControlSwitchRow(
+                title = "Home Notice / Festival Announcement",
+                subtitle = "होम स्क्रीन के ऊपर लाइव सूचना बैनर दिखाएं",
+                checked = maintenanceBannerEnabled,
+                onCheckedChange = { maintenanceBannerEnabled = it },
+                tag = "admin_toggle_announcement_banner"
+            )
+
+            OutlinedTextField(
+                value = announcementBannerText,
+                onValueChange = { announcementBannerText = it.take(240) },
+                label = { Text("लाइव सूचना संदेश (Max 240 chars)") },
+                placeholder = { Text("जैसे: दिवाली स्पेशल • 83 टेम्पलेट व AI कैप्शन लाइव!") },
+                leadingIcon = { Icon(Icons.Default.Campaign, contentDescription = null) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("admin_announcement_input")
+            )
+
+            OutlinedTextField(
+                value = merchantUpiId,
+                onValueChange = { merchantUpiId = it.take(120) },
+                label = { Text("Merchant UPI / Payment Label Override (Optional)") },
+                placeholder = { Text("जैसे: sudhir@upi या Dodo Payments") },
+                leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null) },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("admin_merchant_upi_input")
+            )
+
+            if (globalConfig.updatedByEmail.isNotBlank()) {
+                Text(
+                    text = "Last published by ${globalConfig.updatedByEmail} (${SubscriptionCatalog.formatDate(globalConfig.updatedAtMillis)})",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Button(
+                onClick = {
+                    onSave(
+                        globalConfig.copy(
+                            bannerAdsEnabled = bannerAdsEnabled,
+                            aiGeneratorEnabled = aiGeneratorEnabled,
+                            freeTrialEnabled = freeTrialEnabled,
+                            maintenanceBannerEnabled = maintenanceBannerEnabled,
+                            announcementBannerText = announcementBannerText.trim(),
+                            merchantUpiId = merchantUpiId.trim()
+                        )
+                    )
+                },
+                enabled = !isSaving,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("admin_save_config_button")
+            ) {
+                if (isSaving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Default.Save,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("बदलाव क्लाउड में सेव करें", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ControlSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    tag: String
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.testTag(tag)
+        )
+    }
+}

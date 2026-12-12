@@ -13,6 +13,7 @@ import com.example.model.BillingCycle
 import com.example.model.BrandLogoPlaceholderIcon
 import com.example.model.BrandKitProfile
 import com.example.model.MerchantUpiConfig
+import com.example.model.ParticleDensity
 import com.example.model.PhotoCropMode
 import com.example.model.PhotoShapeMode
 import com.example.model.PosterAspectRatio
@@ -21,11 +22,13 @@ import com.example.model.PosterBackdropStyle
 import com.example.model.PosterDraft
 import com.example.model.PosterFontStyle
 import com.example.model.PosterTextScale
+import com.example.model.ReelMusicTrack
 import com.example.model.SavedPosterDraft
 import com.example.model.ShopBusinessType
 import com.example.model.SubscriptionCatalog
 import com.example.model.SubscriptionPlanTier
 import com.example.model.TemplateCategory
+import com.example.model.VoiceOverMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
@@ -263,6 +266,17 @@ class StudioPreferencesRepository(private val context: Context) {
         return updated
     }
 
+    suspend fun applyReferralBonus(days: Int = 3): ActiveSubscriptionState {
+        var updated = ActiveSubscriptionState()
+        context.studioDataStore.edit { prefs ->
+            val current = decodeSubscription(prefs[Keys.SUBSCRIPTION_JSON])
+            updated = SubscriptionCatalog.activateReferralBonus(current, days)
+            prefs[Keys.SUBSCRIPTION_JSON] = encodeSubscription(updated)
+            prefs[Keys.PRO_UNLOCKED] = true
+        }
+        return updated
+    }
+
     suspend fun setWelcomeSoundEnabled(enabled: Boolean) {
         context.studioDataStore.edit { it[Keys.WELCOME_SOUND_ENABLED] = enabled }
     }
@@ -362,6 +376,8 @@ class StudioPreferencesRepository(private val context: Context) {
             put("renewalTier", state.renewalTier.id)
             put("renewalCycle", state.renewalCycle.id)
             put("renewalAmountInr", state.renewalAmountInr)
+            put("referralBonusExpiryMillis", state.referralBonusExpiryMillis)
+            put("referralSharesCount", state.referralSharesCount)
         }.toString()
 
         fun decodeSubscription(raw: String?): ActiveSubscriptionState {
@@ -402,7 +418,9 @@ class StudioPreferencesRepository(private val context: Context) {
                     autoVerified = obj.optBoolean("autoVerified", tier != SubscriptionPlanTier.FREE),
                     renewalTier = renewalTier,
                     renewalCycle = renewalCycle,
-                    renewalAmountInr = renewalAmount
+                    renewalAmountInr = renewalAmount,
+                    referralBonusExpiryMillis = obj.optLong("referralBonusExpiryMillis", 0L),
+                    referralSharesCount = obj.optInt("referralSharesCount", 0)
                 )
             }.getOrDefault(ActiveSubscriptionState())
         }
@@ -498,6 +516,15 @@ class StudioPreferencesRepository(private val context: Context) {
                     put("qrOffsetY", d.qrOffsetY.toDouble())
                     put("qrScale", d.qrScale.toDouble())
                     put("animationStyle", d.animationStyle.id)
+                    put("particleDensity", d.particleDensity.id)
+                    put("reelMusicTrack", d.reelMusicTrack.id)
+                    put("customMusicUri", d.customMusicUri ?: "")
+                    put("customMusicName", d.customMusicName ?: "")
+                    put("voiceOverMode", d.voiceOverMode.id)
+                    put("voiceOverUri", d.voiceOverUri ?: "")
+                    put("voiceOverName", d.voiceOverName ?: "")
+                    put("voiceOverScript", d.voiceOverScript)
+                    put("musicVolume", d.musicVolume.toDouble())
                     put("themeId", d.themeId)
                     put("fontStyle", d.fontStyle.id)
                     put("backdropStyle", d.backdropStyle.id)
@@ -514,6 +541,10 @@ class StudioPreferencesRepository(private val context: Context) {
                     put("offerStamp", d.offerStamp)
                     put("textScale", d.textScale.id)
                     put("ctaBannerText", d.ctaBannerText)
+                    put("recipientCustomerName", d.recipientCustomerName)
+                    put("originalPriceStrike", d.originalPriceStrike)
+                    put("offerPrice", d.offerPrice)
+                    put("discountTag", d.discountTag)
                 }
                 array.put(
                     JSONObject().apply {
@@ -564,6 +595,15 @@ class StudioPreferencesRepository(private val context: Context) {
                             qrContent = d.optString("qrContent", ""),
                             qrLabel = d.optString("qrLabel", "Scan Me"),
                             animationStyle = PosterAnimationStyle.fromId(d.optString("animationStyle", PosterAnimationStyle.NONE.id)),
+                            particleDensity = ParticleDensity.fromId(d.optString("particleDensity", ParticleDensity.FESTIVE.id)),
+                            reelMusicTrack = ReelMusicTrack.fromId(d.optString("reelMusicTrack", ReelMusicTrack.NONE.id)),
+                            customMusicUri = d.optString("customMusicUri", "").takeIf { it.isNotBlank() },
+                            customMusicName = d.optString("customMusicName", "").takeIf { it.isNotBlank() },
+                            voiceOverMode = VoiceOverMode.fromId(d.optString("voiceOverMode", VoiceOverMode.NONE.id)),
+                            voiceOverUri = d.optString("voiceOverUri", "").takeIf { it.isNotBlank() },
+                            voiceOverName = d.optString("voiceOverName", "").takeIf { it.isNotBlank() },
+                            voiceOverScript = d.optString("voiceOverScript", ""),
+                            musicVolume = d.optDouble("musicVolume", 0.72).toFloat().coerceIn(0f, 1f),
                             themeId = d.optString("themeId", "kumkum_gold"),
                             fontStyle = PosterFontStyle.entries.firstOrNull { it.id == fontId }
                                 ?: PosterFontStyle.CLASSIC,
@@ -583,7 +623,11 @@ class StudioPreferencesRepository(private val context: Context) {
                             offerStamp = d.optString("offerStamp", ""),
                             textScale = PosterTextScale.entries.firstOrNull { it.id == textScaleId }
                                 ?: PosterTextScale.STANDARD,
-                            ctaBannerText = d.optString("ctaBannerText", "")
+                            ctaBannerText = d.optString("ctaBannerText", ""),
+                            recipientCustomerName = d.optString("recipientCustomerName", ""),
+                            originalPriceStrike = d.optString("originalPriceStrike", ""),
+                            offerPrice = d.optString("offerPrice", ""),
+                            discountTag = d.optString("discountTag", "")
                         ).clampedWithTransforms(
                             photoX = d.optDouble("photoOffsetX", 0.0).toFloat(),
                             photoY = d.optDouble("photoOffsetY", 0.0).toFloat(),

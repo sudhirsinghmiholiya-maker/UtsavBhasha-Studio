@@ -835,17 +835,17 @@ class ExampleUnitTest {
     @Test
     fun `OccasionReminderScheduler rotates curated invitation birthday festival and shop reminders`() {
         val seenIds = mutableSetOf<Int>()
-        for (idx in 0..3) {
+        for (idx in 0..5) {
             val copy = com.example.billing.OccasionReminderScheduler.pickReminderMessage(idx)
             assertTrue(copy.title.isNotBlank())
             assertTrue(copy.body.isNotBlank())
             assertEquals(copy.templateId, TemplateCatalog.findById(copy.templateId).id)
             seenIds.add(copy.id)
         }
-        assertEquals(4, seenIds.size)
+        assertEquals(6, seenIds.size)
         assertEquals(
             com.example.billing.OccasionReminderScheduler.pickReminderMessage(0),
-            com.example.billing.OccasionReminderScheduler.pickReminderMessage(4)
+            com.example.billing.OccasionReminderScheduler.pickReminderMessage(6)
         )
     }
 

@@ -181,17 +181,24 @@ data class ActiveSubscriptionState(
     val autoVerified: Boolean = false,
     val renewalTier: SubscriptionPlanTier = SubscriptionCatalog.defaultRenewalTierFor(activeTier),
     val renewalCycle: BillingCycle = BillingCycle.THREE_MONTHS,
-    val renewalAmountInr: Int = SubscriptionCatalog.defaultRenewalAmountFor(activeTier)
+    val renewalAmountInr: Int = SubscriptionCatalog.defaultRenewalAmountFor(activeTier),
+    val referralBonusExpiryMillis: Long = 0L,
+    val referralSharesCount: Int = 0
 ) {
+    fun isReferralProActive(nowMillis: Long = System.currentTimeMillis()): Boolean =
+        referralBonusExpiryMillis > 0L && nowMillis <= referralBonusExpiryMillis
+
     fun isProAccessActive(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        if (isReferralProActive(nowMillis)) return true
         if (activeTier == SubscriptionPlanTier.FREE) return false
         return currentPeriodEndMillis == 0L || nowMillis <= currentPeriodEndMillis
     }
 
     fun isAdFreeActive(nowMillis: Long = System.currentTimeMillis()): Boolean =
-        (activeTier == SubscriptionPlanTier.STANDARD ||
-            activeTier == SubscriptionPlanTier.PRO_BUNDLE ||
-            activeTier == SubscriptionPlanTier.TRIAL_297) && isProAccessActive(nowMillis)
+        isReferralProActive(nowMillis) ||
+            ((activeTier == SubscriptionPlanTier.STANDARD ||
+                activeTier == SubscriptionPlanTier.PRO_BUNDLE ||
+                activeTier == SubscriptionPlanTier.TRIAL_297) && isProAccessActive(nowMillis))
 
     fun hasMultiBrandSwitcherAccess(nowMillis: Long = System.currentTimeMillis()): Boolean =
         (activeTier == SubscriptionPlanTier.STANDARD ||
@@ -219,6 +226,16 @@ data class ActiveSubscriptionState(
 object SubscriptionCatalog {
 
     private const val DAY_MILLIS = 24L * 60L * 60L * 1000L
+
+    fun activateReferralBonus(current: ActiveSubscriptionState, days: Int = 3): ActiveSubscriptionState {
+        val now = System.currentTimeMillis()
+        val bonusDuration = days * DAY_MILLIS
+        val newExpiry = maxOf(now, current.referralBonusExpiryMillis) + bonusDuration
+        return current.copy(
+            referralBonusExpiryMillis = newExpiry,
+            referralSharesCount = current.referralSharesCount + 1
+        )
+    }
 
     fun defaultRenewalTierFor(tier: SubscriptionPlanTier): SubscriptionPlanTier = when (tier) {
         SubscriptionPlanTier.FREE -> SubscriptionPlanTier.FREE

@@ -248,15 +248,41 @@ object PosterBitmapRenderer {
             val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = theme.accentColor.toArgb()
                 style = Paint.Style.STROKE
-                strokeWidth = 6f * scale
+                strokeWidth = if (draft.photoShapeMode == PhotoShapeMode.GOLDEN_ROUND || draft.photoShapeMode == PhotoShapeMode.GOLDEN_ORNAMENTAL) {
+                    10f * scale
+                } else {
+                    6f * scale
+                }
+            }
+
+            val isGolden = draft.photoShapeMode == PhotoShapeMode.GOLDEN_ROUND ||
+                draft.photoShapeMode == PhotoShapeMode.GOLDEN_ORNAMENTAL
+            if (isGolden) {
+                haloPaint.color = 0xFFF59E0B.toInt()
             }
 
             if (hasCutoutBgRemoved) {
-                // Transparent cutout subject floats cleanly onto the poster without an opaque box
+                // Transparent cutout subject with optional golden halo ring
+                if (isGolden) {
+                    val goldBacking = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = 0x33FEF08A.toInt()
+                        style = Paint.Style.FILL
+                    }
+                    canvas.drawOval(targetRect, goldBacking)
+                    canvas.drawOval(targetRect, haloPaint)
+                }
                 drawBitmapWithMode(canvas, userPhoto, targetRect, PhotoCropMode.FIT_INSIDE)
+                if (draft.photoShapeMode == PhotoShapeMode.GOLDEN_ORNAMENTAL) {
+                    val crownPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        textSize = 34f * scale
+                        textAlign = Paint.Align.CENTER
+                    }
+                    canvas.drawText("👑", targetRect.centerX(), targetRect.top - 6f * scale, crownPaint)
+                }
             } else {
+                val isCircleOrGolden = draft.photoShapeMode == PhotoShapeMode.CIRCLE || isGolden
                 val clipPath = Path().apply {
-                    if (draft.photoShapeMode == PhotoShapeMode.CIRCLE) {
+                    if (isCircleOrGolden) {
                         addOval(targetRect, Path.Direction.CW)
                     } else {
                         addRoundRect(targetRect, 28f * scale, 28f * scale, Path.Direction.CW)
@@ -273,10 +299,18 @@ object PosterBitmapRenderer {
                 drawBitmapWithMode(canvas, userPhoto, targetRect, draft.photoCropMode)
                 canvas.restore()
 
-                if (draft.photoShapeMode == PhotoShapeMode.CIRCLE) {
+                if (isCircleOrGolden) {
                     canvas.drawOval(targetRect, haloPaint)
                 } else {
                     canvas.drawRoundRect(targetRect, 28f * scale, 28f * scale, haloPaint)
+                }
+
+                if (draft.photoShapeMode == PhotoShapeMode.GOLDEN_ORNAMENTAL) {
+                    val crownPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        textSize = 34f * scale
+                        textAlign = Paint.Align.CENTER
+                    }
+                    canvas.drawText("👑", targetRect.centerX(), targetRect.top - 6f * scale, crownPaint)
                 }
             }
             userPhoto.recycle()
@@ -359,7 +393,37 @@ object PosterBitmapRenderer {
         val ctaExtraReserve = if (draft.ctaBannerText.isNotBlank()) 64f * scale else 0f
         val maxContentBottom = height - footerHeight - footerBottomMargin - ctaExtraReserve - 20f * scale
 
-        // 6. Main Title
+        // 6. Main Title (with optional personalized customer name ribbon)
+        if (draft.recipientCustomerName.isNotBlank()) {
+            val recipientText = "✨ प्रिय ${draft.recipientCustomerName} जी ✨"
+            val recipientPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = theme.accentColor.toArgb()
+                textSize = 34f * scale * textScaleMult
+                typeface = boldTypeface
+                textAlign = Paint.Align.CENTER
+            }
+            val textW = recipientPaint.measureText(recipientText)
+            val pillRect = RectF(
+                (width - textW) / 2f - 24f * scale,
+                cursorY,
+                (width + textW) / 2f + 24f * scale,
+                cursorY + 46f * scale
+            )
+            val pillBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = theme.accentColor.toArgb()
+                alpha = 50
+            }
+            val pillStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = theme.accentColor.toArgb()
+                style = Paint.Style.STROKE
+                strokeWidth = 2.5f * scale
+            }
+            canvas.drawRoundRect(pillRect, 23f * scale, 23f * scale, pillBg)
+            canvas.drawRoundRect(pillRect, 23f * scale, 23f * scale, pillStroke)
+            canvas.drawText(recipientText, width / 2f, cursorY + 34f * scale, recipientPaint)
+            cursorY += 56f * scale
+        }
+
         val baseTitleSize = when {
             isWideBanner && hasVisualLogoSlot -> 50f
             isWideBanner -> 58f
@@ -417,6 +481,39 @@ object PosterBitmapRenderer {
         canvas.translate(contentSideMargin.toFloat(), cursorY)
         msgLayout.draw(canvas)
         canvas.restore()
+        cursorY += msgLayout.height + 12f * scale
+
+        // 7a. Promotional Retail Price Offer Badge
+        if (draft.hasPriceOffer()) {
+            val priceTagText = draft.formattedPriceTag()
+            if (priceTagText.isNotBlank()) {
+                val badgePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0xFFFEF08A.toInt()
+                    textSize = 36f * scale
+                    typeface = boldTypeface
+                    textAlign = Paint.Align.CENTER
+                }
+                val badgeW = badgePaint.measureText(priceTagText)
+                val badgeRect = RectF(
+                    (width - badgeW) / 2f - 28f * scale,
+                    cursorY,
+                    (width + badgeW) / 2f + 28f * scale,
+                    cursorY + 54f * scale
+                )
+                val badgeBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0xFFDC2626.toInt()
+                }
+                val badgeBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0xFFFDE047.toInt()
+                    style = Paint.Style.STROKE
+                    strokeWidth = 3f * scale
+                }
+                canvas.drawRoundRect(badgeRect, 14f * scale, 14f * scale, badgeBg)
+                canvas.drawRoundRect(badgeRect, 14f * scale, 14f * scale, badgeBorder)
+                canvas.drawText(priceTagText, width / 2f, cursorY + 39f * scale, badgePaint)
+                cursorY += 66f * scale
+            }
+        }
 
         // 7b. Optional CTA Ribbon right above Footer
         val footerTopY = height - footerBottomMargin - footerHeight

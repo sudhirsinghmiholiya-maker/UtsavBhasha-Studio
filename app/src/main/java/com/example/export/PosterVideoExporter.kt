@@ -21,9 +21,13 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
+import com.example.media.ReelAudioEngine
+import com.example.model.ParticleDensity
 import com.example.model.PosterAnimationStyle
 import com.example.model.PosterDraft
+import com.example.model.ReelMusicTrack
 import com.example.model.StudioLanguage
+import com.example.model.VoiceOverMode
 import java.io.File
 import java.io.FileInputStream
 import kotlin.math.PI
@@ -37,7 +41,8 @@ data class VideoExportOutcome(
     val galleryPath: String,
     val shareCacheFile: File,
     val widthPx: Int,
-    val heightPx: Int
+    val heightPx: Int,
+    val hasAudio: Boolean = false
 )
 
 /**
@@ -52,7 +57,7 @@ object PosterVideoExporter {
     private const val TOTAL_FRAMES = FPS * DURATION_SECONDS
     private const val BIT_RATE = 5_500_000
 
-    fun exportAnimatedReel(
+    suspend fun exportAnimatedReel(
         context: Context,
         draft: PosterDraft,
         language: StudioLanguage
@@ -62,7 +67,7 @@ object PosterVideoExporter {
             draft.resolvedHeightPx()
         )
         val effectiveStyle = if (draft.animationStyle == PosterAnimationStyle.NONE) {
-            PosterAnimationStyle.FESTIVE_SPARKLE
+            PosterAnimationStyle.FESTIVE_PARTICLES_SPARKLE
         } else {
             draft.animationStyle
         }
@@ -80,23 +85,54 @@ object PosterVideoExporter {
             targetHeight = videoH
         )
 
+        val wantsAudio = draft.reelMusicTrack != ReelMusicTrack.NONE ||
+            draft.voiceOverMode != VoiceOverMode.NONE
+        val mixedAudioPcm = if (wantsAudio) {
+            ReelAudioEngine.resolveReelMixedAudioPcm(context, draft, language)
+        } else {
+            null
+        }
+
         val shareDir = File(context.cacheDir, "shared_posters").apply { mkdirs() }
         pruneOldVideos(shareDir, keepLatest = 3)
-        val outFile = File(shareDir, "utsav_reel_${System.currentTimeMillis()}.mp4")
+        val ts = System.currentTimeMillis()
+        val outFile = File(shareDir, "utsav_reel_${ts}.mp4")
+        val videoEncodeFile = if (mixedAudioPcm != null) {
+            File(shareDir, "tmp_video_${ts}.mp4")
+        } else {
+            outFile
+        }
 
+        var hasAudioTrack = false
         try {
             encodeBitmapSequenceToMp4(
                 baseBitmap = baseBitmap,
                 style = effectiveStyle,
+                particleDensity = draft.particleDensity,
                 accentColorArgb = draft.effectiveTheme().accentColor.value.toInt(),
                 bgColorArgb = draft.effectiveTheme().gradientStart.value.toInt(),
                 width = videoW,
                 height = videoH,
-                outFile = outFile
+                outFile = videoEncodeFile
             )
+            if (mixedAudioPcm != null) {
+                hasAudioTrack = ReelAudioMuxer.muxAudioIntoVideo(
+                    videoOnlyMp4 = videoEncodeFile,
+                    mixedPcm = mixedAudioPcm,
+                    finalOutMp4 = outFile
+                )
+                if (!hasAudioTrack || !outFile.exists() || outFile.length() <= 0L) {
+                    videoEncodeFile.copyTo(outFile, overwrite = true)
+                    hasAudioTrack = false
+                }
+                runCatching { videoEncodeFile.delete() }
+            }
         } finally {
             if (!baseBitmap.isRecycled) {
                 baseBitmap.recycle()
+            }
+            if (videoEncodeFile != outFile) {
+                runCatching { videoEncodeFile.delete() }
             }
         }
 
@@ -110,7 +146,8 @@ object PosterVideoExporter {
             galleryPath = galleryPath,
             shareCacheFile = outFile,
             widthPx = videoW,
-            heightPx = videoH
+            heightPx = videoH,
+            hasAudio = hasAudioTrack
         )
     }
 
@@ -130,6 +167,7 @@ object PosterVideoExporter {
     private fun encodeBitmapSequenceToMp4(
         baseBitmap: Bitmap,
         style: PosterAnimationStyle,
+        particleDensity: ParticleDensity,
         accentColorArgb: Int,
         bgColorArgb: Int,
         width: Int,
@@ -168,6 +206,7 @@ object PosterVideoExporter {
                         canvas = canvas,
                         baseBitmap = baseBitmap,
                         style = style,
+                        particleDensity = particleDensity,
                         progress = progress,
                         width = width.toFloat(),
                         height = height.toFloat(),
@@ -272,12 +311,30 @@ object PosterVideoExporter {
         width: Float,
         height: Float,
         accentColorArgb: Int,
-        bgColorArgb: Int
+        bgColorArgb: Int,
+        particleDensity: ParticleDensity = ParticleDensity.FESTIVE
     ) {
         canvas.drawColor(bgColorArgb)
         val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
         when (style) {
+            PosterAnimationStyle.FESTIVE_PARTICLES_SPARKLE -> {
+                canvas.drawBitmap(
+                    baseBitmap,
+                    Rect(0, 0, baseBitmap.width, baseBitmap.height),
+                    RectF(0f, 0f, width, height),
+                    bmpPaint
+                )
+                drawParticlesAndSparkles(
+                    canvas = canvas,
+                    progress = progress,
+                    width = width,
+                    height = height,
+                    accentColorArgb = accentColorArgb,
+                    densityMultiplier = particleDensity.multiplier
+                )
+            }
+
             PosterAnimationStyle.SLIDE_REVEAL -> {
                 val intro = (progress / 0.25f).coerceIn(0f, 1f)
                 val eased = 1f - (1f - intro) * (1f - intro)
@@ -290,7 +347,14 @@ object PosterVideoExporter {
                     postTranslate(0f, offsetY)
                 }
                 canvas.drawBitmap(baseBitmap, matrix, bmpPaint)
-                drawSparkles(canvas, progress, width, height, accentColorArgb, count = 16)
+                drawSparkles(
+                    canvas,
+                    progress,
+                    width,
+                    height,
+                    accentColorArgb,
+                    count = (16 * particleDensity.multiplier).roundToInt().coerceIn(10, 32)
+                )
             }
 
             PosterAnimationStyle.ZOOM_GLOW -> {
@@ -329,7 +393,77 @@ object PosterVideoExporter {
                     RectF(0f, 0f, width, height),
                     bmpPaint
                 )
-                drawSparkles(canvas, progress, width, height, accentColorArgb, count = 24)
+                drawSparkles(
+                    canvas,
+                    progress,
+                    width,
+                    height,
+                    accentColorArgb,
+                    count = (24 * particleDensity.multiplier).roundToInt().coerceIn(14, 42)
+                )
+            }
+        }
+    }
+
+    private fun drawParticlesAndSparkles(
+        canvas: Canvas,
+        progress: Float,
+        width: Float,
+        height: Float,
+        accentColorArgb: Int,
+        densityMultiplier: Float
+    ) {
+        val minDim = min(width, height)
+        val palette = intArrayOf(
+            accentColorArgb,
+            0xFFFDE047.toInt(),
+            0xFFFFEDD5.toInt(),
+            0xFFFB923C.toInt()
+        )
+        val emberCount = (28 * densityMultiplier).roundToInt().coerceIn(16, 48)
+        val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val corePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+        // 1. Floating golden/diya ember particles with soft halo
+        for (i in 0 until emberCount) {
+            val seedX = ((i * 59 + 17) % 94 + 3) / 100f
+            val baseY = ((i * 37 + 13) % 96 + 2) / 100f
+            val speed = 0.28f + (i % 4) * 0.08f
+            val y = ((baseY - progress * speed + 1f) % 1f) * height
+            val drift = sin((progress * 2f * PI + i * 0.8f).toFloat()) * minDim * 0.028f
+            val x = seedX * width + drift
+            val pulse = 0.45f + 0.55f * sin((progress * 4f * PI + i).toFloat()).coerceIn(0f, 1f)
+            val coreR = minDim * (0.0045f + (i % 3) * 0.0022f)
+            val color = palette[i % palette.size]
+
+            glowPaint.color = color
+            glowPaint.alpha = (55 * pulse).toInt().coerceIn(18, 95)
+            canvas.drawCircle(x, y, coreR * 2.8f, glowPaint)
+
+            corePaint.color = color
+            corePaint.alpha = (160 + 90 * pulse).toInt().coerceIn(120, 255)
+            canvas.drawCircle(x, y, coreR, corePaint)
+        }
+
+        // 2. Twinkling 8-point & 4-point star sparkles
+        val starCount = (18 * densityMultiplier).roundToInt().coerceIn(10, 30)
+        val starPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        for (i in 0 until starCount) {
+            val x = ((i * 83 + 29) % 90 + 5) / 100f * width
+            val y = ((i * 47 + 19) % 88 + 6) / 100f * height
+            val phase = (progress * 2.5f + i * 0.19f) % 1f
+            val twinkle = sin(phase * PI).toFloat().coerceIn(0f, 1f)
+            if (twinkle > 0.15f) {
+                val radius = minDim * (0.010f + 0.014f * twinkle)
+                starPaint.color = if (i % 3 == 0) 0xFFFFFFFF.toInt() else accentColorArgb
+                starPaint.alpha = (80 + 175 * twinkle).toInt().coerceIn(0, 255)
+                starPaint.strokeWidth = max(1.6f, radius * 0.16f)
+                canvas.drawLine(x - radius, y, x + radius, y, starPaint)
+                canvas.drawLine(x, y - radius, x, y + radius, starPaint)
+                val diag = radius * 0.58f
+                canvas.drawLine(x - diag, y - diag, x + diag, y + diag, starPaint)
+                canvas.drawLine(x - diag, y + diag, x + diag, y - diag, starPaint)
+                canvas.drawCircle(x, y, radius * 0.24f, starPaint)
             }
         }
     }

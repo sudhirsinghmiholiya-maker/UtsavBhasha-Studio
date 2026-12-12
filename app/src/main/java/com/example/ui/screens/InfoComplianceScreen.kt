@@ -23,6 +23,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.ContentCopy
@@ -94,10 +96,13 @@ fun InfoComplianceScreen(
     isSignedIn: Boolean = false,
     isEmailVerified: Boolean = true,
     isEmailPasswordUser: Boolean = false,
+    isAdminVerified: Boolean = false,
+    freeTrialEnabled: Boolean = true,
     cloudSyncError: String? = null,
     onSaveCloudProfile: (displayName: String, phoneNumber: String, shopName: String, address: String) -> Unit = { _, _, _, _ -> },
     onSignInClick: () -> Unit = {},
     onSignOut: () -> Unit = {},
+    onOpenAdminPanel: () -> Unit = {},
     onSelectBillingCycle: (BillingCycle) -> Unit,
     onSelectPricingRegion: (PricingRegion) -> Unit = {},
     onActivatePlanImmediate: (SubscriptionPlanTier, BillingCycle, PricingRegion) -> Unit,
@@ -106,6 +111,8 @@ fun InfoComplianceScreen(
     onReplayWelcomeSound: () -> Unit = {},
     onToggleOccasionReminders: (Boolean) -> Unit = {},
     onTestOccasionReminder: () -> Unit = {},
+    onTestTwoDayFestivalAlert: () -> Unit = {},
+    onShareReferralForPro: () -> Unit = {},
     onOpenLanguageSheet: () -> Unit,
     onOpenBrandKitScreen: () -> Unit,
     onOpenComplianceDoc: (ComplianceDocType?) -> Unit,
@@ -337,6 +344,28 @@ fun InfoComplianceScreen(
             }
         }
 
+        if (isAdminVerified) {
+            ComplianceRowCard(
+                icon = Icons.Default.AdminPanelSettings,
+                title = "Admin Control & 12-Language Analytics",
+                subtitle = "Verified Gmail Admin ($accountEmail) • Banner Ads, AI Controls & Competitor Metrics",
+                tag = "open_admin_panel_row",
+                onClick = onOpenAdminPanel
+            )
+        }
+
+        ComplianceRowCard(
+            icon = Icons.Default.CardGiftcard,
+            title = if (activeSubscription.isReferralProActive()) {
+                "🎁 Referral Pro सक्रिय है (${activeSubscription.referralSharesCount} शेयर)"
+            } else {
+                "🎁 1 दोस्त को शेयर करें और 3 दिन मुफ्त Pro पाएं"
+            },
+            subtitle = "बिना वॉटरमार्क के HD पोस्टर और 30fps रील्स बनाने के लिए WhatsApp पर शेयर करें",
+            tag = "info_referral_pro_row",
+            onClick = onShareReferralForPro
+        )
+
         // 1. Active Plan & Subscription Status Card
         ActiveSubscriptionStatusCard(
             selectedLanguage = selectedLanguage,
@@ -353,6 +382,7 @@ fun InfoComplianceScreen(
             selectedBillingCycle = selectedBillingCycle,
             selectedLanguage = selectedLanguage,
             selectedPricingRegion = detectedRegion,
+            freeTrialEnabled = freeTrialEnabled,
             onSelectPricingRegion = onSelectPricingRegion,
             onSelectBillingCycle = onSelectBillingCycle,
             onActivatePlanImmediate = onActivatePlanImmediate
@@ -459,10 +489,20 @@ fun InfoComplianceScreen(
                     onClick = onTestOccasionReminder,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(44.dp)
+                        .height(48.dp)
                         .testTag("test_occasion_reminder_button")
                 ) {
                     Text("🔔 सैंपल रिमाइंडर सूचना देखें", fontWeight = FontWeight.SemiBold)
+                }
+
+                OutlinedButton(
+                    onClick = onTestTwoDayFestivalAlert,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("test_two_day_festival_alert_button")
+                ) {
+                    Text("⏰ 2 दिन पहले का त्योहार अलर्ट टेस्ट करें", fontWeight = FontWeight.SemiBold)
                 }
             }
         }

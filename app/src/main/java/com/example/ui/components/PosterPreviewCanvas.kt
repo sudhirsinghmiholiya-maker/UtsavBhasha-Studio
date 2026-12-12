@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
@@ -294,11 +295,26 @@ fun PosterPreviewCanvas(
                         val hasCutoutBgRemoved = !draft.photoRemovedBgUri.isNullOrBlank()
                         val hasVisualLogoSlot = !activePhotoUri.isNullOrBlank() || draft.logoPlaceholderIcon != null
                         if (!activePhotoUri.isNullOrBlank()) {
-                            val photoShape = if (draft.photoShapeMode == PhotoShapeMode.CIRCLE) {
+                            val isCircleOrGolden = draft.photoShapeMode == PhotoShapeMode.CIRCLE ||
+                                draft.photoShapeMode == PhotoShapeMode.GOLDEN_ROUND ||
+                                draft.photoShapeMode == PhotoShapeMode.GOLDEN_ORNAMENTAL
+                            val photoShape = if (isCircleOrGolden) {
                                 CircleShape
                             } else {
                                 RoundedCornerShape((12 * scale).dp)
                             }
+                            val isGolden = draft.photoShapeMode == PhotoShapeMode.GOLDEN_ROUND ||
+                                draft.photoShapeMode == PhotoShapeMode.GOLDEN_ORNAMENTAL
+                            val isOrnamental = draft.photoShapeMode == PhotoShapeMode.GOLDEN_ORNAMENTAL
+                            val goldBrush = Brush.sweepGradient(
+                                listOf(
+                                    Color(0xFFF59E0B),
+                                    Color(0xFFFEF08A),
+                                    Color(0xFFD97706),
+                                    Color(0xFFFFFBEB),
+                                    Color(0xFFF59E0B)
+                                )
+                            )
                             val basePhoto = when {
                                 isWideBanner -> 50f
                                 draft.resolvedHeightPx() > draft.resolvedWidthPx() -> 78f
@@ -337,13 +353,28 @@ fun PosterPreviewCanvas(
                                         scaleY = z
                                     }
                                     .then(
-                                        if (hasCutoutBgRemoved) {
-                                            Modifier
-                                        } else {
-                                            Modifier
-                                                .clip(photoShape)
-                                                .background(Color.White.copy(alpha = 0.92f))
-                                                .border((2 * scale).dp, theme.accentColor, photoShape)
+                                        when {
+                                            isGolden && hasCutoutBgRemoved -> {
+                                                Modifier
+                                                    .clip(photoShape)
+                                                    .background(Color(0xFFFEF08A).copy(alpha = 0.22f))
+                                                    .border((3.2f * scale).dp, goldBrush, photoShape)
+                                            }
+                                            isGolden -> {
+                                                Modifier
+                                                    .clip(photoShape)
+                                                    .background(Color.White.copy(alpha = 0.95f))
+                                                    .border((3.5f * scale).dp, goldBrush, photoShape)
+                                            }
+                                            hasCutoutBgRemoved -> {
+                                                Modifier
+                                            }
+                                            else -> {
+                                                Modifier
+                                                    .clip(photoShape)
+                                                    .background(Color.White.copy(alpha = 0.92f))
+                                                    .border((2 * scale).dp, theme.accentColor, photoShape)
+                                            }
                                         }
                                     )
                                     .then(photoDragMod)
@@ -360,15 +391,30 @@ fun PosterPreviewCanvas(
                                     },
                                     modifier = Modifier.fillMaxSize()
                                 )
+
+                                if (isOrnamental) {
+                                    Text(
+                                        text = "👑",
+                                        fontSize = (12f * scale).sp,
+                                        modifier = Modifier
+                                            .align(Alignment.TopCenter)
+                                            .offset(y = (-8 * scale).dp)
+                                    )
+                                }
                             }
                             Spacer(modifier = Modifier.height(((if (isWideBanner) 6 else 10) * scale).dp))
                         } else if (draft.logoPlaceholderIcon != null) {
                             val placeholderIcon = draft.logoPlaceholderIcon
-                            val photoShape = if (draft.photoShapeMode == PhotoShapeMode.CIRCLE) {
+                            val isCircleOrGolden = draft.photoShapeMode == PhotoShapeMode.CIRCLE ||
+                                draft.photoShapeMode == PhotoShapeMode.GOLDEN_ROUND ||
+                                draft.photoShapeMode == PhotoShapeMode.GOLDEN_ORNAMENTAL
+                            val photoShape = if (isCircleOrGolden) {
                                 CircleShape
                             } else {
                                 RoundedCornerShape((12 * scale).dp)
                             }
+                            val isGolden = draft.photoShapeMode == PhotoShapeMode.GOLDEN_ROUND ||
+                                draft.photoShapeMode == PhotoShapeMode.GOLDEN_ORNAMENTAL
                             val basePhoto = when {
                                 isWideBanner -> 48f
                                 draft.resolvedHeightPx() > draft.resolvedWidthPx() -> 74f
@@ -381,7 +427,11 @@ fun PosterPreviewCanvas(
                                     .size(photoSize.dp)
                                     .clip(photoShape)
                                     .background(theme.footerBg.copy(alpha = 0.88f))
-                                    .border((2 * scale).dp, theme.accentColor, photoShape),
+                                    .border(
+                                        width = ((if (isGolden) 3f else 2f) * scale).dp,
+                                        color = if (isGolden) Color(0xFFF59E0B) else theme.accentColor,
+                                        shape = photoShape
+                                    ),
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (placeholderIcon == BrandLogoPlaceholderIcon.MONOGRAM) {
@@ -412,6 +462,24 @@ fun PosterPreviewCanvas(
                             Spacer(modifier = Modifier.height(((if (isWideBanner) 6 else 10) * scale).dp))
                         } else {
                             Spacer(modifier = Modifier.height(((if (isWideBanner) 4 else 10) * scale).dp))
+                        }
+
+                        if (draft.recipientCustomerName.isNotBlank()) {
+                            Surface(
+                                color = theme.accentColor.copy(alpha = 0.22f),
+                                shape = RoundedCornerShape(50),
+                                border = BorderStroke((1 * scale).dp, theme.accentColor.copy(alpha = 0.85f)),
+                                modifier = Modifier.padding(bottom = (6 * scale).dp)
+                            ) {
+                                Text(
+                                    text = "✨ प्रिय ${draft.recipientCustomerName} जी ✨",
+                                    color = theme.accentColor,
+                                    fontFamily = fontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = (11.5f * scale * textMult).sp,
+                                    modifier = Modifier.padding(horizontal = (10 * scale).dp, vertical = (3 * scale).dp)
+                                )
+                            }
                         }
 
                         val baseTitleSp = when {
@@ -455,6 +523,62 @@ fun PosterPreviewCanvas(
                             maxLines = if (isWideBanner) 2 else 4,
                             overflow = TextOverflow.Ellipsis
                         )
+
+                        if (draft.hasPriceOffer()) {
+                            Spacer(modifier = Modifier.height((6 * scale).dp))
+                            Surface(
+                                color = Color(0xFFDC2626),
+                                shape = RoundedCornerShape((8 * scale).dp),
+                                border = BorderStroke((1.5f * scale).dp, Color(0xFFFDE047)),
+                                modifier = Modifier.padding(vertical = (4 * scale).dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = (10 * scale).dp, vertical = (4 * scale).dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy((6 * scale).dp)
+                                ) {
+                                    if (draft.originalPriceStrike.isNotBlank()) {
+                                        Text(
+                                            text = draft.originalPriceStrike,
+                                            color = Color.White.copy(alpha = 0.8f),
+                                            fontFamily = fontFamily,
+                                            fontSize = (12f * scale).sp,
+                                            textDecoration = TextDecoration.LineThrough
+                                        )
+                                        Text(
+                                            text = "→",
+                                            color = Color(0xFFFEF08A),
+                                            fontSize = (11f * scale).sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    if (draft.offerPrice.isNotBlank()) {
+                                        Text(
+                                            text = draft.offerPrice,
+                                            color = Color(0xFFFEF08A),
+                                            fontFamily = fontFamily,
+                                            fontSize = (14f * scale).sp,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
+                                    }
+                                    if (draft.discountTag.isNotBlank()) {
+                                        Surface(
+                                            color = Color(0xFFFEF08A),
+                                            shape = RoundedCornerShape(4.dp)
+                                        ) {
+                                            Text(
+                                                text = draft.discountTag,
+                                                color = Color(0xFF991B1B),
+                                                fontFamily = fontFamily,
+                                                fontSize = (10f * scale).sp,
+                                                fontWeight = FontWeight.Black,
+                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     // Bottom CTA Strip + Footer + Optional Watermark
@@ -644,43 +768,100 @@ fun PosterPreviewCanvas(
                     }
                 }
 
-                // Live Reel Sparkle / Confetti Preview Overlay
+                // Live Reel Particles, Sparkle & Confetti Preview Overlay
                 if (!isCompactThumbnail && (
-                        draft.animationStyle == PosterAnimationStyle.FESTIVE_SPARKLE ||
+                        draft.animationStyle == PosterAnimationStyle.FESTIVE_PARTICLES_SPARKLE ||
+                            draft.animationStyle == PosterAnimationStyle.FESTIVE_SPARKLE ||
                             draft.animationStyle == PosterAnimationStyle.SLIDE_REVEAL ||
                             draft.animationStyle == PosterAnimationStyle.CONFETTI_CELEBRATION
                         )
                 ) {
+                    val densityMult = draft.particleDensity.multiplier
                     Canvas(modifier = Modifier.fillMaxSize()) {
-                        if (draft.animationStyle == PosterAnimationStyle.CONFETTI_CELEBRATION) {
-                            val palette = listOf(
-                                theme.accentColor,
-                                Color(0xFFF43F5E),
-                                Color(0xFF38BDF8),
-                                Color(0xFF34D399),
-                                Color(0xFFFACC15)
-                            )
-                            for (i in 0 until 24) {
-                                val xPct = ((i * 67 + 13) % 96 + 2) / 100f
-                                val yPct = (((i * 53 + 7) / 100f) + animProgress) % 1f
-                                val sway = sin((animProgress * 2f * PI + i).toFloat()) * size.minDimension * 0.025f
-                                drawCircle(
-                                    color = palette[i % palette.size].copy(alpha = 0.85f),
-                                    radius = size.minDimension * 0.011f,
-                                    center = Offset(xPct * size.width + sway, yPct * size.height)
+                        when (draft.animationStyle) {
+                            PosterAnimationStyle.FESTIVE_PARTICLES_SPARKLE -> {
+                                val emberPalette = listOf(
+                                    theme.accentColor,
+                                    Color(0xFFFDE047),
+                                    Color(0xFFFFEDD5),
+                                    Color(0xFFFB923C)
                                 )
+                                val emberCount = (24 * densityMult).roundToInt().coerceIn(14, 42)
+                                for (i in 0 until emberCount) {
+                                    val xPct = ((i * 59 + 17) % 94 + 3) / 100f
+                                    val yPct = (((i * 37 + 13) % 96 + 2) / 100f - animProgress * (0.28f + (i % 4) * 0.07f) + 1f) % 1f
+                                    val drift = sin((animProgress * 2f * PI + i * 0.8f).toFloat()) * size.minDimension * 0.025f
+                                    val cx = xPct * size.width + drift
+                                    val cy = yPct * size.height
+                                    val pulse = 0.45f + 0.55f * sin((animProgress * 4f * PI + i).toFloat()).coerceIn(0f, 1f)
+                                    val r = size.minDimension * (0.0045f + (i % 3) * 0.002f)
+                                    val c = emberPalette[i % emberPalette.size]
+                                    drawCircle(
+                                        color = c.copy(alpha = 0.24f * pulse),
+                                        radius = r * 2.8f,
+                                        center = Offset(cx, cy)
+                                    )
+                                    drawCircle(
+                                        color = c.copy(alpha = 0.6f + 0.35f * pulse),
+                                        radius = r,
+                                        center = Offset(cx, cy)
+                                    )
+                                }
+
+                                val starCount = (16 * densityMult).roundToInt().coerceIn(8, 26)
+                                for (i in 0 until starCount) {
+                                    val cx = ((i * 83 + 29) % 90 + 5) / 100f * size.width
+                                    val cy = ((i * 47 + 19) % 88 + 6) / 100f * size.height
+                                    val phase = (animProgress * 2.5f + i * 0.19f) % 1f
+                                    val twinkle = sin(phase * PI).toFloat().coerceIn(0f, 1f)
+                                    if (twinkle > 0.15f) {
+                                        val r = size.minDimension * (0.010f + 0.014f * twinkle)
+                                        val starColor = (if (i % 3 == 0) Color.White else theme.accentColor)
+                                            .copy(alpha = 0.35f + 0.65f * twinkle)
+                                        val strokeW = (r * 0.16f).coerceAtLeast(1.4f)
+                                        drawLine(starColor, Offset(cx - r, cy), Offset(cx + r, cy), strokeWidth = strokeW)
+                                        drawLine(starColor, Offset(cx, cy - r), Offset(cx, cy + r), strokeWidth = strokeW)
+                                        val d = r * 0.58f
+                                        drawLine(starColor, Offset(cx - d, cy - d), Offset(cx + d, cy + d), strokeWidth = strokeW)
+                                        drawLine(starColor, Offset(cx - d, cy + d), Offset(cx + d, cy - d), strokeWidth = strokeW)
+                                        drawCircle(starColor, radius = r * 0.24f, center = Offset(cx, cy))
+                                    }
+                                }
                             }
-                        } else {
-                            for (i in 0 until 16) {
-                                val xPct = ((i * 73 + 19) % 94 + 3) / 100f
-                                val yPct = (((i * 41 + 11) / 100f) - animProgress * 0.2f + 1f) % 1f
-                                val phase = (animProgress * 2f + i * 0.25f) % 1f
-                                val twinkle = sin(phase * PI).toFloat().coerceIn(0f, 1f)
-                                drawCircle(
-                                    color = theme.accentColor.copy(alpha = 0.25f + 0.65f * twinkle),
-                                    radius = size.minDimension * (0.005f + 0.008f * twinkle),
-                                    center = Offset(xPct * size.width, yPct * size.height)
+
+                            PosterAnimationStyle.CONFETTI_CELEBRATION -> {
+                                val palette = listOf(
+                                    theme.accentColor,
+                                    Color(0xFFF43F5E),
+                                    Color(0xFF38BDF8),
+                                    Color(0xFF34D399),
+                                    Color(0xFFFACC15)
                                 )
+                                for (i in 0 until 24) {
+                                    val xPct = ((i * 67 + 13) % 96 + 2) / 100f
+                                    val yPct = (((i * 53 + 7) / 100f) + animProgress) % 1f
+                                    val sway = sin((animProgress * 2f * PI + i).toFloat()) * size.minDimension * 0.025f
+                                    drawCircle(
+                                        color = palette[i % palette.size].copy(alpha = 0.85f),
+                                        radius = size.minDimension * 0.011f,
+                                        center = Offset(xPct * size.width + sway, yPct * size.height)
+                                    )
+                                }
+                            }
+
+                            else -> {
+                                val count = (16 * densityMult).roundToInt().coerceIn(10, 28)
+                                for (i in 0 until count) {
+                                    val xPct = ((i * 73 + 19) % 94 + 3) / 100f
+                                    val yPct = (((i * 41 + 11) / 100f) - animProgress * 0.2f + 1f) % 1f
+                                    val phase = (animProgress * 2f + i * 0.25f) % 1f
+                                    val twinkle = sin(phase * PI).toFloat().coerceIn(0f, 1f)
+                                    drawCircle(
+                                        color = theme.accentColor.copy(alpha = 0.25f + 0.65f * twinkle),
+                                        radius = size.minDimension * (0.005f + 0.008f * twinkle),
+                                        center = Offset(xPct * size.width, yPct * size.height)
+                                    )
+                                }
                             }
                         }
                     }

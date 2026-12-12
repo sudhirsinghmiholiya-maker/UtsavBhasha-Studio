@@ -241,6 +241,7 @@ fun ProUnlockSheet(
     activeSubscription: ActiveSubscriptionState,
     selectedBillingCycle: BillingCycle,
     selectedPricingRegion: PricingRegion? = null,
+    freeTrialEnabled: Boolean = true,
     onSelectBillingCycle: (BillingCycle) -> Unit,
     onSelectPricingRegion: (PricingRegion) -> Unit = {},
     onActivatePlan: (SubscriptionPlanTier, BillingCycle, PricingRegion) -> Unit,
@@ -315,6 +316,7 @@ fun ProUnlockSheet(
                 selectedBillingCycle = selectedBillingCycle,
                 selectedLanguage = selectedLanguage,
                 selectedPricingRegion = resolvedRegion,
+                freeTrialEnabled = freeTrialEnabled,
                 onSelectPricingRegion = onSelectPricingRegion,
                 onSelectBillingCycle = onSelectBillingCycle,
                 onActivatePlanImmediate = { tier, cycle, region ->

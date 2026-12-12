@@ -1,9 +1,13 @@
 package com.example.ui
 
+import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.billing.OccasionReminderScheduler
+import com.example.billing.PlanNotificationHelper
 import com.example.ai.AiScenario
 import com.example.ai.AiSuggestionService
 import com.example.ai.AiTone
@@ -22,6 +26,8 @@ import com.example.export.PosterBitmapRenderer
 import com.example.export.PosterVideoExporter
 import com.example.media.BackgroundRemoverHelper
 import com.example.model.ActiveSubscriptionState
+import com.example.model.AdminGlobalConfigState
+import com.example.model.AdminLiveAnalyticsState
 import com.example.model.BillingCycle
 import com.example.model.BrandKitProfile
 import com.example.model.BrandLogoPlaceholderIcon
@@ -29,6 +35,7 @@ import com.example.model.ExportImageFormat
 import com.example.model.GalleryFilterCategory
 import com.example.model.MerchantUpiConfig
 import com.example.model.MoodPreset
+import com.example.model.ParticleDensity
 import com.example.model.PhotoCropMode
 import com.example.model.PhotoShapeMode
 import com.example.model.PosterAnimationStyle
@@ -40,12 +47,14 @@ import com.example.model.PosterTemplate
 import com.example.model.PosterTextScale
 import com.example.model.PosterThemes
 import com.example.model.PricingRegion
+import com.example.model.ReelMusicTrack
 import com.example.model.SavedPosterDraft
 import com.example.model.ShopBusinessType
 import com.example.model.StudioLanguage
 import com.example.model.SubscriptionCatalog
 import com.example.model.SubscriptionPlanTier
 import com.example.model.TemplateCategory
+import com.example.model.VoiceOverMode
 import com.example.ui.components.BulkPosterItem
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
@@ -141,7 +150,10 @@ data class StudioUiState(
     val activeComplianceDoc: ComplianceDocType? = null,
     val mandateLedger: List<RecurringMandateRecord> = emptyList(),
     val userAccount: UserAccountDoc? = null,
-    val cloudSyncError: String? = null
+    val cloudSyncError: String? = null,
+    val globalAppConfig: AdminGlobalConfigState = AdminGlobalConfigState(),
+    val adminLiveAnalytics: AdminLiveAnalyticsState = AdminLiveAnalyticsState(),
+    val isSavingAdminConfig: Boolean = false
 )
 
 data class PendingPlanMandate(
@@ -379,6 +391,18 @@ class StudioViewModel @JvmOverloads constructor(
                                 prefsRepo.upsertSavedDraft(cloudDraft)
                             }
                     }
+                }
+        }
+        viewModelScope.launch {
+            syncRepo.observeGlobalAppConfig()
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                }
+                .collect { config ->
+                    _uiState.update { it.copy(globalAppConfig = config) }
                 }
         }
     }
@@ -634,6 +658,25 @@ class StudioViewModel @JvmOverloads constructor(
         }
     }
 
+    fun openDraftInEditor(readyDraft: PosterDraft) {
+        preBrandKitSnapshot = null
+        _uiState.update { current ->
+            val prefs = current.preferences
+            current.copy(
+                draft = readyDraft.copy(
+                    showWatermark = !prefs.isProUnlocked
+                ),
+                hasManualTextEdits = false,
+                activeSavedDraftId = null,
+                selectedQuickPresetId = null,
+                generatedBundle = null,
+                appliedToPoster = false,
+                aiUiState = AiUiState.Idle,
+                lastExportedVideoFile = null
+            )
+        }
+    }
+
     fun openSavedDraft(saved: SavedPosterDraft) {
         preBrandKitSnapshot = null
         val targetLang = StudioLanguage.fromCode(saved.languageCode)
@@ -758,6 +801,59 @@ class StudioViewModel @JvmOverloads constructor(
         }
     }
 
+    fun updateRecipientCustomerName(name: String) {
+        _uiState.update {
+            it.copy(draft = it.draft.copy(recipientCustomerName = name.take(50)))
+        }
+    }
+
+    fun updatePriceOffer(strike: String, offer: String, discount: String) {
+        _uiState.update {
+            it.copy(
+                draft = it.draft.copy(
+                    originalPriceStrike = strike.take(20),
+                    offerPrice = offer.take(20),
+                    discountTag = discount.take(30)
+                )
+            )
+        }
+    }
+
+    fun shareReferralToFriend(context: Context) {
+        viewModelScope.launch {
+            val updatedSub = prefsRepo.applyReferralBonus(days = 3)
+            _uiState.update { current ->
+                current.copy(
+                    preferences = current.preferences.copy(
+                        activeSubscription = updatedSub,
+                        isProUnlocked = true
+                    ),
+                    snackbarMessage = "🎉 3 दिन का मुफ़्त Pro ट्रायल सक्रिय हो गया है (बिना वॉटरमार्क)!"
+                )
+            }
+            val appShareText = "🚩 UtsavBhasha Studio से मैंने अपनी दुकान व त्योहार के शानदार HD पोस्टर और 30fps वीडियो रील्स बनाए हैं! आप भी 27 भाषाओं में बिना वॉटरमार्क के पोस्टर बनाएं। अभी ऐप खोलें और 3 दिन का मुफ़्त Pro ट्रायल पाएं: https://utsavbhasha.in/invite?ref=UTSAV3PRO"
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, appShareText)
+                putExtra(Intent.EXTRA_SUBJECT, "UtsavBhasha Studio 3-Day Pro Trial")
+            }
+            val chooser = Intent.createChooser(intent, "दोस्त को शेयर करें और 3 दिन Pro पाएं 🎁")
+            if (context !is Activity) {
+                chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
+        }
+    }
+
+    fun testTwoDayFestivalAlert(context: Context) {
+        if (!PlanNotificationHelper.canPostSystemNotifications(context)) {
+            showMessage("कृपया फोन Settings से Notification अनुमति चालू करें।")
+            return
+        }
+        OccasionReminderScheduler.showTwoDayAdvanceSample(context)
+        showMessage("⏰ 2 दिन पहले का त्योहार अलर्ट नोटिफिकेशन भेजा गया 🔔")
+    }
+
     fun updatePhotoUri(uri: String?) {
         _uiState.update {
             it.copy(
@@ -869,6 +965,77 @@ class StudioViewModel @JvmOverloads constructor(
         _uiState.update { current ->
             current.copy(
                 draft = current.draft.copy(animationStyle = style),
+                lastExportedVideoFile = null
+            )
+        }
+    }
+
+    fun updateParticleDensity(density: ParticleDensity) {
+        _uiState.update { current ->
+            current.copy(
+                draft = current.draft.copy(particleDensity = density),
+                lastExportedVideoFile = null
+            )
+        }
+    }
+
+    fun updateReelMusicTrack(track: ReelMusicTrack) {
+        _uiState.update { current ->
+            current.copy(
+                draft = current.draft.copy(reelMusicTrack = track),
+                lastExportedVideoFile = null
+            )
+        }
+    }
+
+    fun updateCustomMusicAudio(uri: String, displayName: String) {
+        _uiState.update { current ->
+            current.copy(
+                draft = current.draft.copy(
+                    reelMusicTrack = ReelMusicTrack.CUSTOM_AUDIO,
+                    customMusicUri = uri,
+                    customMusicName = displayName
+                ),
+                lastExportedVideoFile = null
+            )
+        }
+    }
+
+    fun updateMusicVolume(volume: Float) {
+        _uiState.update { current ->
+            current.copy(
+                draft = current.draft.copy(musicVolume = volume.coerceIn(0.1f, 1.0f)),
+                lastExportedVideoFile = null
+            )
+        }
+    }
+
+    fun updateVoiceOverMode(mode: VoiceOverMode) {
+        _uiState.update { current ->
+            current.copy(
+                draft = current.draft.copy(voiceOverMode = mode),
+                lastExportedVideoFile = null
+            )
+        }
+    }
+
+    fun updateVoiceOverScript(script: String) {
+        _uiState.update { current ->
+            current.copy(
+                draft = current.draft.copy(voiceOverScript = script.take(260)),
+                lastExportedVideoFile = null
+            )
+        }
+    }
+
+    fun updateVoiceOverAudio(uri: String, displayName: String, isMicRecording: Boolean) {
+        _uiState.update { current ->
+            current.copy(
+                draft = current.draft.copy(
+                    voiceOverMode = if (isMicRecording) VoiceOverMode.MIC_RECORDING else VoiceOverMode.CUSTOM_VOICE_FILE,
+                    voiceOverUri = uri,
+                    voiceOverName = displayName
+                ),
                 lastExportedVideoFile = null
             )
         }
@@ -1510,7 +1677,7 @@ class StudioViewModel @JvmOverloads constructor(
         val state = _uiState.value
         if (state.isExportingVideo) return
         val draftForReel = if (state.draft.animationStyle == PosterAnimationStyle.NONE) {
-            state.draft.copy(animationStyle = PosterAnimationStyle.FESTIVE_SPARKLE)
+            state.draft.copy(animationStyle = PosterAnimationStyle.FESTIVE_PARTICLES_SPARKLE)
         } else {
             state.draft
         }
@@ -1531,10 +1698,11 @@ class StudioViewModel @JvmOverloads constructor(
             _uiState.update { current ->
                 result.fold(
                     onSuccess = { outcome ->
+                        val audioTag = if (outcome.hasAudio) " • Music/Voice Included 🎵" else ""
                         current.copy(
                             isExportingVideo = false,
                             lastExportedVideoFile = outcome.shareCacheFile,
-                            snackbarMessage = "🎬 MP4 Reel saved (${outcome.widthPx}×${outcome.heightPx}): ${outcome.galleryPath}"
+                            snackbarMessage = "🎬 MP4 Reel saved (${outcome.widthPx}×${outcome.heightPx})$audioTag: ${outcome.galleryPath}"
                         )
                     },
                     onFailure = { err ->
@@ -1555,7 +1723,7 @@ class StudioViewModel @JvmOverloads constructor(
         val state = _uiState.value
         if (state.isExportingVideo) return
         val draftForReel = if (state.draft.animationStyle == PosterAnimationStyle.NONE) {
-            state.draft.copy(animationStyle = PosterAnimationStyle.FESTIVE_SPARKLE)
+            state.draft.copy(animationStyle = PosterAnimationStyle.FESTIVE_PARTICLES_SPARKLE)
         } else {
             state.draft
         }
@@ -1991,6 +2159,69 @@ class StudioViewModel @JvmOverloads constructor(
                         "जन्मदिन, सालगिरह व आमंत्रण रिमाइंडर चालू हो गए 🔔"
                     } else {
                         "रिमाइंडर सूचनाएँ बंद की गईं।"
+                    }
+                )
+            }
+        }
+    }
+
+    fun refreshAdminAnalytics() {
+        val repo = firestoreSyncRepo ?: run {
+            _uiState.update {
+                it.copy(
+                    adminLiveAnalytics = it.adminLiveAnalytics.copy(
+                        isLoading = false,
+                        errorMessage = "Cloud repository उपलब्ध नहीं है।"
+                    )
+                )
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(adminLiveAnalytics = it.adminLiveAnalytics.copy(isLoading = true, errorMessage = null))
+            }
+            val result = repo.loadAdminUsersAnalytics()
+            _uiState.update { current ->
+                result.fold(
+                    onSuccess = { loaded ->
+                        current.copy(adminLiveAnalytics = loaded)
+                    },
+                    onFailure = { err ->
+                        current.copy(
+                            adminLiveAnalytics = current.adminLiveAnalytics.copy(
+                                isLoading = false,
+                                errorMessage = err.localizedMessage ?: "Analytics लोड करने में त्रुटि हुई।"
+                            )
+                        )
+                    }
+                )
+            }
+        }
+    }
+
+    fun saveGlobalAppConfig(config: AdminGlobalConfigState) {
+        val repo = firestoreSyncRepo ?: run {
+            showMessage("क्लाउड से कनेक्ट नहीं है — पहले Google / Gmail से लॉगिन करें।")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSavingAdminConfig = true) }
+            val result = repo.saveGlobalAppConfig(config)
+            _uiState.update { current ->
+                result.fold(
+                    onSuccess = {
+                        current.copy(
+                            isSavingAdminConfig = false,
+                            globalAppConfig = config,
+                            snackbarMessage = "Admin सेटिंग्स क्लाउड में लाइव हो गईं ✓"
+                        )
+                    },
+                    onFailure = { err ->
+                        current.copy(
+                            isSavingAdminConfig = false,
+                            snackbarMessage = "सेव विफल: ${err.localizedMessage ?: "अनुमति अस्वीकृत"}"
+                        )
                     }
                 )
             }

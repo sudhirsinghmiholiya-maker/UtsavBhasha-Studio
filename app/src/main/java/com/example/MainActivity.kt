@@ -2,6 +2,7 @@ package com.example
 
 import android.Manifest
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -29,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.GridView
@@ -98,6 +100,7 @@ import com.example.billing.OccasionReminderScheduler
 import com.example.billing.PlanNotificationHelper
 import com.example.data.FirestoreUserSyncRepository
 import com.example.media.WelcomeChimePlayer
+import com.example.model.AdminAccessPolicy
 import com.example.model.StudioLanguage
 import com.example.model.SubscriptionPlanTier
 import com.example.model.uiStrings
@@ -111,6 +114,7 @@ import com.example.ui.components.ProUnlockSheet
 import com.example.ui.components.StudioBannerAd
 import com.example.ui.components.WelcomeGreetingDialog
 import com.example.ui.components.detectDevicePricingRegion
+import com.example.ui.screens.AdminDashboardScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.EmailVerificationPendingScreen
 import com.example.ui.screens.RegistrationProfileDraft
@@ -127,6 +131,7 @@ private const val ROUTE_TEMPLATES = "templates"
 private const val ROUTE_STUDIO = "studio"
 private const val ROUTE_BRAND_KIT = "brand_kit"
 private const val ROUTE_INFO = "info"
+private const val ROUTE_ADMIN = "admin_panel"
 
 private data class StudioDestination(
     val route: String,
@@ -282,7 +287,7 @@ class MainActivity : ComponentActivity() {
                                 accountEmail = user.email.orEmpty(),
                                 fallbackDisplayName = user.displayName.orEmpty(),
                                 isSignedIn = true,
-                                isEmailVerified = isUserVerified,
+                                isEmailVerified = user.isEmailVerified,
                                 isEmailPasswordUser = isEmailPasswordUser(user),
                                 onSignOut = {
                                     signOutUser(
@@ -331,7 +336,12 @@ fun UtsavBhashaApp(
     val activeSub = state.preferences.activeSubscription
     val isStarterBannerMode = activeSub.activeTier == SubscriptionPlanTier.STARTER &&
         activeSub.isProAccessActive()
-    val showBannerAd = !state.preferences.isProUnlocked || !activeSub.isAdFreeActive()
+    val globalConfig = state.globalAppConfig
+    val showBannerAd = globalConfig.bannerAdsEnabled &&
+        (!state.preferences.isProUnlocked || !activeSub.isAdFreeActive())
+    val effectiveUpiId = globalConfig.merchantUpiId.ifBlank { state.preferences.upiId }
+    val resolvedTopEmail = state.userAccount?.email?.ifBlank { accountEmail } ?: accountEmail
+    val isAdminVerified = isSignedIn && AdminAccessPolicy.isVerifiedAdmin(resolvedTopEmail, isEmailVerified)
     val effectivePricingRegion = state.selectedPricingRegion ?: remember(context, state.selectedLanguage) {
         detectDevicePricingRegion(context, state.selectedLanguage)
     }
@@ -684,6 +694,11 @@ fun UtsavBhashaApp(
                                     isSignedIn = isSignedIn,
                                     accountEmail = accountEmail,
                                     accountDisplayName = fallbackDisplayName,
+                                    announcementBannerText = if (globalConfig.maintenanceBannerEnabled) {
+                                        globalConfig.announcementBannerText
+                                    } else {
+                                        ""
+                                    },
                                     onSignInClick = onSignInClick,
                                     onOpenAccountDialog = { showAccountDialog = true },
                                     onSelectLanguage = viewModel::selectLanguage,
@@ -714,7 +729,19 @@ fun UtsavBhashaApp(
                                         navigateTo(ROUTE_STUDIO)
                                     },
                                     onDeleteSavedDraft = viewModel::deleteSavedDraft,
-                                    onOpenProSheet = { viewModel.setProUnlockSheetVisible(true) }
+                                    onOpenProSheet = { viewModel.setProUnlockSheetVisible(true) },
+                                    onOpenDraftInEditor = { draft ->
+                                        viewModel.openDraftInEditor(draft)
+                                        navigateTo(ROUTE_STUDIO)
+                                    },
+                                    onShareReferralForPro = { viewModel.shareReferralToFriend(context) },
+                                    onTestTwoDayFestivalAlert = {
+                                        if (PlanNotificationHelper.canPostSystemNotifications(context)) {
+                                            viewModel.testTwoDayFestivalAlert(context)
+                                        } else {
+                                            enableRemindersWithPermission()
+                                        }
+                                    }
                                 )
                             }
 
@@ -737,6 +764,7 @@ fun UtsavBhashaApp(
                                     customApiKey = state.preferences.customGeminiApiKey,
                                     preferredModel = state.preferences.preferredGeminiModel,
                                     useFirebaseCloudAi = state.preferences.useFirebaseCloudAi,
+                                    aiGeneratorEnabled = globalConfig.aiGeneratorEnabled,
                                     isRemovingBackground = state.isRemovingBackground,
                                     isExporting = state.isExporting,
                                     isExportingVideo = state.isExportingVideo,
@@ -748,6 +776,18 @@ fun UtsavBhashaApp(
                                     onUpdateOwnerName = viewModel::updateOwnerOrShopName,
                                     onUpdatePhone = viewModel::updatePhone,
                                     onUpdateAddress = viewModel::updateAddress,
+                                    onUpdateRecipientCustomerName = viewModel::updateRecipientCustomerName,
+                                    onUpdatePriceOffer = viewModel::updatePriceOffer,
+                                    onOpenDigitalVisitingCard = {
+                                        val shopName = state.draft.ownerOrShopName.ifBlank { state.brandKit.brandName }.ifBlank { "My Shop" }
+                                        val phoneClean = state.draft.phone.filter { it.isDigit() }.takeLast(10).ifBlank { "9876543210" }
+                                        viewModel.openTemplateById("digital_visiting_card")
+                                        viewModel.updateQrSticker(
+                                            content = "upi://pay?pa=$phoneClean@upi&pn=${Uri.encode(shopName)}",
+                                            label = "Scan & Pay UPI"
+                                        )
+                                        viewModel.showMessage("🪪 डिजिटल UPI विजिटिंग कार्ड तैयार है!")
+                                    },
                                     onUpdatePhotoUri = viewModel::updatePhotoUri,
                                     onRemovePhotoBackground = { viewModel.removePhotoBackground(context) },
                                     onRestoreOriginalPhotoBg = viewModel::restoreOriginalPhotoBackground,
@@ -758,6 +798,14 @@ fun UtsavBhashaApp(
                                     onUpdateQrSticker = viewModel::updateQrSticker,
                                     onQrTransform = viewModel::updateQrTransform,
                                     onUpdateAnimationStyle = viewModel::updateAnimationStyle,
+                                    onUpdateParticleDensity = viewModel::updateParticleDensity,
+                                    onSelectMusicTrack = viewModel::updateReelMusicTrack,
+                                    onPickCustomMusic = viewModel::updateCustomMusicAudio,
+                                    onUpdateMusicVolume = viewModel::updateMusicVolume,
+                                    onSelectVoiceOverMode = viewModel::updateVoiceOverMode,
+                                    onUpdateVoiceOverScript = viewModel::updateVoiceOverScript,
+                                    onSaveVoiceOverAudio = viewModel::updateVoiceOverAudio,
+                                    onShowMessage = viewModel::showMessage,
                                     onUpdateTheme = viewModel::updateTheme,
                                     onUpdateFontStyle = viewModel::updateFontStyle,
                                     onUpdateTextScale = viewModel::updateTextScale,
@@ -817,14 +865,14 @@ fun UtsavBhashaApp(
                                 InfoComplianceScreen(
                                     selectedLanguage = state.selectedLanguage,
                                     isProUnlocked = state.preferences.isProUnlocked,
-                                    upiId = state.preferences.upiId,
+                                    upiId = effectiveUpiId,
                                     activeSubscription = state.preferences.activeSubscription,
                                     selectedBillingCycle = state.selectedBillingCycle,
                                     selectedPricingRegion = state.selectedPricingRegion,
                                     activeComplianceDoc = state.activeComplianceDoc,
                                     welcomeSoundEnabled = state.preferences.welcomeSoundEnabled,
                                     occasionRemindersEnabled = state.preferences.occasionRemindersEnabled,
-                                    accountEmail = state.userAccount?.email?.ifBlank { accountEmail } ?: accountEmail,
+                                    accountEmail = resolvedTopEmail,
                                     accountDisplayName = state.userAccount?.displayName?.ifBlank { fallbackDisplayName } ?: fallbackDisplayName,
                                     accountPhoneNumber = state.userAccount?.phoneNumber?.ifBlank { state.preferences.savedPhone } ?: state.preferences.savedPhone,
                                     accountShopName = state.userAccount?.shopName?.ifBlank { state.preferences.savedShopName } ?: state.preferences.savedShopName,
@@ -832,10 +880,13 @@ fun UtsavBhashaApp(
                                     isSignedIn = isSignedIn,
                                     isEmailVerified = isEmailVerified,
                                     isEmailPasswordUser = isEmailPasswordUser,
+                                    isAdminVerified = isAdminVerified,
+                                    freeTrialEnabled = globalConfig.freeTrialEnabled,
                                     cloudSyncError = state.cloudSyncError,
                                     onSaveCloudProfile = viewModel::updateCloudAccountProfile,
                                     onSignInClick = onSignInClick,
                                     onSignOut = onSignOut,
+                                    onOpenAdminPanel = { navigateTo(ROUTE_ADMIN) },
                                     onSelectBillingCycle = viewModel::selectBillingCycle,
                                     onSelectPricingRegion = viewModel::selectPricingRegion,
                                     onActivatePlanImmediate = { tier, cycle, region ->
@@ -869,10 +920,37 @@ fun UtsavBhashaApp(
                                             enableRemindersWithPermission()
                                         }
                                     },
+                                    onTestTwoDayFestivalAlert = {
+                                        if (PlanNotificationHelper.canPostSystemNotifications(context)) {
+                                            viewModel.testTwoDayFestivalAlert(context)
+                                        } else {
+                                            enableRemindersWithPermission()
+                                        }
+                                    },
+                                    onShareReferralForPro = { viewModel.shareReferralToFriend(context) },
                                     onOpenLanguageSheet = { viewModel.setLanguageSheetVisible(true) },
                                     onOpenBrandKitScreen = { navigateTo(ROUTE_BRAND_KIT) },
                                     onOpenComplianceDoc = viewModel::openComplianceDoc,
                                     onShowMessage = viewModel::showMessage
+                                )
+                            }
+
+                            composable(ROUTE_ADMIN) {
+                                AdminDashboardScreen(
+                                    isSignedIn = isSignedIn,
+                                    accountEmail = resolvedTopEmail,
+                                    isEmailVerified = isEmailVerified,
+                                    globalConfig = state.globalAppConfig,
+                                    liveAnalytics = state.adminLiveAnalytics,
+                                    isSavingConfig = state.isSavingAdminConfig,
+                                    onRefreshAnalytics = viewModel::refreshAdminAnalytics,
+                                    onSaveGlobalConfig = viewModel::saveGlobalAppConfig,
+                                    onSignOutForAdminLogin = onSignOut,
+                                    onBack = {
+                                        if (!navController.popBackStack()) {
+                                            navigateTo(ROUTE_INFO)
+                                        }
+                                    }
                                 )
                             }
                         }
@@ -941,10 +1019,11 @@ fun UtsavBhashaApp(
         ProUnlockSheet(
             selectedLanguage = state.selectedLanguage,
             isProUnlocked = state.preferences.isProUnlocked,
-            upiId = state.preferences.upiId,
+            upiId = effectiveUpiId,
             activeSubscription = state.preferences.activeSubscription,
             selectedBillingCycle = state.selectedBillingCycle,
             selectedPricingRegion = state.selectedPricingRegion,
+            freeTrialEnabled = globalConfig.freeTrialEnabled,
             onSelectBillingCycle = viewModel::selectBillingCycle,
             onSelectPricingRegion = viewModel::selectPricingRegion,
             onActivatePlan = { tier, cycle, region ->
@@ -1101,6 +1180,26 @@ fun UtsavBhashaApp(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        if (isAdminVerified) {
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Button(
+                                onClick = {
+                                    showAccountDialog = false
+                                    navigateTo(ROUTE_ADMIN)
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("account_dialog_admin_panel_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AdminPanelSettings,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Admin Panel & 12-Lang Analytics", fontWeight = FontWeight.Bold)
+                            }
+                        }
                     } else {
                         Text(
                             text = "अभी आप Guest मोड में हैं। अपना प्लान, Brand Kit और Drafts सुरक्षित रखने के लिए Gmail / Google से लॉगिन करें।",

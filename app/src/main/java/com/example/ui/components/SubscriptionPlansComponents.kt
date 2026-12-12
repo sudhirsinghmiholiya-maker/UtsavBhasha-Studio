@@ -307,6 +307,7 @@ fun MultiTierPricingSection(
     selectedBillingCycle: BillingCycle,
     selectedLanguage: StudioLanguage = StudioLanguage.HINDI,
     selectedPricingRegion: PricingRegion? = null,
+    freeTrialEnabled: Boolean = true,
     onSelectPricingRegion: (PricingRegion) -> Unit = {},
     onSelectBillingCycle: (BillingCycle) -> Unit,
     onActivatePlanImmediate: (SubscriptionPlanTier, BillingCycle, PricingRegion) -> Unit,
@@ -467,7 +468,14 @@ fun MultiTierPricingSection(
                 pricingRegion = activeRegion
             )
 
-            SubscriptionPlanTier.paidTiers.forEach { tier ->
+            val visibleTiers = remember(freeTrialEnabled) {
+                if (freeTrialEnabled) {
+                    SubscriptionPlanTier.paidTiers
+                } else {
+                    SubscriptionPlanTier.paidTiers.filter { it != SubscriptionPlanTier.TRIAL_297 }
+                }
+            }
+            visibleTiers.forEach { tier ->
                 val quote = SubscriptionCatalog.quoteFor(tier, selectedBillingCycle, activeRegion)
                 val periodEndMillis = SubscriptionCatalog.computePeriodEndMillis(
                     tier = tier,

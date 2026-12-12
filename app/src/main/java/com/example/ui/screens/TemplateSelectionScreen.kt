@@ -37,8 +37,11 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.CardGiftcard
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Button
@@ -85,6 +88,7 @@ import com.example.model.SavedPosterDraft
 import com.example.model.ShopBusinessType
 import com.example.model.StudioLanguage
 import com.example.model.uiStrings
+import com.example.ui.components.DailySuvicharFeedCard
 import com.example.ui.components.PosterPreviewCanvas
 
 @Composable
@@ -102,6 +106,7 @@ fun TemplateSelectionScreen(
     isSignedIn: Boolean = false,
     accountEmail: String = "",
     accountDisplayName: String = "",
+    announcementBannerText: String = "",
     onSignInClick: () -> Unit = {},
     onOpenAccountDialog: () -> Unit = {},
     onSelectLanguage: (StudioLanguage) -> Unit,
@@ -118,6 +123,9 @@ fun TemplateSelectionScreen(
     onSelectSavedDraft: (SavedPosterDraft) -> Unit,
     onDeleteSavedDraft: (String) -> Unit,
     onOpenProSheet: () -> Unit,
+    onOpenDraftInEditor: (PosterDraft) -> Unit = {},
+    onShareReferralForPro: () -> Unit = {},
+    onTestTwoDayFestivalAlert: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = selectedLanguage.uiStrings()
@@ -136,6 +144,38 @@ fun TemplateSelectionScreen(
             .fillMaxSize()
             .testTag("template_selection_grid")
     ) {
+        if (announcementBannerText.isNotBlank()) {
+            item(span = { GridItemSpan(columns) }) {
+                Surface(
+                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("admin_announcement_notice_banner")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AutoAwesome,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = announcementBannerText,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                    }
+                }
+            }
+        }
+
         // 1. Hero Banner
         item(span = { GridItemSpan(columns) }) {
             TemplateSelectionHeroCard(
@@ -154,6 +194,24 @@ fun TemplateSelectionScreen(
                 accountDisplayName = accountDisplayName,
                 onSignInClick = onSignInClick,
                 onOpenAccountDialog = onOpenAccountDialog
+            )
+        }
+
+        // 1c. Daily Auto "Suvichar & Today's Special" Feed Card (1-Tap WhatsApp Status)
+        item(span = { GridItemSpan(columns) }) {
+            DailySuvicharFeedCard(
+                language = selectedLanguage,
+                brandKit = brandKit,
+                isProUnlocked = isProUnlocked,
+                onOpenEditorWithDraft = onOpenDraftInEditor
+            )
+        }
+
+        // 1d. Viral Referral Growth Card ("Share with 1 Friend -> 3 Days Free Watermark-Free HD")
+        item(span = { GridItemSpan(columns) }) {
+            ViralReferralProCard(
+                activeSubscription = activeSubscription,
+                onShareReferralForPro = onShareReferralForPro
             )
         }
 
@@ -188,7 +246,8 @@ fun TemplateSelectionScreen(
         item(span = { GridItemSpan(columns) }) {
             UpcomingOccasionsSpotlightStrip(
                 language = selectedLanguage,
-                onOpenTemplateById = onOpenTemplateById
+                onOpenTemplateById = onOpenTemplateById,
+                onTestTwoDayFestivalAlert = onTestTwoDayFestivalAlert
             )
         }
 
@@ -788,7 +847,8 @@ private fun InstantQuickPresetsStrip(
 @Composable
 private fun UpcomingOccasionsSpotlightStrip(
     language: StudioLanguage,
-    onOpenTemplateById: (String) -> Unit
+    onOpenTemplateById: (String) -> Unit,
+    onTestTwoDayFestivalAlert: () -> Unit = {}
 ) {
     val occasions = remember(language) {
         UpcomingFestivalCalendar.occasionsFor(language)
@@ -806,12 +866,33 @@ private fun UpcomingOccasionsSpotlightStrip(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
-            Text(
-                text = "Engagement • शादी • त्योहार",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.tertiary,
-                fontWeight = FontWeight.SemiBold
-            )
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = RoundedCornerShape(50),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                modifier = Modifier
+                    .clickable { onTestTwoDayFestivalAlert() }
+                    .testTag("two_day_festival_alert_chip")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.NotificationsActive,
+                        contentDescription = "2 दिन पहले त्योहार अलर्ट टेस्ट करें",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = "⏰ 2-दिन अलर्ट",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         }
 
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1388,6 +1469,103 @@ fun AccountStatusBannerCard(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ViralReferralProCard(
+    activeSubscription: ActiveSubscriptionState,
+    onShareReferralForPro: () -> Unit
+) {
+    val isReferralActive = activeSubscription.isReferralProActive()
+    val daysRemaining = if (isReferralActive) {
+        val diff = (activeSubscription.referralBonusExpiryMillis - System.currentTimeMillis()).coerceAtLeast(0L)
+        ((diff / (24L * 60L * 60L * 1000L)) + 1).toInt()
+    } else {
+        0
+    }
+
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isReferralActive) Color(0xFFECFDF5) else Color(0xFFFFFBEB)
+        ),
+        border = BorderStroke(
+            1.2.dp,
+            if (isReferralActive) Color(0xFF10B981) else Color(0xFFF59E0B)
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("viral_referral_pro_card")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(if (isReferralActive) Color(0xFF15803D) else Color(0xFFD97706)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.CardGiftcard,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = if (isReferralActive) {
+                        "🎁 Pro ट्रायल सक्रिय! ($daysRemaining दिन शेष)"
+                    } else {
+                        "🎁 1 दोस्त को शेयर करें • 3 दिन मुफ्त Pro"
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = if (isReferralActive) Color(0xFF065F46) else Color(0xFF92400E)
+                )
+                Text(
+                    text = if (isReferralActive) {
+                        "बिना वॉटरमार्क HD पोस्टर व विज्ञापन-मुक्त अनुभव सक्रिय है (${activeSubscription.referralSharesCount} शेयर)"
+                    } else {
+                        "1 दोस्त को ऐप भेजें और तुरंत 3 दिन बिना वॉटरमार्क HD पोस्टर बनाएं"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (isReferralActive) Color(0xFF047857) else Color(0xFFB45309)
+                )
+            }
+            Button(
+                onClick = onShareReferralForPro,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (isReferralActive) Color(0xFF15803D) else Color(0xFFD97706)
+                ),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("viral_referral_share_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Share,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = if (isReferralActive) "+3 दिन" else "शेयर करें",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp
+                )
             }
         }
     }

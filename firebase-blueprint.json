@@ -134,12 +134,39 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "GlobalAppConfig": {
+      "title": "GlobalAppConfig",
+      "description": "Global application feature flags, banner ad toggle, announcement notice, and payment settings controlled exclusively by the verified admin Gmail.",
+      "type": "object",
+      "properties": {
+        "bannerAdsEnabled": { "type": "boolean", "description": "Global switch to enable or pause bottom banner ads." },
+        "aiGeneratorEnabled": { "type": "boolean", "description": "Global switch to enable or pause AI poster copy generator." },
+        "freeTrialEnabled": { "type": "boolean", "description": "Global switch to show or hide the 5-day trial offer." },
+        "maintenanceBannerEnabled": { "type": "boolean", "description": "Whether the top announcement banner is visible on home screen." },
+        "announcementBannerText": { "type": "string", "description": "Short announcement or festival notice displayed to signed-in users." },
+        "merchantUpiId": { "type": "string", "description": "Optional merchant UPI/gateway label override." },
+        "updatedByEmail": { "type": "string", "description": "Verified admin email that last updated the global configuration." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "bannerAdsEnabled",
+        "aiGeneratorEnabled",
+        "freeTrialEnabled",
+        "maintenanceBannerEnabled",
+        "announcementBannerText",
+        "merchantUpiId",
+        "updatedByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserAccount" },
-      "description": "Private user account, contact profile, and subscription status."
+      "description": "Private user account, contact profile, and subscription status (readable by owner or verified admin)."
     },
     "/users/{userId}/brandProfiles/{profileId}": {
       "schema": { "$ref": "#/entities/CloudBrandProfile" },
@@ -148,6 +175,10 @@
     "/users/{userId}/savedDrafts/{draftId}": {
       "schema": { "$ref": "#/entities/CloudPosterDraft" },
       "description": "User-owned saved poster drafts."
+    },
+    "/app_config/{configId}": {
+      "schema": { "$ref": "#/entities/GlobalAppConfig" },
+      "description": "Remote app configuration (global document) readable by signed-in users and writable only by verified admin Gmail."
     }
   }
 }

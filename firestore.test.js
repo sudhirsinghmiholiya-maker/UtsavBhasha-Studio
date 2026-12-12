@@ -10,6 +10,8 @@ let testEnv;
 const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
 const ALICE_UID = "alice_123";
 const BOB_UID = "bob_456";
+const ADMIN_UID = "admin_sudhir";
+const ADMIN_EMAIL = "sudhirsinghmiholiya@gmail.com";
 
 const [emulatorHost, emulatorPortStr] = (
   process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085"
@@ -21,7 +23,7 @@ function validUserAccountPayload(uid) {
   return {
     userId: uid,
     displayName: "Sudhir Singh",
-    email: "sudhirsinghmiholiya@gmail.com",
+    email: ADMIN_EMAIL,
     phoneNumber: "+91 9876543210",
     shopName: "Utsav Sweets",
     address: "Jaipur, Rajasthan",
@@ -82,6 +84,21 @@ function validDraftPayload(uid) {
   };
 }
 
+function validGlobalConfigPayload() {
+  const now = new Date(Date.now() - 2000);
+  return {
+    bannerAdsEnabled: true,
+    aiGeneratorEnabled: true,
+    freeTrialEnabled: true,
+    maintenanceBannerEnabled: true,
+    announcementBannerText: "Diwali Mega Update: 83 Templates Ready!",
+    merchantUpiId: "sudhir@upi",
+    updatedByEmail: ADMIN_EMAIL,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
 before(async () => {
   const rules = fs.readFileSync("./firestore.rules", "utf8");
   testEnv = await initializeTestEnvironment({
@@ -120,6 +137,10 @@ test("Unauthenticated users cannot read or write any collection", async () => {
   );
   await assertFails(
     unauthDb.collection("users").doc(ALICE_UID).collection("savedDrafts").get()
+  );
+  await assertFails(unauthDb.collection("app_config").doc("global").get());
+  await assertFails(
+    unauthDb.collection("app_config").doc("global").set(validGlobalConfigPayload())
   );
 });
 
@@ -179,8 +200,9 @@ test("Owner can create and partially update their private UserAccount; cross-use
       })
   );
 
-  // Cross-user PII read and write blocked
+  // Cross-user PII read and write blocked; unfiltered list blocked for non-admin
   await assertFails(bobDb.collection("users").doc(ALICE_UID).get());
+  await assertFails(bobDb.collection("users").get());
   await assertFails(
     bobDb.collection("users").doc(ALICE_UID).update({
       shopName: "Hijacked Shop",
@@ -251,5 +273,78 @@ test("Owner can list/create/update/delete brandProfiles and savedDrafts; cross-u
       .collection("savedDrafts")
       .doc("draft_1")
       .delete()
+  );
+});
+
+test("Admin Panel rules: only verified Admin Gmail can write app_config/global and list users", async () => {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await context.firestore().collection("users").doc(ALICE_UID).set(validUserAccountPayload(ALICE_UID));
+  });
+
+  // 1. Spoofed / unverified admin email MUST fail
+  const unverifiedAdminDb = testEnv.authenticatedContext("spoof_admin", {
+    email: ADMIN_EMAIL,
+    email_verified: false,
+  }).firestore();
+  await assertFails(unverifiedAdminDb.collection("users").get());
+  await assertFails(unverifiedAdminDb.collection("users").doc(ALICE_UID).get());
+  await assertFails(
+    unverifiedAdminDb.collection("app_config").doc("global").set(validGlobalConfigPayload())
+  );
+
+  // 2. Different verified Gmail MUST fail admin write & user listing
+  const otherUserDb = testEnv.authenticatedContext(ALICE_UID, {
+    email: "otheruser@gmail.com",
+    email_verified: true,
+  }).firestore();
+  await assertFails(otherUserDb.collection("users").get());
+  await assertFails(
+    otherUserDb.collection("app_config").doc("global").set(validGlobalConfigPayload())
+  );
+
+  // 3. Verified Admin Gmail CAN create/update app_config/global and list users
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+
+  await assertSucceeds(
+    adminDb.collection("app_config").doc("global").set(validGlobalConfigPayload())
+  );
+  await assertSucceeds(
+    adminDb.collection("app_config").doc("global").update({
+      bannerAdsEnabled: false,
+      announcementBannerText: "Ads Paused by Admin",
+      updatedByEmail: ADMIN_EMAIL,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertSucceeds(adminDb.collection("users").get());
+
+  // 4. Signed-in regular user CAN get app_config/global, CANNOT list app_config, CANNOT delete or update
+  await assertSucceeds(otherUserDb.collection("app_config").doc("global").get());
+  await assertFails(otherUserDb.collection("app_config").get());
+  await assertFails(
+    otherUserDb.collection("app_config").doc("global").update({
+      bannerAdsEnabled: false,
+      updatedByEmail: "otheruser@gmail.com",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // 5. Reject oversized string or ghost field even for admin
+  await assertFails(
+    adminDb.collection("app_config").doc("global").update({
+      ghostFlag: true,
+      updatedByEmail: ADMIN_EMAIL,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(
+    adminDb.collection("app_config").doc("global").update({
+      announcementBannerText: "X".repeat(300),
+      updatedByEmail: ADMIN_EMAIL,
+      updatedAt: new Date(Date.now() - 1000),
+    })
   );
 });

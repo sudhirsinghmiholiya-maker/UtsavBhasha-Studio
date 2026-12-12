@@ -52,6 +52,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -92,6 +93,7 @@ import com.example.model.CallToActionPresets
 import com.example.model.ExportImageFormat
 import com.example.model.MoodPreset
 import com.example.model.OfferStampPresets
+import com.example.model.ParticleDensity
 import com.example.model.PhotoCropMode
 import com.example.model.PhotoShapeMode
 import com.example.model.PosterAnimationStyle
@@ -101,12 +103,16 @@ import com.example.model.PosterDraft
 import com.example.model.PosterFontStyle
 import com.example.model.PosterTextScale
 import com.example.model.PosterThemes
+import com.example.model.ReelMusicTrack
 import com.example.model.StudioLanguage
+import com.example.model.VoiceOverMode
 import com.example.model.uiStrings
 import com.example.ui.AiUiState
 import com.example.ui.components.AiGeneratorPanel
 import com.example.ui.components.AiSettingsDialog
+import com.example.ui.components.FestivalEffectsAndAnimationCard
 import com.example.ui.components.PosterPreviewCanvas
+import com.example.ui.components.ReelMusicAndVoiceOverCard
 import com.example.ui.theme.InstagramMagenta
 import com.example.ui.theme.WhatsAppGreen
 
@@ -129,6 +135,7 @@ fun EditorScreen(
     customApiKey: String,
     preferredModel: String,
     useFirebaseCloudAi: Boolean,
+    aiGeneratorEnabled: Boolean = true,
     isRemovingBackground: Boolean = false,
     isExporting: Boolean,
     isExportingVideo: Boolean = false,
@@ -140,6 +147,9 @@ fun EditorScreen(
     onUpdateOwnerName: (String) -> Unit,
     onUpdatePhone: (String) -> Unit,
     onUpdateAddress: (String) -> Unit,
+    onUpdateRecipientCustomerName: (String) -> Unit = {},
+    onUpdatePriceOffer: (strike: String, offer: String, discount: String) -> Unit = { _, _, _ -> },
+    onOpenDigitalVisitingCard: () -> Unit = {},
     onUpdatePhotoUri: (String?) -> Unit,
     onRemovePhotoBackground: () -> Unit = {},
     onRestoreOriginalPhotoBg: () -> Unit = {},
@@ -150,6 +160,14 @@ fun EditorScreen(
     onUpdateQrSticker: (String, String) -> Unit = { _, _ -> },
     onQrTransform: (Float, Float, Float) -> Unit = { _, _, _ -> },
     onUpdateAnimationStyle: (PosterAnimationStyle) -> Unit = {},
+    onUpdateParticleDensity: (ParticleDensity) -> Unit = {},
+    onSelectMusicTrack: (ReelMusicTrack) -> Unit = {},
+    onPickCustomMusic: (uri: String, displayName: String) -> Unit = { _, _ -> },
+    onUpdateMusicVolume: (Float) -> Unit = {},
+    onSelectVoiceOverMode: (VoiceOverMode) -> Unit = {},
+    onUpdateVoiceOverScript: (String) -> Unit = {},
+    onSaveVoiceOverAudio: (uri: String, displayName: String, isMic: Boolean) -> Unit = { _, _, _ -> },
+    onShowMessage: (String) -> Unit = {},
     onUpdateTheme: (String) -> Unit,
     onUpdateFontStyle: (PosterFontStyle) -> Unit,
     onUpdateTextScale: (PosterTextScale) -> Unit,
@@ -269,6 +287,7 @@ fun EditorScreen(
                         aiUiState = aiUiState,
                         hasCustomApiKey = customApiKey.isNotBlank(),
                         useFirebaseCloudAi = useFirebaseCloudAi,
+                        aiGeneratorEnabled = aiGeneratorEnabled,
                         onOpenLanguageSheet = onOpenLanguageSheet,
                         onConvertTemplateToLanguage = onConvertTemplateToLanguage,
                         onToggleApplyBrandKit = onToggleApplyBrandKit,
@@ -283,6 +302,9 @@ fun EditorScreen(
                         onUpdateOwnerName = onUpdateOwnerName,
                         onUpdatePhone = onUpdatePhone,
                         onUpdateAddress = onUpdateAddress,
+                        onUpdateRecipientCustomerName = onUpdateRecipientCustomerName,
+                        onUpdatePriceOffer = onUpdatePriceOffer,
+                        onOpenDigitalVisitingCard = onOpenDigitalVisitingCard,
                         onPickPhoto = launchPhotoPicker,
                         onRemovePhoto = { onUpdatePhotoUri(null) },
                         onRemovePhotoBackground = onRemovePhotoBackground,
@@ -291,6 +313,17 @@ fun EditorScreen(
                         onUpdatePhotoCropMode = onUpdatePhotoCropMode,
                         onUpdatePhotoShapeMode = onUpdatePhotoShapeMode,
                         onUpdateQrSticker = onUpdateQrSticker,
+                        onUpdateAnimationStyle = onUpdateAnimationStyle,
+                        onUpdateParticleDensity = onUpdateParticleDensity,
+                        onSelectMusicTrack = onSelectMusicTrack,
+                        onPickCustomMusic = onPickCustomMusic,
+                        onUpdateMusicVolume = onUpdateMusicVolume,
+                        onSelectVoiceOverMode = onSelectVoiceOverMode,
+                        onUpdateVoiceOverScript = onUpdateVoiceOverScript,
+                        onSaveVoiceOverAudio = onSaveVoiceOverAudio,
+                        onShowMessage = onShowMessage,
+                        onExportAnimatedReel = onExportAnimatedReel,
+                        isExportingVideo = isExportingVideo,
                         onUpdateTheme = onUpdateTheme,
                         onUpdateFontStyle = onUpdateFontStyle,
                         onUpdateTextScale = onUpdateTextScale,
@@ -357,6 +390,7 @@ fun EditorScreen(
                     aiUiState = aiUiState,
                     hasCustomApiKey = customApiKey.isNotBlank(),
                     useFirebaseCloudAi = useFirebaseCloudAi,
+                    aiGeneratorEnabled = aiGeneratorEnabled,
                     onOpenLanguageSheet = onOpenLanguageSheet,
                     onConvertTemplateToLanguage = onConvertTemplateToLanguage,
                     onToggleApplyBrandKit = onToggleApplyBrandKit,
@@ -371,6 +405,9 @@ fun EditorScreen(
                     onUpdateOwnerName = onUpdateOwnerName,
                     onUpdatePhone = onUpdatePhone,
                     onUpdateAddress = onUpdateAddress,
+                    onUpdateRecipientCustomerName = onUpdateRecipientCustomerName,
+                    onUpdatePriceOffer = onUpdatePriceOffer,
+                    onOpenDigitalVisitingCard = onOpenDigitalVisitingCard,
                     onPickPhoto = launchPhotoPicker,
                     onRemovePhoto = { onUpdatePhotoUri(null) },
                     onRemovePhotoBackground = onRemovePhotoBackground,
@@ -379,6 +416,17 @@ fun EditorScreen(
                     onUpdatePhotoCropMode = onUpdatePhotoCropMode,
                     onUpdatePhotoShapeMode = onUpdatePhotoShapeMode,
                     onUpdateQrSticker = onUpdateQrSticker,
+                    onUpdateAnimationStyle = onUpdateAnimationStyle,
+                    onUpdateParticleDensity = onUpdateParticleDensity,
+                    onSelectMusicTrack = onSelectMusicTrack,
+                    onPickCustomMusic = onPickCustomMusic,
+                    onUpdateMusicVolume = onUpdateMusicVolume,
+                    onSelectVoiceOverMode = onSelectVoiceOverMode,
+                    onUpdateVoiceOverScript = onUpdateVoiceOverScript,
+                    onSaveVoiceOverAudio = onSaveVoiceOverAudio,
+                    onShowMessage = onShowMessage,
+                    onExportAnimatedReel = onExportAnimatedReel,
+                    isExportingVideo = isExportingVideo,
                     onUpdateTheme = onUpdateTheme,
                     onUpdateFontStyle = onUpdateFontStyle,
                     onUpdateTextScale = onUpdateTextScale,
@@ -735,6 +783,23 @@ private fun CanvasPreviewAndExportSection(
                         }
                     }
 
+                    val audioSummary = buildList {
+                        if (draft.reelMusicTrack != ReelMusicTrack.NONE) {
+                            add("${draft.reelMusicTrack.emoji} ${draft.reelMusicTrack.label}")
+                        }
+                        if (draft.voiceOverMode != VoiceOverMode.NONE) {
+                            add("${draft.voiceOverMode.emoji} ${draft.voiceOverMode.label}")
+                        }
+                    }.joinToString(" + ")
+                    if (audioSummary.isNotBlank()) {
+                        Text(
+                            text = "Audio attached: $audioSummary",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -816,6 +881,7 @@ private fun EditorControlsSection(
     aiUiState: AiUiState,
     hasCustomApiKey: Boolean,
     useFirebaseCloudAi: Boolean,
+    aiGeneratorEnabled: Boolean = true,
     onOpenLanguageSheet: () -> Unit,
     onConvertTemplateToLanguage: () -> Unit,
     onToggleApplyBrandKit: (Boolean) -> Unit,
@@ -830,6 +896,9 @@ private fun EditorControlsSection(
     onUpdateOwnerName: (String) -> Unit,
     onUpdatePhone: (String) -> Unit,
     onUpdateAddress: (String) -> Unit,
+    onUpdateRecipientCustomerName: (String) -> Unit = {},
+    onUpdatePriceOffer: (strike: String, offer: String, discount: String) -> Unit = { _, _, _ -> },
+    onOpenDigitalVisitingCard: () -> Unit = {},
     onPickPhoto: () -> Unit,
     onRemovePhoto: () -> Unit,
     onRemovePhotoBackground: () -> Unit,
@@ -838,6 +907,17 @@ private fun EditorControlsSection(
     onUpdatePhotoCropMode: (PhotoCropMode) -> Unit,
     onUpdatePhotoShapeMode: (PhotoShapeMode) -> Unit,
     onUpdateQrSticker: (String, String) -> Unit,
+    onUpdateAnimationStyle: (PosterAnimationStyle) -> Unit,
+    onUpdateParticleDensity: (ParticleDensity) -> Unit,
+    onSelectMusicTrack: (ReelMusicTrack) -> Unit,
+    onPickCustomMusic: (uri: String, displayName: String) -> Unit,
+    onUpdateMusicVolume: (Float) -> Unit,
+    onSelectVoiceOverMode: (VoiceOverMode) -> Unit,
+    onUpdateVoiceOverScript: (String) -> Unit,
+    onSaveVoiceOverAudio: (uri: String, displayName: String, isMic: Boolean) -> Unit,
+    onShowMessage: (String) -> Unit,
+    onExportAnimatedReel: () -> Unit,
+    isExportingVideo: Boolean,
     onUpdateTheme: (String) -> Unit,
     onUpdateFontStyle: (PosterFontStyle) -> Unit,
     onUpdateTextScale: (PosterTextScale) -> Unit,
@@ -1041,27 +1121,42 @@ private fun EditorControlsSection(
     }
 
     // 1. AI Poster & Caption Generator Module
-    AiGeneratorPanel(
-        language = language,
-        aiTopic = aiTopic,
-        aiTone = aiTone,
-        aiScenario = aiScenario,
-        selectedQuickPresetId = selectedQuickPresetId,
-        generatedBundle = generatedBundle,
-        appliedToPoster = appliedToPoster,
-        aiUiState = aiUiState,
-        hasCustomApiKey = hasCustomApiKey,
-        useFirebaseCloudAi = useFirebaseCloudAi,
-        onUpdateTopic = onUpdateAiTopic,
-        onSelectScenario = onSelectAiScenario,
-        onSelectQuickPreset = onSelectQuickPreset,
-        onSelectTone = onSelectAiTone,
-        onGenerate = onGenerateAiBundle,
-        onMoreIdeas = onMoreAiIdeas,
-        onUseOnPoster = onUseAiBundleOnPoster,
-        onCaptionCopied = onCaptionCopied,
-        onOpenAiSettings = onOpenAiSettings
-    )
+    if (aiGeneratorEnabled) {
+        AiGeneratorPanel(
+            language = language,
+            aiTopic = aiTopic,
+            aiTone = aiTone,
+            aiScenario = aiScenario,
+            selectedQuickPresetId = selectedQuickPresetId,
+            generatedBundle = generatedBundle,
+            appliedToPoster = appliedToPoster,
+            aiUiState = aiUiState,
+            hasCustomApiKey = hasCustomApiKey,
+            useFirebaseCloudAi = useFirebaseCloudAi,
+            onUpdateTopic = onUpdateAiTopic,
+            onSelectScenario = onSelectAiScenario,
+            onSelectQuickPreset = onSelectQuickPreset,
+            onSelectTone = onSelectAiTone,
+            onGenerate = onGenerateAiBundle,
+            onMoreIdeas = onMoreAiIdeas,
+            onUseOnPoster = onUseAiBundleOnPoster,
+            onCaptionCopied = onCaptionCopied,
+            onOpenAiSettings = onOpenAiSettings
+        )
+    } else {
+        Card(
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = "AI टेक्स्ट जनरेटर को Admin द्वारा अस्थायी रूप से रोका गया है। आप नीचे अपने टेक्स्ट सीधे एडिट कर सकते हैं।",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(14.dp)
+            )
+        }
+    }
 
     // 2. Text & Shop Branding Fields
     Card(
@@ -1214,6 +1309,88 @@ private fun EditorControlsSection(
                 )
             }
 
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+
+            Text(
+                text = "ग्राहक के नाम का पर्सनल कार्ड व ऑफ़र प्राइस टैग",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+
+            OutlinedTextField(
+                value = draft.recipientCustomerName,
+                onValueChange = onUpdateRecipientCustomerName,
+                label = { Text("प्रिय ग्राहक / मेहमान का नाम (उदा: रमेश शर्मा)") },
+                placeholder = { Text("नाम लिखें -> कार्ड पर '✨ प्रिय रमेश शर्मा जी ✨' दिखेगा") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("editor_recipient_customer_input")
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = draft.originalPriceStrike,
+                    onValueChange = { onUpdatePriceOffer(it, draft.offerPrice, draft.discountTag) },
+                    label = { Text("पुरानी कीमत (MRP)") },
+                    placeholder = { Text("₹499") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("editor_price_strike_input")
+                )
+                OutlinedTextField(
+                    value = draft.offerPrice,
+                    onValueChange = { onUpdatePriceOffer(draft.originalPriceStrike, it, draft.discountTag) },
+                    label = { Text("ऑफ़र कीमत") },
+                    placeholder = { Text("₹299") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("editor_price_offer_input")
+                )
+                OutlinedTextField(
+                    value = draft.discountTag,
+                    onValueChange = { onUpdatePriceOffer(draft.originalPriceStrike, draft.offerPrice, it) },
+                    label = { Text("छूट टैग") },
+                    placeholder = { Text("40% OFF") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("editor_price_discount_input")
+                )
+            }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FilterChip(
+                    selected = draft.originalPriceStrike == "₹499" && draft.offerPrice == "₹299",
+                    onClick = { onUpdatePriceOffer("₹499", "₹299", "40% OFF") },
+                    label = { Text("₹499 → ₹299 (40% OFF)") },
+                    modifier = Modifier.testTag("price_preset_499_299")
+                )
+                FilterChip(
+                    selected = draft.originalPriceStrike == "₹999" && draft.offerPrice == "₹599",
+                    onClick = { onUpdatePriceOffer("₹999", "₹599", "FLAT 40% छूट") },
+                    label = { Text("₹999 → ₹599 (40% छूट)") },
+                    modifier = Modifier.testTag("price_preset_999_599")
+                )
+                if (draft.hasPriceOffer()) {
+                    FilterChip(
+                        selected = false,
+                        onClick = { onUpdatePriceOffer("", "", "") },
+                        label = { Text("Clear Price") },
+                        modifier = Modifier.testTag("price_preset_clear")
+                    )
+                }
+            }
+
             OutlinedButton(
                 onClick = onSaveShopBranding,
                 modifier = Modifier
@@ -1266,7 +1443,12 @@ private fun EditorControlsSection(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    val previewShape = if (draft.photoShapeMode == PhotoShapeMode.CIRCLE) {
+                    val isCircleOrGolden = draft.photoShapeMode == PhotoShapeMode.CIRCLE ||
+                        draft.photoShapeMode == PhotoShapeMode.GOLDEN_ROUND ||
+                        draft.photoShapeMode == PhotoShapeMode.GOLDEN_ORNAMENTAL
+                    val isGoldenFrame = draft.photoShapeMode == PhotoShapeMode.GOLDEN_ROUND ||
+                        draft.photoShapeMode == PhotoShapeMode.GOLDEN_ORNAMENTAL
+                    val previewShape = if (isCircleOrGolden) {
                         CircleShape
                     } else {
                         RoundedCornerShape(12.dp)
@@ -1283,7 +1465,11 @@ private fun EditorControlsSection(
                             .size(64.dp)
                             .clip(previewShape)
                             .background(Color.White)
-                            .border(1.dp, MaterialTheme.colorScheme.outline, previewShape)
+                            .border(
+                                width = if (isGoldenFrame) 2.5.dp else 1.dp,
+                                color = if (isGoldenFrame) Color(0xFFF59E0B) else MaterialTheme.colorScheme.outline,
+                                shape = previewShape
+                            )
                     )
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1363,10 +1549,16 @@ private fun EditorControlsSection(
                         FilterChip(
                             selected = draft.photoShapeMode == shape,
                             onClick = { onUpdatePhotoShapeMode(shape) },
-                            label = { Text(shape.label) }
+                            label = { Text("${shape.emoji} ${shape.label}") },
+                            modifier = Modifier.testTag("photo_shape_${shape.id}")
                         )
                     }
                 }
+                Text(
+                    text = "💡 सेल्फ़ी/फोटो पर 1-Click Remove BG दबाएं और '🟡 Golden Ring' या '👑 Royal Frame' चुनें!",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }
@@ -1444,6 +1636,12 @@ private fun EditorControlsSection(
                     onClick = { onUpdateQrSticker("upi://pay?pa=yourupi@bank&pn=Shop", "Pay Now") },
                     label = { Text("UPI Pay") },
                     modifier = Modifier.testTag("qr_preset_upi")
+                )
+                FilterChip(
+                    selected = draft.templateId == "digital_visiting_card" && draft.qrContent.isNotBlank(),
+                    onClick = onOpenDigitalVisitingCard,
+                    label = { Text("🪪 डिजिटल UPI विजिटिंग कार्ड") },
+                    modifier = Modifier.testTag("qr_preset_visiting_card")
                 )
                 if (draft.qrContent.isNotBlank()) {
                     FilterChip(
@@ -1719,6 +1917,28 @@ private fun EditorControlsSection(
             }
         }
     }
+
+    // 5. Festival Particles & Sparkle Effects
+    FestivalEffectsAndAnimationCard(
+        draft = draft,
+        onUpdateAnimationStyle = onUpdateAnimationStyle,
+        onUpdateParticleDensity = onUpdateParticleDensity
+    )
+
+    // 6. Background Devotional / Celebratory Music & Voice-Over for Video Greetings
+    ReelMusicAndVoiceOverCard(
+        draft = draft,
+        language = language,
+        isExportingVideo = isExportingVideo,
+        onSelectMusicTrack = onSelectMusicTrack,
+        onPickCustomMusic = onPickCustomMusic,
+        onUpdateMusicVolume = onUpdateMusicVolume,
+        onSelectVoiceOverMode = onSelectVoiceOverMode,
+        onUpdateVoiceOverScript = onUpdateVoiceOverScript,
+        onSaveVoiceOverAudio = onSaveVoiceOverAudio,
+        onShowMessage = onShowMessage,
+        onExportVideoWithAudio = onExportAnimatedReel
+    )
 
     Spacer(modifier = Modifier.height(12.dp))
 }

@@ -283,7 +283,11 @@ fun AuthScreen(
                         // 1. Full Name
                         OutlinedTextField(
                             value = registerName,
-                            onValueChange = { registerName = it.take(50) },
+                            onValueChange = {
+                                registerName = it.take(50)
+                                errorMessage = null
+                                successMessage = null
+                            },
                             label = { Text("आपका पूरा नाम") },
                             leadingIcon = {
                                 Icon(Icons.Default.Person, contentDescription = null)
@@ -301,6 +305,8 @@ fun AuthScreen(
                                 val hasPlus = input.startsWith("+")
                                 val digits = input.filter { it.isDigit() }.take(MAX_PHONE_DIGITS)
                                 registerPhone = if (hasPlus) "+$digits" else digits
+                                errorMessage = null
+                                successMessage = null
                             },
                             label = { Text("आपका मोबाइल नंबर") },
                             supportingText = { Text("न्यूनतम $MIN_PHONE_DIGITS और अधिकतम $MAX_PHONE_DIGITS अंक") },
@@ -317,7 +323,11 @@ fun AuthScreen(
                         // 3. Email ID (for verification)
                         OutlinedTextField(
                             value = registerEmail,
-                            onValueChange = { registerEmail = it.trim() },
+                            onValueChange = {
+                                registerEmail = it.trim()
+                                errorMessage = null
+                                successMessage = null
+                            },
                             label = { Text("आपकी ईमेल ID (वेरिफिकेशन के लिए)") },
                             leadingIcon = {
                                 Icon(Icons.Default.Email, contentDescription = null)
@@ -332,7 +342,11 @@ fun AuthScreen(
                         // 4. Password
                         OutlinedTextField(
                             value = registerPassword,
-                            onValueChange = { registerPassword = it.take(MAX_PASSWORD_LENGTH) },
+                            onValueChange = {
+                                registerPassword = it.take(MAX_PASSWORD_LENGTH)
+                                errorMessage = null
+                                successMessage = null
+                            },
                             label = { Text("पासवर्ड ($MIN_PASSWORD_LENGTH से $MAX_PASSWORD_LENGTH अक्षर)") },
                             supportingText = { Text("न्यूनतम $MIN_PASSWORD_LENGTH और अधिकतम $MAX_PASSWORD_LENGTH अक्षर") },
                             leadingIcon = {
@@ -357,7 +371,11 @@ fun AuthScreen(
                         // 5. Confirm Password
                         OutlinedTextField(
                             value = registerConfirmPassword,
-                            onValueChange = { registerConfirmPassword = it.take(MAX_PASSWORD_LENGTH) },
+                            onValueChange = {
+                                registerConfirmPassword = it.take(MAX_PASSWORD_LENGTH)
+                                errorMessage = null
+                                successMessage = null
+                            },
                             label = { Text("कन्फर्म पासवर्ड") },
                             leadingIcon = {
                                 Icon(Icons.Default.Lock, contentDescription = null)
@@ -381,7 +399,11 @@ fun AuthScreen(
                         // Login Mode inputs
                         OutlinedTextField(
                             value = loginEmail,
-                            onValueChange = { loginEmail = it.trim() },
+                            onValueChange = {
+                                loginEmail = it.trim()
+                                errorMessage = null
+                                successMessage = null
+                            },
                             label = { Text("आपकी ईमेल ID") },
                             leadingIcon = {
                                 Icon(Icons.Default.Email, contentDescription = null)
@@ -395,7 +417,11 @@ fun AuthScreen(
 
                         OutlinedTextField(
                             value = loginPassword,
-                            onValueChange = { loginPassword = it.take(MAX_PASSWORD_LENGTH) },
+                            onValueChange = {
+                                loginPassword = it.take(MAX_PASSWORD_LENGTH)
+                                errorMessage = null
+                                successMessage = null
+                            },
                             label = { Text("पासवर्ड") },
                             leadingIcon = {
                                 Icon(Icons.Default.Lock, contentDescription = null)

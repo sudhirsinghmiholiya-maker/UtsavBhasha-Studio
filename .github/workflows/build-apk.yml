@@ -73,7 +73,25 @@ jobs:
           fi
 
       - name: Build Debug APK
-        run: ./gradlew assembleDebug --stacktrace --info
+        shell: bash
+        run: |
+          set +e
+          ./gradlew assembleDebug \
+            --no-daemon \
+            --no-configuration-cache \
+            --max-workers=2 \
+            --console=plain \
+            --stacktrace \
+            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" \
+            > gradle-build.log 2>&1
+          STATUS=$?
+          set -e
+          tail -n 100 gradle-build.log
+          if [ $STATUS -ne 0 ]; then
+            echo "================ GRADLE FAILURE SUMMARY ================"
+            grep -n -C 6 -E "FAILURE:|What went wrong:|Caused by:|Execution failed for task|e: file://|OutOfMemoryError" gradle-build.log | tail -n 80 || true
+            exit $STATUS
+          fi
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

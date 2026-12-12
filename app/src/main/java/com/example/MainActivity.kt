@@ -214,15 +214,25 @@ class MainActivity : ComponentActivity() {
                 val currentUser by firebaseAuth.authStateFlow()
                     .collectAsStateWithLifecycle(initialValue = firebaseAuth.currentUser)
                 var emailVerifiedNonce by remember { mutableStateOf(0) }
+                var holdAuthScreenForRegistrationOtp by remember { mutableStateOf(false) }
 
                 val user = currentUser
                 val isUserVerified = remember(user?.uid, user?.isEmailVerified, emailVerifiedNonce) {
                     user != null && isUserEmailVerifiedOrGoogle(user)
                 }
-                if (user == null) {
+                if (user == null || holdAuthScreenForRegistrationOtp) {
                     UtsavBhashaTheme(language = StudioLanguage.HINDI) {
                         AuthScreen(
+                            onRegistrationFlowActiveChange = { active ->
+                                holdAuthScreenForRegistrationOtp = active
+                            },
+                            onRegistrationProfileDraft = { draft ->
+                                if (draft.hasAnyField()) {
+                                    pendingOnboardingProfile = draft
+                                }
+                            },
                             onAuthSuccess = { draft ->
+                                holdAuthScreenForRegistrationOtp = false
                                 if (draft.hasAnyField()) {
                                     pendingOnboardingProfile = draft
                                 }

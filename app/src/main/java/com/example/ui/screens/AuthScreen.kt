@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.util.Patterns
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,20 +20,27 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.MarkEmailRead
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -44,6 +52,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -51,8 +60,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -70,13 +81,30 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.auth.CountryDialCode
+import com.example.auth.CountryPhoneCodes
 import com.example.auth.attemptAutoSignIn
+import com.example.auth.completePhoneOtpRegistration
 import com.example.auth.mapFirebaseAuthErrorMessage
 import com.example.auth.onGoogleSignInClicked
 import com.example.auth.registerUserWithEmailPassword
+import com.example.auth.reloadAndSignOutIfEmailVerified
+import com.example.auth.resendEmailVerification
+import com.example.auth.sendRegistrationPhoneOtp
 import com.example.auth.signInWithEmailPassword
+import com.example.auth.verifyEmailVerificationCodeInApp
+import com.google.firebase.Firebase
+import com.google.firebase.auth.PhoneAuthProvider
+import com.google.firebase.auth.auth
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 data class RegistrationProfileDraft(
@@ -93,16 +121,26 @@ data class RegistrationProfileDraft(
     }
 }
 
-private const val MIN_PHONE_DIGITS = 10
+private const val MIN_PHONE_DIGITS = 5
 private const val MAX_PHONE_DIGITS = 15
 private const val MIN_PASSWORD_LENGTH = 8
 private const val MAX_PASSWORD_LENGTH = 32
+private const val OTP_RESEND_SECONDS = 60
+
+private enum class RegistrationOtpMode {
+    NONE,
+    PHONE_SMS_OTP,
+    EMAIL_CODE_FALLBACK
+}
 
 @Composable
 fun AuthScreen(
+    onRegistrationFlowActiveChange: (Boolean) -> Unit = {},
+    onRegistrationProfileDraft: (RegistrationProfileDraft) -> Unit = {},
     onAuthSuccess: (RegistrationProfileDraft) -> Unit
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) {
         runCatching { CredentialManager.create(context) }.getOrNull()
@@ -117,12 +155,31 @@ fun AuthScreen(
     // Register inputs
     var isRegisterMode by rememberSaveable { mutableStateOf(true) }
     var registerName by rememberSaveable { mutableStateOf("") }
+    var selectedCountryIso by rememberSaveable { mutableStateOf(CountryPhoneCodes.defaultCountry.isoCode) }
+    val selectedCountry = remember(selectedCountryIso) { CountryPhoneCodes.findByIso(selectedCountryIso) }
+    var showCountryPicker by remember { mutableStateOf(false) }
     var registerPhone by rememberSaveable { mutableStateOf("") }
     var registerEmail by rememberSaveable { mutableStateOf("") }
     var registerPassword by rememberSaveable { mutableStateOf("") }
     var registerConfirmPassword by rememberSaveable { mutableStateOf("") }
     var isRegisterPasswordVisible by rememberSaveable { mutableStateOf(false) }
     var isRegisterConfirmVisible by rememberSaveable { mutableStateOf(false) }
+
+    // Registration OTP Verification Dialog state
+    var otpMode by remember { mutableStateOf(RegistrationOtpMode.NONE) }
+    var phoneVerificationId by remember { mutableStateOf<String?>(null) }
+    var phoneResendToken by remember { mutableStateOf<PhoneAuthProvider.ForceResendingToken?>(null) }
+    var otpInput by remember { mutableStateOf("") }
+    var otpResendCountdown by remember { mutableIntStateOf(0) }
+    var otpDialogError by remember { mutableStateOf<String?>(null) }
+    var otpDialogInfo by remember { mutableStateOf<String?>(null) }
+    var isVerifyingOtp by remember { mutableStateOf(false) }
+    var isResendingOtp by remember { mutableStateOf(false) }
+    var pendingName by remember { mutableStateOf("") }
+    var pendingPhoneDisplay by remember { mutableStateOf("") }
+    var pendingPhoneE164 by remember { mutableStateOf("") }
+    var pendingEmail by remember { mutableStateOf("") }
+    var pendingPassword by remember { mutableStateOf("") }
 
     // Login inputs
     var loginEmail by rememberSaveable { mutableStateOf("") }
@@ -131,6 +188,57 @@ fun AuthScreen(
 
     // Forgot password modal state
     var showForgotPasswordDialog by remember { mutableStateOf(false) }
+
+    fun finishOtpAndPromptLogin(message: String) {
+        onRegistrationProfileDraft(
+            RegistrationProfileDraft(
+                displayName = pendingName,
+                phoneNumber = pendingPhoneDisplay
+            )
+        )
+        onRegistrationFlowActiveChange(false)
+        otpMode = RegistrationOtpMode.NONE
+        otpInput = ""
+        otpDialogError = null
+        otpDialogInfo = null
+        isVerifyingOtp = false
+        isResendingOtp = false
+        isSubmitting = false
+        isRegisterMode = false
+        loginEmail = pendingEmail
+        loginPassword = ""
+        registerPassword = ""
+        registerConfirmPassword = ""
+        errorMessage = null
+        successMessage = message
+    }
+
+    LaunchedEffect(otpMode, otpResendCountdown) {
+        if (otpMode != RegistrationOtpMode.NONE && otpResendCountdown > 0) {
+            delay(1000L)
+            otpResendCountdown -= 1
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, otpMode) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME &&
+                otpMode == RegistrationOtpMode.EMAIL_CODE_FALLBACK &&
+                !isVerifyingOtp
+            ) {
+                scope.launch {
+                    val verified = reloadAndSignOutIfEmailVerified().getOrNull() == true
+                    if (verified) {
+                        finishOtpAndPromptLogin(
+                            "रजिस्ट्रेशन और वेरीफिकेशन सफल! अब कृपया लॉगिन करें।"
+                        )
+                    }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(Unit) {
         attemptAutoSignIn(
@@ -258,26 +366,20 @@ fun AuthScreen(
                         }
                     }
 
-                    Text(
-                        text = if (isRegisterMode) {
-                            "अकाउंट बनाएं (Email Verification)"
-                        } else {
-                            "अपने अकाउंट में लॉगिन करें"
-                        },
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    if (!isRegisterMode) {
+                        Text(
+                            text = "अपने अकाउंट में लॉगिन करें",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
 
-                    Text(
-                        text = if (isRegisterMode) {
-                            "अपना नाम, मोबाइल नंबर, ईमेल ID और पासवर्ड भरें। केवल आपकी ईमेल ID वेरीफाई होगी।"
-                        } else {
-                            "अपनी रजिस्टर्ड ईमेल आईडी और पासवर्ड डालकर लॉगिन करें।"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                        Text(
+                            text = "अपनी रजिस्टर्ड ईमेल आईडी और पासवर्ड डालकर लॉगिन करें।",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
 
                     if (isRegisterMode) {
                         // 1. Full Name
@@ -298,29 +400,65 @@ fun AuthScreen(
                                 .testTag("auth_register_name_input")
                         )
 
-                        // 2. Mobile Number
-                        OutlinedTextField(
-                            value = registerPhone,
-                            onValueChange = { input ->
-                                val hasPlus = input.startsWith("+")
-                                val digits = input.filter { it.isDigit() }.take(MAX_PHONE_DIGITS)
-                                registerPhone = if (hasPlus) "+$digits" else digits
-                                errorMessage = null
-                                successMessage = null
-                            },
-                            label = { Text("आपका मोबाइल नंबर") },
-                            supportingText = { Text("न्यूनतम $MIN_PHONE_DIGITS और अधिकतम $MAX_PHONE_DIGITS अंक") },
-                            leadingIcon = {
-                                Icon(Icons.Default.Phone, contentDescription = null)
-                            },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                            singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("auth_register_phone_input")
-                        )
+                        // 2. Country Code Dropdown + Mobile Number
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier.width(126.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = "${selectedCountry.flagEmoji} ${selectedCountry.dialCode}",
+                                    onValueChange = {},
+                                    readOnly = true,
+                                    enabled = false,
+                                    label = { Text("कोड", maxLines = 1) },
+                                    trailingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.ArrowDropDown,
+                                            contentDescription = "Select country code"
+                                        )
+                                    },
+                                    singleLine = true,
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        disabledTextColor = MaterialTheme.colorScheme.onSurface,
+                                        disabledBorderColor = MaterialTheme.colorScheme.outline,
+                                        disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        disabledTrailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .clip(OutlinedTextFieldDefaults.shape)
+                                        .clickable { showCountryPicker = true }
+                                        .testTag("auth_country_code_dropdown")
+                                )
+                            }
 
-                        // 3. Email ID (for verification)
+                            OutlinedTextField(
+                                value = registerPhone,
+                                onValueChange = { input ->
+                                    registerPhone = input.filter { it.isDigit() }.take(MAX_PHONE_DIGITS)
+                                    errorMessage = null
+                                    successMessage = null
+                                },
+                                label = { Text("आपका मोबाइल नंबर") },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Phone, contentDescription = null)
+                                },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                singleLine = true,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("auth_register_phone_input")
+                            )
+                        }
+
+                        // 3. Email ID
                         OutlinedTextField(
                             value = registerEmail,
                             onValueChange = {
@@ -328,7 +466,7 @@ fun AuthScreen(
                                 errorMessage = null
                                 successMessage = null
                             },
-                            label = { Text("आपकी ईमेल ID (वेरिफिकेशन के लिए)") },
+                            label = { Text("ईमेल आईडी") },
                             leadingIcon = {
                                 Icon(Icons.Default.Email, contentDescription = null)
                             },
@@ -499,20 +637,16 @@ fun AuthScreen(
                             successMessage = null
                             if (isRegisterMode) {
                                 val cleanName = registerName.trim()
-                                val cleanPhone = registerPhone.trim()
+                                val phoneDigits = registerPhone.filter { it.isDigit() }
+                                val cleanPhone = "${selectedCountry.dialCode} $phoneDigits".trim()
                                 val cleanEmail = registerEmail.trim()
 
-                                val phoneDigits = cleanPhone.count { it.isDigit() }
                                 if (cleanName.isBlank()) {
                                     errorMessage = "कृपया अपना पूरा नाम दर्ज करें।"
                                     return@Button
                                 }
-                                if (phoneDigits < MIN_PHONE_DIGITS) {
-                                    errorMessage = "कृपया कम से कम $MIN_PHONE_DIGITS अंकों का वैध मोबाइल नंबर दर्ज करें।"
-                                    return@Button
-                                }
-                                if (phoneDigits > MAX_PHONE_DIGITS) {
-                                    errorMessage = "मोबाइल नंबर अधिकतम $MAX_PHONE_DIGITS अंकों का हो सकता है।"
+                                if (phoneDigits.length < MIN_PHONE_DIGITS || phoneDigits.length > MAX_PHONE_DIGITS) {
+                                    errorMessage = "कृपया वैध मोबाइल नंबर दर्ज करें।"
                                     return@Button
                                 }
                                 if (!Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()) {
@@ -532,32 +666,90 @@ fun AuthScreen(
                                     return@Button
                                 }
 
-                                scope.launch {
-                                    isSubmitting = true
-                                    val result = registerUserWithEmailPassword(
-                                        name = cleanName,
-                                        phone = cleanPhone,
-                                        email = cleanEmail,
-                                        password = registerPassword
-                                    )
-                                    isSubmitting = false
-                                    result.fold(
-                                        onSuccess = {
-                                            onAuthSuccess(
-                                                RegistrationProfileDraft(
-                                                    displayName = cleanName,
-                                                    phoneNumber = cleanPhone
-                                                )
+                                val e164Phone = "${selectedCountry.dialCode}$phoneDigits"
+                                pendingName = cleanName
+                                pendingPhoneDisplay = cleanPhone
+                                pendingPhoneE164 = e164Phone
+                                pendingEmail = cleanEmail
+                                pendingPassword = registerPassword
+
+                                isSubmitting = true
+                                onRegistrationFlowActiveChange(true)
+                                sendRegistrationPhoneOtp(
+                                    context = context,
+                                    e164PhoneNumber = e164Phone,
+                                    onCodeSent = { verificationId, token ->
+                                        isSubmitting = false
+                                        phoneVerificationId = verificationId
+                                        phoneResendToken = token
+                                        otpInput = ""
+                                        otpDialogError = null
+                                        otpDialogInfo = "आपके नंबर $cleanPhone पर OTP भेजा गया है।"
+                                        otpResendCountdown = OTP_RESEND_SECONDS
+                                        otpMode = RegistrationOtpMode.PHONE_SMS_OTP
+                                    },
+                                    onAutoVerified = { credential ->
+                                        scope.launch {
+                                            val linkResult = completePhoneOtpRegistration(
+                                                credential = credential,
+                                                name = pendingName,
+                                                email = pendingEmail,
+                                                password = pendingPassword
                                             )
-                                        },
-                                        onFailure = { err ->
-                                            errorMessage = mapFirebaseAuthErrorMessage(
-                                                err,
-                                                "रजिस्ट्रेशन में समस्या आई। कृपया पुनः प्रयास करें।"
+                                            isSubmitting = false
+                                            linkResult.fold(
+                                                onSuccess = {
+                                                    finishOtpAndPromptLogin(
+                                                        "रजिस्ट्रेशन और OTP वेरीफिकेशन सफल! अब कृपया लॉगिन करें।"
+                                                    )
+                                                },
+                                                onFailure = { err ->
+                                                    onRegistrationFlowActiveChange(false)
+                                                    errorMessage = mapFirebaseAuthErrorMessage(
+                                                        err,
+                                                        "रजिस्ट्रेशन में समस्या आई। कृपया पुनः प्रयास करें।"
+                                                    )
+                                                }
                                             )
                                         }
-                                    )
-                                }
+                                    },
+                                    onFailed = { err, isServerPhoneAuthUnavailable ->
+                                        if (isServerPhoneAuthUnavailable) {
+                                            scope.launch {
+                                                val fallbackResult = registerUserWithEmailPassword(
+                                                    name = pendingName,
+                                                    phone = pendingPhoneDisplay,
+                                                    email = pendingEmail,
+                                                    password = pendingPassword
+                                                )
+                                                isSubmitting = false
+                                                fallbackResult.fold(
+                                                    onSuccess = {
+                                                        otpInput = ""
+                                                        otpDialogError = null
+                                                        otpDialogInfo = "वेरिफिकेशन कोड/लिंक $pendingEmail पर भेजा गया है।"
+                                                        otpResendCountdown = OTP_RESEND_SECONDS
+                                                        otpMode = RegistrationOtpMode.EMAIL_CODE_FALLBACK
+                                                    },
+                                                    onFailure = { fallbackErr ->
+                                                        onRegistrationFlowActiveChange(false)
+                                                        errorMessage = mapFirebaseAuthErrorMessage(
+                                                            fallbackErr,
+                                                            "रजिस्ट्रेशन में समस्या आई। कृपया पुनः प्रयास करें।"
+                                                        )
+                                                    }
+                                                )
+                                            }
+                                        } else {
+                                            isSubmitting = false
+                                            onRegistrationFlowActiveChange(false)
+                                            errorMessage = mapFirebaseAuthErrorMessage(
+                                                err,
+                                                "OTP भेजने में समस्या आई। कृपया मोबाइल नंबर जांचें।"
+                                            )
+                                        }
+                                    }
+                                )
                             } else {
                                 // Login Mode
                                 val cleanEmail = loginEmail.trim()
@@ -611,14 +803,14 @@ fun AuthScreen(
                             )
                         } else {
                             Icon(
-                                imageVector = if (isRegisterMode) Icons.Default.MarkEmailRead else Icons.Default.Lock,
+                                imageVector = if (isRegisterMode) Icons.Default.Person else Icons.Default.Lock,
                                 contentDescription = null,
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = if (isRegisterMode) {
-                                    "रजिस्टर करें और ईमेल वेरीफाई करें"
+                                    "रजिस्टर करें"
                                 } else {
                                     "पासवर्ड से लॉगिन करें"
                                 },
@@ -646,15 +838,16 @@ fun AuthScreen(
                     }
 
                     // Google Sign-In 1-Tap Option
-                    OutlinedButton(
+                    Button(
                         onClick = {
                             errorMessage = null
                             successMessage = null
                             isGoogleSigningIn = true
                             val capturedDraft = if (isRegisterMode) {
+                                val rawDigits = registerPhone.filter { it.isDigit() }
                                 RegistrationProfileDraft(
                                     displayName = registerName.trim(),
-                                    phoneNumber = registerPhone.trim()
+                                    phoneNumber = if (rawDigits.isNotBlank()) "${selectedCountry.dialCode} $rawDigits" else ""
                                 )
                             } else {
                                 RegistrationProfileDraft()
@@ -679,33 +872,217 @@ fun AuthScreen(
                         },
                         enabled = !isSubmitting && !isGoogleSigningIn,
                         shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF991B1B),
+                            contentColor = Color.White
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 50.dp)
+                            .heightIn(min = 52.dp)
                             .testTag("google_sign_in_button")
                     ) {
                         if (isGoogleSigningIn) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier.size(22.dp),
+                                color = Color.White,
                                 strokeWidth = 2.dp
                             )
                         } else {
                             Icon(
                                 imageVector = Icons.Default.Lock,
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Google से 1-टैप में बिना पासवर्ड लॉगिन करें",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold
+                                text = "Login with Google",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
                             )
                         }
                     }
                 }
             }
         }
+    }
+
+    if (otpMode != RegistrationOtpMode.NONE) {
+        RegistrationOtpDialog(
+            mode = otpMode,
+            phoneDisplay = pendingPhoneDisplay,
+            emailDisplay = pendingEmail,
+            otpInput = otpInput,
+            onOtpInputChange = { value ->
+                otpInput = if (otpMode == RegistrationOtpMode.PHONE_SMS_OTP) {
+                    value.filter { it.isDigit() }.take(6)
+                } else {
+                    value
+                }
+                otpDialogError = null
+            },
+            resendCountdown = otpResendCountdown,
+            isVerifying = isVerifyingOtp,
+            isResending = isResendingOtp,
+            errorMessage = otpDialogError,
+            infoMessage = otpDialogInfo,
+            onVerifyClick = {
+                otpDialogError = null
+                otpDialogInfo = null
+                if (otpMode == RegistrationOtpMode.PHONE_SMS_OTP) {
+                    val code = otpInput.trim()
+                    val verId = phoneVerificationId
+                    if (code.length < 6 || verId.isNullOrBlank()) {
+                        otpDialogError = "कृपया 6 अंकों का वैध OTP दर्ज करें।"
+                        return@RegistrationOtpDialog
+                    }
+                    scope.launch {
+                        isVerifyingOtp = true
+                        val credential = PhoneAuthProvider.getCredential(verId, code)
+                        val result = completePhoneOtpRegistration(
+                            credential = credential,
+                            name = pendingName,
+                            email = pendingEmail,
+                            password = pendingPassword
+                        )
+                        isVerifyingOtp = false
+                        result.fold(
+                            onSuccess = {
+                                finishOtpAndPromptLogin(
+                                    "रजिस्ट्रेशन और OTP वेरीफिकेशन सफल! अब कृपया लॉगिन करें।"
+                                )
+                            },
+                            onFailure = { err ->
+                                otpDialogError = mapFirebaseAuthErrorMessage(
+                                    err,
+                                    "OTP सत्यापित करने में समस्या आई। कृपया पुनः प्रयास करें।"
+                                )
+                            }
+                        )
+                    }
+                } else {
+                    val codeOrLink = otpInput.trim()
+                    scope.launch {
+                        isVerifyingOtp = true
+                        val result = if (codeOrLink.isNotBlank()) {
+                            verifyEmailVerificationCodeInApp(codeOrLink)
+                        } else {
+                            reloadAndSignOutIfEmailVerified()
+                        }
+                        isVerifyingOtp = false
+                        result.fold(
+                            onSuccess = { verified ->
+                                if (verified) {
+                                    finishOtpAndPromptLogin(
+                                        "रजिस्ट्रेशन और वेरीफिकेशन सफल! अब कृपया लॉगिन करें।"
+                                    )
+                                } else {
+                                    otpDialogError = "अभी तक वेरीफिकेशन पूरा नहीं हुआ है। कृपया प्राप्त कोड दर्ज करें या ईमेल लिंक पर क्लिक करें।"
+                                }
+                            },
+                            onFailure = { err ->
+                                otpDialogError = mapFirebaseAuthErrorMessage(
+                                    err,
+                                    "वेरीफिकेशन में समस्या आई। कृपया कोड पुनः जांचें।"
+                                )
+                            }
+                        )
+                    }
+                }
+            },
+            onResendClick = {
+                otpDialogError = null
+                otpDialogInfo = null
+                if (otpMode == RegistrationOtpMode.PHONE_SMS_OTP) {
+                    isResendingOtp = true
+                    sendRegistrationPhoneOtp(
+                        context = context,
+                        e164PhoneNumber = pendingPhoneE164,
+                        resendToken = phoneResendToken,
+                        onCodeSent = { newVerId, newToken ->
+                            isResendingOtp = false
+                            phoneVerificationId = newVerId
+                            phoneResendToken = newToken
+                            otpResendCountdown = OTP_RESEND_SECONDS
+                            otpDialogInfo = "नया OTP $pendingPhoneDisplay पर भेज दिया गया है।"
+                        },
+                        onAutoVerified = { credential ->
+                            scope.launch {
+                                isResendingOtp = false
+                                isVerifyingOtp = true
+                                val linkResult = completePhoneOtpRegistration(
+                                    credential = credential,
+                                    name = pendingName,
+                                    email = pendingEmail,
+                                    password = pendingPassword
+                                )
+                                isVerifyingOtp = false
+                                linkResult.fold(
+                                    onSuccess = {
+                                        finishOtpAndPromptLogin(
+                                            "रजिस्ट्रेशन और OTP वेरीफिकेशन सफल! अब कृपया लॉगिन करें।"
+                                        )
+                                    },
+                                    onFailure = { err ->
+                                        otpDialogError = mapFirebaseAuthErrorMessage(
+                                            err,
+                                            "वेरीफिकेशन में समस्या आई। कृपया पुनः प्रयास करें।"
+                                        )
+                                    }
+                                )
+                            }
+                        },
+                        onFailed = { err, _ ->
+                            isResendingOtp = false
+                            otpDialogError = mapFirebaseAuthErrorMessage(
+                                err,
+                                "OTP दोबारा भेजने में समस्या आई।"
+                            )
+                        }
+                    )
+                } else {
+                    scope.launch {
+                        isResendingOtp = true
+                        val result = resendEmailVerification()
+                        isResendingOtp = false
+                        result.fold(
+                            onSuccess = {
+                                otpResendCountdown = OTP_RESEND_SECONDS
+                                otpDialogInfo = "नया वेरिफिकेशन कोड/लिंक $pendingEmail पर भेज दिया गया है।"
+                            },
+                            onFailure = { err ->
+                                otpDialogError = mapFirebaseAuthErrorMessage(
+                                    err,
+                                    "दोबारा कोड भेजने में समस्या आई।"
+                                )
+                            }
+                        )
+                    }
+                }
+            },
+            onDismiss = {
+                if (!isVerifyingOtp && !isResendingOtp) {
+                    runCatching { Firebase.auth.signOut() }
+                    onRegistrationFlowActiveChange(false)
+                    otpMode = RegistrationOtpMode.NONE
+                    otpInput = ""
+                    otpDialogError = null
+                    otpDialogInfo = null
+                }
+            }
+        )
+    }
+
+    if (showCountryPicker) {
+        CountryCodePickerDialog(
+            selectedCountry = selectedCountry,
+            onCountrySelected = { country ->
+                selectedCountryIso = country.isoCode
+                showCountryPicker = false
+                errorMessage = null
+                successMessage = null
+            },
+            onDismiss = { showCountryPicker = false }
+        )
     }
 
     if (showForgotPasswordDialog) {
@@ -728,3 +1105,297 @@ fun AuthScreen(
     }
 }
 
+@Composable
+private fun RegistrationOtpDialog(
+    mode: RegistrationOtpMode,
+    phoneDisplay: String,
+    emailDisplay: String,
+    otpInput: String,
+    onOtpInputChange: (String) -> Unit,
+    resendCountdown: Int,
+    isVerifying: Boolean,
+    isResending: Boolean,
+    errorMessage: String?,
+    infoMessage: String?,
+    onVerifyClick: () -> Unit,
+    onResendClick: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Default.Sms,
+                contentDescription = null,
+                tint = Color(0xFF991B1B),
+                modifier = Modifier.size(36.dp)
+            )
+        },
+        title = {
+            Text(
+                text = "OTP वेरीफिकेशन",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+            )
+        },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = if (mode == RegistrationOtpMode.PHONE_SMS_OTP) {
+                        "$phoneDisplay पर भेजा गया 6 अंकों का OTP नीचे दर्ज करें।"
+                    } else {
+                        "$emailDisplay पर भेजा गया वेरिफिकेशन कोड (या ईमेल लिंक) नीचे डालें।"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                OutlinedTextField(
+                    value = otpInput,
+                    onValueChange = onOtpInputChange,
+                    label = {
+                        Text(
+                            if (mode == RegistrationOtpMode.PHONE_SMS_OTP) {
+                                "OTP दर्ज करें"
+                            } else {
+                                "OTP / वेरिफिकेशन कोड"
+                            }
+                        )
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = if (mode == RegistrationOtpMode.PHONE_SMS_OTP) {
+                            KeyboardType.Number
+                        } else {
+                            KeyboardType.Text
+                        }
+                    ),
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("registration_otp_input")
+                )
+
+                if (!errorMessage.isNullOrBlank()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = errorMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+
+                if (!infoMessage.isNullOrBlank()) {
+                    Surface(
+                        color = Color(0xFFECFDF5),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = infoMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF065F46),
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+
+                TextButton(
+                    onClick = onResendClick,
+                    enabled = resendCountdown == 0 && !isVerifying && !isResending,
+                    modifier = Modifier
+                        .align(Alignment.End)
+                        .testTag("registration_otp_resend_button")
+                ) {
+                    Text(
+                        text = if (isResending) {
+                            "भेजा जा रहा है..."
+                        } else if (resendCountdown > 0) {
+                            "दोबारा OTP भेजें (${resendCountdown}s)"
+                        } else {
+                            "दोबारा OTP भेजें"
+                        },
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onVerifyClick,
+                enabled = !isVerifying && !isResending,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF991B1B),
+                    contentColor = Color.White
+                ),
+                modifier = Modifier.testTag("registration_otp_verify_button")
+            ) {
+                if (isVerifying) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        color = Color.White,
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Text("OTP वेरीफाई करें", fontWeight = FontWeight.Bold)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !isVerifying && !isResending
+            ) {
+                Text("रद्द करें")
+            }
+        }
+    )
+}
+
+@Composable
+private fun CountryCodePickerDialog(
+    selectedCountry: CountryDialCode,
+    onCountrySelected: (CountryDialCode) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var searchQuery by remember { mutableStateOf("") }
+    val filteredCountries = remember(searchQuery) { CountryPhoneCodes.filter(searchQuery) }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 520.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "कंट्री कोड चुनें",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    IconButton(onClick = onDismiss) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close country picker"
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("देश या कोड खोजें (उदा: India, +91, UAE)") },
+                    leadingIcon = {
+                        Icon(Icons.Default.Search, contentDescription = null)
+                    },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Clear search"
+                                )
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("country_code_search_input")
+                )
+
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                ) {
+                    if (filteredCountries.isEmpty()) {
+                        item {
+                            Text(
+                                text = "कोई देश नहीं मिला।",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 24.dp),
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    } else {
+                        items(
+                            items = filteredCountries,
+                            key = { "${it.isoCode}_${it.dialCode}" }
+                        ) { country ->
+                            val isSelected = country.isoCode == selectedCountry.isoCode
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onCountrySelected(country) }
+                                    .background(
+                                        if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                                        else Color.Transparent
+                                    )
+                                    .heightIn(min = 48.dp)
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = country.flagEmoji,
+                                    fontSize = 20.sp
+                                )
+                                Text(
+                                    text = country.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = country.dialCode,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = "Selected",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            HorizontalDivider(
+                                thickness = 0.5.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

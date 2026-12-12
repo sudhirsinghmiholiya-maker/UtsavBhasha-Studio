@@ -16,11 +16,15 @@ import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseException
 import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.auth.PhoneAuthCredential
+import com.google.firebase.auth.PhoneAuthOptions
+import com.google.firebase.auth.PhoneAuthProvider
 import com.google.firebase.auth.UserProfileChangeRequest
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CoroutineScope
@@ -32,6 +36,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.TimeUnit
 
 private const val AUTH_TAG = "Auth"
 
@@ -243,6 +248,133 @@ suspend fun signInWithEmailPassword(
     checkNotNull(authResult.user) { "लॉगिन विफल रहा।" }
 }
 
+fun sendRegistrationPhoneOtp(
+    context: Context,
+    e164PhoneNumber: String,
+    resendToken: PhoneAuthProvider.ForceResendingToken? = null,
+    onCodeSent: (verificationId: String, token: PhoneAuthProvider.ForceResendingToken) -> Unit,
+    onAutoVerified: (PhoneAuthCredential) -> Unit,
+    onFailed: (error: Throwable, isServerPhoneAuthUnavailable: Boolean) -> Unit
+) {
+    val activity = context.findActivity()
+    if (activity == null) {
+        onFailed(IllegalStateException("कृपया मुख्य ऐप स्क्रीन से रजिस्टर करें।"), false)
+        return
+    }
+    val cleanE164 = e164PhoneNumber.replace(" ", "").trim()
+    val auth = runCatching { Firebase.auth }.getOrNull()
+    if (auth == null) {
+        onFailed(IllegalStateException("Firebase Auth उपलब्ध नहीं है।"), true)
+        return
+    }
+
+    val callbacks = object : PhoneAuthProvider.OnVerificationStateChangedCallbacks() {
+        override fun onVerificationCompleted(credential: PhoneAuthCredential) {
+            onAutoVerified(credential)
+        }
+
+        override fun onVerificationFailed(e: FirebaseException) {
+            val code = (e as? FirebaseAuthException)?.errorCode.orEmpty()
+            val msg = e.localizedMessage.orEmpty()
+            val unavailable = code == "ERROR_OPERATION_NOT_ALLOWED" ||
+                code == "ERROR_APP_NOT_AUTHORIZED" ||
+                code == "ERROR_MISSING_CLIENT_IDENTIFIER" ||
+                code == "ERROR_INVALID_APP_CREDENTIAL" ||
+                msg.contains("OPERATION_NOT_ALLOWED", ignoreCase = true) ||
+                msg.contains("not enabled", ignoreCase = true) ||
+                msg.contains("BILLING_NOT_ENABLED", ignoreCase = true) ||
+                msg.contains("missing-client-identifier", ignoreCase = true) ||
+                msg.contains("app-not-authorized", ignoreCase = true) ||
+                msg.contains("reCAPTCHA", ignoreCase = true)
+            Log.w(AUTH_TAG, "Phone OTP verification failed (unavailable=$unavailable, code=$code): ${e.message}", e)
+            onFailed(e, unavailable)
+        }
+
+        override fun onCodeSent(
+            verificationId: String,
+            token: PhoneAuthProvider.ForceResendingToken
+        ) {
+            onCodeSent(verificationId, token)
+        }
+    }
+
+    val optionsBuilder = PhoneAuthOptions.newBuilder(auth)
+        .setPhoneNumber(cleanE164)
+        .setTimeout(60L, TimeUnit.SECONDS)
+        .setActivity(activity)
+        .setCallbacks(callbacks)
+    if (resendToken != null) {
+        optionsBuilder.setForceResendingToken(resendToken)
+    }
+
+    try {
+        PhoneAuthProvider.verifyPhoneNumber(optionsBuilder.build())
+    } catch (t: Throwable) {
+        Log.e(AUTH_TAG, "verifyPhoneNumber threw synchronously", t)
+        onFailed(t, true)
+    }
+}
+
+suspend fun completePhoneOtpRegistration(
+    credential: PhoneAuthCredential,
+    name: String,
+    email: String,
+    password: String
+): Result<Unit> = runCatching {
+    val auth = Firebase.auth
+    val authResult = auth.signInWithCredential(credential).await()
+    val user = checkNotNull(authResult.user) { "यूज़र अकाउंट नहीं बन सका।" }
+    val isNewUser = authResult.additionalUserInfo?.isNewUser == true
+    try {
+        val emailCred = EmailAuthProvider.getCredential(email.trim(), password)
+        user.linkWithCredential(emailCred).await()
+    } catch (linkError: Throwable) {
+        if (isNewUser) {
+            runCatching { user.delete().await() }
+        }
+        runCatching { auth.signOut() }
+        throw linkError
+    }
+    if (name.isNotBlank()) {
+        runCatching {
+            val profileUpdates = UserProfileChangeRequest.Builder()
+                .setDisplayName(name.trim())
+                .build()
+            user.updateProfile(profileUpdates).await()
+        }
+    }
+    auth.signOut()
+}
+
+suspend fun verifyEmailVerificationCodeInApp(codeOrLink: String): Result<Boolean> = runCatching {
+    val code = extractOobCode(codeOrLink)
+    require(code.isNotBlank()) { "कृपया वैध वेरिफिकेशन कोड या ईमेल लिंक दर्ज करें।" }
+    val auth = Firebase.auth
+    auth.applyActionCode(code).await()
+    val user = auth.currentUser
+    if (user != null) {
+        user.reload().await()
+        val verified = Firebase.auth.currentUser?.isEmailVerified == true
+        if (verified) {
+            auth.signOut()
+        }
+        verified
+    } else {
+        true
+    }
+}
+
+suspend fun reloadAndSignOutIfEmailVerified(): Result<Boolean> = runCatching {
+    val auth = Firebase.auth
+    val user = checkNotNull(auth.currentUser) { "कोई एक्टिव अकाउंट नहीं मिला।" }
+    user.reload().await()
+    val verified = auth.currentUser?.let { isUserEmailVerifiedOrGoogle(it) } == true
+    if (verified) {
+        auth.signOut()
+    }
+    verified
+}
+
 suspend fun resendEmailVerification(): Result<Unit> = runCatching {
     val user = checkNotNull(Firebase.auth.currentUser) { "कोई एक्टिव अकाउंट नहीं मिला।" }
     user.sendEmailVerification().await()
@@ -256,7 +388,11 @@ suspend fun reloadAndCheckEmailVerified(): Result<Boolean> = runCatching {
 }
 
 fun isUserEmailVerifiedOrGoogle(user: FirebaseUser): Boolean {
-    return user.isEmailVerified || user.providerData.any { it.providerId == GoogleAuthProvider.PROVIDER_ID }
+    return user.isEmailVerified ||
+        user.providerData.any {
+            it.providerId == GoogleAuthProvider.PROVIDER_ID ||
+                it.providerId == PhoneAuthProvider.PROVIDER_ID
+        }
 }
 
 fun isEmailPasswordUser(user: FirebaseUser): Boolean {
@@ -315,7 +451,7 @@ fun mapFirebaseAuthErrorMessage(error: Throwable, fallback: String): String {
         code == "ERROR_OPERATION_NOT_ALLOWED" ||
             msg.contains("OPERATION_NOT_ALLOWED", ignoreCase = true) ||
             msg.contains("not enabled", ignoreCase = true) ->
-            "ईमेल/पासवर्ड सेवा सर्वर पर सक्रिय नहीं है। कृपया नीचे 'Google से 1-टैप में लॉगिन करें' का उपयोग करें।"
+            "ईमेल/पासवर्ड सेवा सर्वर पर सक्रिय नहीं है। कृपया नीचे 'Login with Google' बटन का उपयोग करें।"
         code == "ERROR_INVALID_EMAIL" || msg.contains("badly formatted", ignoreCase = true) ->
             "ईमेल ID का फ़ॉर्मेट सही नहीं है। कृपया सही ईमेल दर्ज करें।"
         code == "ERROR_USER_NOT_FOUND" || msg.contains("user-not-found", ignoreCase = true) ->
@@ -325,14 +461,22 @@ fun mapFirebaseAuthErrorMessage(error: Throwable, fallback: String): String {
             msg.contains("invalid-credential", ignoreCase = true) ||
             msg.contains("wrong-password", ignoreCase = true) ->
             "ईमेल ID या पासवर्ड गलत है। कृपया पुनः जांचें।"
-        code == "ERROR_EMAIL_ALREADY_IN_USE" || msg.contains("already in use", ignoreCase = true) ->
-            "यह ईमेल ID पहले से रजिस्टर्ड है। कृपया लॉगिन करें या 'पासवर्ड भूल गए?' से नया पासवर्ड सेट करें।"
+        code == "ERROR_EMAIL_ALREADY_IN_USE" ||
+            code == "ERROR_CREDENTIAL_ALREADY_IN_USE" ||
+            msg.contains("already in use", ignoreCase = true) ->
+            "यह ईमेल ID या मोबाइल नंबर पहले से रजिस्टर्ड है। कृपया लॉगिन करें या 'पासवर्ड भूल गए?' से नया पासवर्ड सेट करें।"
+        code == "ERROR_INVALID_VERIFICATION_CODE" || msg.contains("invalid-verification-code", ignoreCase = true) ->
+            "दर्ज किया गया OTP गलत है। कृपया सही OTP डालें।"
+        code == "ERROR_SESSION_EXPIRED" || msg.contains("session-expired", ignoreCase = true) ->
+            "यह OTP एक्सपायर हो चुका है। कृपया 'दोबारा OTP भेजें' दबाएं।"
+        code == "ERROR_INVALID_PHONE_NUMBER" || msg.contains("invalid-phone-number", ignoreCase = true) ->
+            "मोबाइल नंबर का फ़ॉर्मेट सही नहीं है। कृपया सही कंट्री कोड और नंबर जांचें।"
         code == "ERROR_WEAK_PASSWORD" || msg.contains("weak-password", ignoreCase = true) ->
             "पासवर्ड बहुत छोटा या कमज़ोर है। कृपया 8 से 32 अक्षरों का मजबूत पासवर्ड बनाएं।"
         code == "ERROR_EXPIRED_ACTION_CODE" || msg.contains("expired", ignoreCase = true) ->
-            "यह वेरिफिकेशन / रीसेट लिंक एक्सपायर हो चुका है। कृपया नया ईमेल भेजें।"
+            "यह वेरिफिकेशन / रीसेट कोड एक्सपायर हो चुका है। कृपया नया कोड भेजें।"
         code == "ERROR_INVALID_ACTION_CODE" || msg.contains("action code", ignoreCase = true) ->
-            "रीसेट कोड या लिंक अमान्य है या पहले इस्तेमाल हो चुका है। कृपया नया रीसेट ईमेल मँगवाएं।"
+            "वेरिफिकेशन कोड या लिंक अमान्य है या पहले इस्तेमाल हो चुका है।"
         code == "ERROR_TOO_MANY_REQUESTS" || msg.contains("too-many-requests", ignoreCase = true) ->
             "बहुत अधिक प्रयास किए गए हैं। कृपया कुछ मिनट बाद पुनः प्रयास करें।"
         msg.contains("network", ignoreCase = true) ->

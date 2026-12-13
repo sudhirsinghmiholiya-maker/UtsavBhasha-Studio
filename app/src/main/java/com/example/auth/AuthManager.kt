@@ -3,9 +3,11 @@ package com.example.auth
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.content.MutableContextWrapper
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.util.Log
+import java.security.MessageDigest
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
@@ -88,7 +90,26 @@ private fun requireFirebaseAuth(context: Context? = null): FirebaseAuth {
         ?: throw IllegalStateException(FIREBASE_MISSING_MSG)
 }
 
+private const val EXPECTED_DEBUG_SHA1 = "E8:E1:C0:42:12:2D:5A:0C:1C:09:17:5A:56:0B:52:28:8F:7E:E2:66"
 private const val FALLBACK_WEB_CLIENT_ID = "924953161886-2lqu5l77on93r95dbgm3ok3014to2nqn.apps.googleusercontent.com"
+
+@Suppress("DEPRECATION")
+fun getAppSigningSha1(context: Context): String? = runCatching {
+    val pm = context.packageManager
+    val pkg = context.packageName
+    val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val info = pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES)
+        val signingInfo = info.signingInfo
+        if (signingInfo == null) null
+        else if (signingInfo.hasMultipleSigners()) signingInfo.apkContentsSigners
+        else signingInfo.signingCertificateHistory
+    } else {
+        pm.getPackageInfo(pkg, PackageManager.GET_SIGNATURES).signatures
+    }
+    val certBytes = signatures?.firstOrNull()?.toByteArray() ?: return@runCatching null
+    val digest = MessageDigest.getInstance("SHA-1").digest(certBytes)
+    digest.joinToString(":") { "%02X".format(it) }
+}.getOrNull()
 
 @Suppress("DiscouragedApi")
 fun resolveWebClientId(context: Context): String {
@@ -205,7 +226,6 @@ fun onGoogleSignInClicked(
     val primaryRequest = GetCredentialRequest.Builder()
         .addCredentialOption(signInOption)
         .build()
-    val uiContext = MutableContextWrapper(activity)
 
     scope.launch {
         var fallbackStartMs = 0L
@@ -215,11 +235,11 @@ fun onGoogleSignInClicked(
             }
             val startMs = System.currentTimeMillis()
             val result = try {
-                credentialManager.getCredential(uiContext, primaryRequest)
+                credentialManager.getCredential(activity, primaryRequest)
             } catch (primaryErr: GetCredentialException) {
                 val elapsed = System.currentTimeMillis() - startMs
                 // If user actually opened the chooser and manually dismissed it, respect cancellation.
-                if (primaryErr is GetCredentialCancellationException && elapsed >= 650L) {
+                if (primaryErr is GetCredentialCancellationException && elapsed >= 1200L) {
                     throw primaryErr
                 }
                 Log.w(
@@ -236,7 +256,7 @@ fun onGoogleSignInClicked(
                     .addCredentialOption(fallbackOption)
                     .build()
                 fallbackStartMs = System.currentTimeMillis()
-                credentialManager.getCredential(uiContext, fallbackRequest)
+                credentialManager.getCredential(activity, fallbackRequest)
             }
             val cred = result.credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
@@ -260,27 +280,49 @@ fun onGoogleSignInClicked(
         } catch (e: GetCredentialCancellationException) {
             Log.w(AUTH_TAG, "Google Sign-In cancelled or aborted: ${e.message}", e)
             val detail = e.localizedMessage.orEmpty()
-            val instantAbort = fallbackStartMs > 0L && (System.currentTimeMillis() - fallbackStartMs) < 650L
-            if (instantAbort ||
-                detail.contains("sync", ignoreCase = true) ||
-                detail.contains("developer", ignoreCase = true) ||
-                detail.contains("reauth", ignoreCase = true)
-            ) {
-                onAuthError("Google साइन-इन शीट खुल नहीं सकी। कृपया फोन Settings → Google → Sign in with Google प्रॉम्प्ट्स चालू करें, और सुनिश्चित करें कि GitHub/Firebase में app/google-services.json व debug.keystore.base64 (SHA-1) सही जुड़े हैं।")
-            } else {
-                onAuthCancelled()
+            val installedSha1 = getAppSigningSha1(activity)
+            val shaMismatch = installedSha1 != null &&
+                !installedSha1.equals(EXPECTED_DEBUG_SHA1, ignoreCase = true)
+            val instantAbort = fallbackStartMs > 0L && (System.currentTimeMillis() - fallbackStartMs) < 1200L
+            when {
+                shaMismatch -> {
+                    onAuthError(
+                        "इस APK की Keystore SHA-1 मैच नहीं हो रही है!\n" +
+                            "इस APK का SHA-1: $installedSha1\n" +
+                            "कृपया GitHub में debug.keystore.base64 जोड़ें या Firebase Console में यह SHA-1 ऐड करें।"
+                    )
+                }
+                instantAbort ||
+                    detail.contains("sync", ignoreCase = true) ||
+                    detail.contains("developer", ignoreCase = true) ||
+                    detail.contains("reauth", ignoreCase = true) -> {
+                    val reasonSuffix = if (detail.isNotBlank()) " ($detail)" else ""
+                    onAuthError(
+                        "Google साइन-इन शीट Play Services द्वारा बंद हो गई$reasonSuffix। फोन Settings → Google → Sign in with Google प्रॉम्प्ट्स चालू करें और GitHub में app/google-services.json व debug.keystore.base64 जोड़ें।"
+                    )
+                }
+                else -> onAuthCancelled()
             }
         } catch (e: NoCredentialException) {
             Log.w(AUTH_TAG, "No Google credential found on device: ${e.message}", e)
-            onAuthError("इस डिवाइस में कोई सक्रिय Google अकाउंट नहीं मिला या 'Sign in with Google' प्रॉम्प्ट्स बंद हैं। कृपया फोन की Settings → Google → Sign in with Google प्रॉम्प्ट्स चालू करें।")
+            val installedSha1 = getAppSigningSha1(activity)
+            val shaHint = if (installedSha1 != null && !installedSha1.equals(EXPECTED_DEBUG_SHA1, ignoreCase = true)) {
+                "\nAPK SHA-1: $installedSha1 (Firebase से अलग है)"
+            } else {
+                ""
+            }
+            onAuthError(
+                "इस डिवाइस में कोई सक्रिय Google अकाउंट नहीं मिला या 'Sign in with Google' प्रॉम्प्ट्स बंद हैं। कृपया फोन Settings → Google → Sign in with Google प्रॉम्प्ट्स चालू करें।$shaHint"
+            )
         } catch (e: Throwable) {
             Log.e(AUTH_TAG, "Google Sign-In failed", e)
             val rawMsg = e.localizedMessage.orEmpty()
+            val installedSha1 = getAppSigningSha1(activity)
             val friendly = when {
                 rawMsg.contains("28444") ||
                     rawMsg.contains("Developer console", ignoreCase = true) ||
                     rawMsg.contains("10:", ignoreCase = true) ->
-                    "Google Sign-In कॉन्फ़िगरेशन (SHA-1 / Client ID) मैच नहीं हो रहा है। कृपया Firebase Console में अपने APK का SHA-1 जांचें।"
+                    "Google Sign-In SHA-1 / Client ID मैच नहीं हो रहा है। APK SHA-1: ${installedSha1 ?: "unknown"}"
                 rawMsg.contains("network", ignoreCase = true) ->
                     "इंटरनेट कनेक्शन कमजोर है। कृपया नेटवर्क जांचकर पुनः प्रयास करें।"
                 else -> rawMsg.ifBlank { "Google Sign-In विफल रहा। कृपया पुनः प्रयास करें।" }

@@ -284,21 +284,22 @@ fun onGoogleSignInClicked(
             val shaMismatch = installedSha1 != null &&
                 !installedSha1.equals(EXPECTED_DEBUG_SHA1, ignoreCase = true)
             val instantAbort = fallbackStartMs > 0L && (System.currentTimeMillis() - fallbackStartMs) < 1200L
+            val isTechnicalFailure = instantAbort ||
+                detail.contains("sync", ignoreCase = true) ||
+                detail.contains("developer", ignoreCase = true) ||
+                detail.contains("reauth", ignoreCase = true)
             when {
-                shaMismatch -> {
+                isTechnicalFailure && shaMismatch -> {
                     onAuthError(
-                        "इस APK की Keystore SHA-1 मैच नहीं हो रही है!\n" +
+                        "इस APK की Keystore SHA-1 अलग है!\n" +
                             "इस APK का SHA-1: $installedSha1\n" +
-                            "कृपया GitHub में debug.keystore.base64 जोड़ें या Firebase Console में यह SHA-1 ऐड करें।"
+                            "कृपया Firebase Console → Project Settings → Your apps में यह SHA-1 जोड़ें या GitHub में debug.keystore.base64 अपलोड करें।"
                     )
                 }
-                instantAbort ||
-                    detail.contains("sync", ignoreCase = true) ||
-                    detail.contains("developer", ignoreCase = true) ||
-                    detail.contains("reauth", ignoreCase = true) -> {
+                isTechnicalFailure -> {
                     val reasonSuffix = if (detail.isNotBlank()) " ($detail)" else ""
                     onAuthError(
-                        "Google साइन-इन शीट Play Services द्वारा बंद हो गई$reasonSuffix। फोन Settings → Google → Sign in with Google प्रॉम्प्ट्स चालू करें और GitHub में app/google-services.json व debug.keystore.base64 जोड़ें।"
+                        "Google साइन-इन शीट Play Services द्वारा बंद हो गई$reasonSuffix। फोन Settings → Google → Sign in with Google प्रॉम्प्ट्स चालू करें।"
                     )
                 }
                 else -> onAuthCancelled()

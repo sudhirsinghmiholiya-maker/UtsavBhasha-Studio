@@ -93,6 +93,7 @@ import com.example.auth.CountryDialCode
 import com.example.auth.CountryPhoneCodes
 import com.example.auth.attemptAutoSignIn
 import com.example.auth.completePhoneOtpRegistration
+import com.example.auth.isFirebaseAuthAvailable
 import com.example.auth.mapFirebaseAuthErrorMessage
 import com.example.auth.onGoogleSignInClicked
 import com.example.auth.registerUserWithEmailPassword
@@ -139,11 +140,13 @@ private enum class RegistrationOtpMode {
 fun AuthScreen(
     onRegistrationFlowActiveChange: (Boolean) -> Unit = {},
     onRegistrationProfileDraft: (RegistrationProfileDraft) -> Unit = {},
+    onContinueWithoutLogin: (() -> Unit)? = null,
     onAuthSuccess: (RegistrationProfileDraft) -> Unit
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
+    val isFirebaseReady = remember(context) { isFirebaseAuthAvailable(context) }
     val credentialManager = remember(context) {
         runCatching { CredentialManager.create(context) }.getOrNull()
     }
@@ -370,6 +373,39 @@ fun AuthScreen(
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1
                             )
+                        }
+                    }
+
+                    if (!isFirebaseReady) {
+                        Surface(
+                            color = Color(0xFFFFFBEB),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, Color(0xFFF59E0B))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "इस APK में Firebase (google-services.json) कॉन्फ़िगर नहीं है, इसलिए ईमेल/पासवर्ड रजिस्ट्रेशन अभी उपलब्ध नहीं है। आप नीचे 'Login with Google' आज़मा सकते हैं या बिना लॉगिन के स्टूडियो इस्तेमाल कर सकते हैं।",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFF92400E)
+                                )
+                                if (onContinueWithoutLogin != null) {
+                                    OutlinedButton(
+                                        onClick = onContinueWithoutLogin,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .testTag("auth_continue_guest_button")
+                                    ) {
+                                        Text(
+                                            text = "बिना लॉगिन के स्टूडियो खोलें",
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -879,7 +915,7 @@ fun AuthScreen(
                                 scope = scope,
                                 onAuthCancelled = {
                                     isGoogleSigningIn = false
-                                    errorMessage = "Google चयन रद्द किया गया।"
+                                    errorMessage = "Google साइन-इन रद्द हुआ या पूरा नहीं हो सका। यदि आपने बैक नहीं दबाया, तो फोन की Settings → Google → Sign in with Google प्रॉम्प्ट्स चालू करें और सुनिश्चित करें कि APK का SHA-1 मैच है।"
                                 }
                             )
                         },

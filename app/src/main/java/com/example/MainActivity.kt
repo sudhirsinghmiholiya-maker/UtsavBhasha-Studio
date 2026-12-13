@@ -175,6 +175,7 @@ class MainActivity : ComponentActivity() {
                     BackHandler { showFallbackAuthScreen = false }
                     UtsavBhashaTheme(language = StudioLanguage.HINDI) {
                         AuthScreen(
+                            onContinueWithoutLogin = { showFallbackAuthScreen = false },
                             onAuthSuccess = { draft ->
                                 if (draft.email.isNotBlank()) {
                                     localSignedInEmail = draft.email
@@ -412,6 +413,7 @@ fun UtsavBhashaApp(
     LaunchedEffect(state.showWelcomeGreeting, state.preferences.welcomeSoundEnabled) {
         if (!hasPlayedLaunchChime && state.preferences.welcomeSoundEnabled && state.showWelcomeGreeting) {
             hasPlayedLaunchChime = true
+            kotlinx.coroutines.delay(250L)
             WelcomeChimePlayer.playFestiveWelcomeChime(context)
         }
     }
@@ -928,10 +930,16 @@ fun UtsavBhashaApp(
                                         viewModel.setWelcomeSoundEnabled(enabled)
                                         if (enabled) {
                                             WelcomeChimePlayer.playFestiveWelcomeChime(context, forcePlay = true)
+                                            if (WelcomeChimePlayer.isMediaVolumeZero(context)) {
+                                                viewModel.showMessage("फोन का मीडिया वॉल्यूम 0 है — आवाज़ सुनने के लिए वॉल्यूम बढ़ाएं 🔊")
+                                            }
                                         }
                                     },
                                     onReplayWelcomeSound = {
                                         WelcomeChimePlayer.playFestiveWelcomeChime(context, forcePlay = true)
+                                        if (WelcomeChimePlayer.isMediaVolumeZero(context)) {
+                                            viewModel.showMessage("फोन का मीडिया वॉल्यूम 0 है — आवाज़ सुनने के लिए वॉल्यूम बढ़ाएं 🔊")
+                                        }
                                     },
                                     onToggleOccasionReminders = { enabled ->
                                         if (enabled) {
@@ -1098,10 +1106,16 @@ fun UtsavBhashaApp(
                 viewModel.setWelcomeSoundEnabled(next)
                 if (next) {
                     WelcomeChimePlayer.playFestiveWelcomeChime(context, forcePlay = true)
+                    if (WelcomeChimePlayer.isMediaVolumeZero(context)) {
+                        viewModel.showMessage("फोन का मीडिया वॉल्यूम 0 है — आवाज़ सुनने के लिए वॉल्यूम बढ़ाएं 🔊")
+                    }
                 }
             },
             onReplaySound = {
                 WelcomeChimePlayer.playFestiveWelcomeChime(context, forcePlay = true)
+                if (WelcomeChimePlayer.isMediaVolumeZero(context)) {
+                    viewModel.showMessage("फोन का मीडिया वॉल्यूम 0 है — आवाज़ सुनने के लिए वॉल्यूम बढ़ाएं 🔊")
+                }
             },
             onEnableReminders = {
                 enableRemindersWithPermission()

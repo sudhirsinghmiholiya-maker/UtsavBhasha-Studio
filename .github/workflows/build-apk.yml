@@ -65,10 +65,23 @@ jobs:
             if [ -f "debug.keystore.base64" ]; then
               base64 -d debug.keystore.base64 > debug.keystore
             else
+              echo "WARNING: debug.keystore.base64 not found; Google Sign-In SHA-1 will not match Firebase unless this keystore SHA-1 is added."
               keytool -genkeypair -v -keystore debug.keystore \
                 -storepass android -alias androiddebugkey -keypass android \
                 -keyalg RSA -keysize 2048 -validity 10000 \
                 -dname "CN=Android Debug,O=Android,C=US"
+            fi
+          fi
+
+          if [ ! -f "app/google-services.json" ]; then
+            if [ -n "${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}" ]; then
+              echo "${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}" | base64 -d > app/google-services.json
+              echo "Restored app/google-services.json from GitHub Secret GOOGLE_SERVICES_JSON_BASE64."
+            elif [ -n "${{ secrets.GOOGLE_SERVICES_JSON }}" ]; then
+              printf '%s' "${{ secrets.GOOGLE_SERVICES_JSON }}" > app/google-services.json
+              echo "Restored app/google-services.json from GitHub Secret GOOGLE_SERVICES_JSON."
+            else
+              echo "WARNING: app/google-services.json not found! Firebase Auth/Register will be disabled in this APK unless app/google-services.json or GitHub secret GOOGLE_SERVICES_JSON is provided."
             fi
           fi
 

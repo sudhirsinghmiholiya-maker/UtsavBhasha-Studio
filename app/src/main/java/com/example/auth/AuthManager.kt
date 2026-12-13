@@ -3,6 +3,7 @@ package com.example.auth
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.MutableContextWrapper
 import android.net.Uri
 import android.util.Log
 import androidx.credentials.ClearCredentialStateRequest
@@ -63,6 +64,28 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext?.findActivity()
     else -> null
+}
+
+private const val FIREBASE_MISSING_MSG =
+    "इस APK में Firebase (google-services.json) जुड़ा नहीं है। कृपया GitHub बिल्ड में app/google-services.json जोड़ें, या 'बिना लॉगिन के स्टूडियो खोलें' चुनें।"
+
+fun isFirebaseAuthAvailable(context: Context): Boolean {
+    val appCtx = context.applicationContext ?: context
+    return FirebaseApp.getApps(appCtx).isNotEmpty() ||
+        runCatching { FirebaseApp.initializeApp(appCtx) != null }.getOrDefault(false)
+}
+
+private fun requireFirebaseAuth(context: Context? = null): FirebaseAuth {
+    val hasApp = if (context != null) {
+        isFirebaseAuthAvailable(context)
+    } else {
+        runCatching { FirebaseApp.getInstance() }.isSuccess
+    }
+    if (!hasApp) {
+        throw IllegalStateException(FIREBASE_MISSING_MSG)
+    }
+    return runCatching { Firebase.auth }.getOrNull()
+        ?: throw IllegalStateException(FIREBASE_MISSING_MSG)
 }
 
 private const val FALLBACK_WEB_CLIENT_ID = "924953161886-2lqu5l77on93r95dbgm3ok3014to2nqn.apps.googleusercontent.com"
@@ -182,20 +205,26 @@ fun onGoogleSignInClicked(
     val primaryRequest = GetCredentialRequest.Builder()
         .addCredentialOption(signInOption)
         .build()
+    val uiContext = MutableContextWrapper(activity)
 
     scope.launch {
+        var fallbackStartMs = 0L
         try {
             if (previousAutoJob != null) {
                 runCatching { previousAutoJob.join() }
             }
+            val startMs = System.currentTimeMillis()
             val result = try {
-                credentialManager.getCredential(activity, primaryRequest)
-            } catch (cancel: GetCredentialCancellationException) {
-                throw cancel
+                credentialManager.getCredential(uiContext, primaryRequest)
             } catch (primaryErr: GetCredentialException) {
+                val elapsed = System.currentTimeMillis() - startMs
+                // If user actually opened the chooser and manually dismissed it, respect cancellation.
+                if (primaryErr is GetCredentialCancellationException && elapsed >= 650L) {
+                    throw primaryErr
+                }
                 Log.w(
                     AUTH_TAG,
-                    "GetSignInWithGoogleOption failed (${primaryErr::class.simpleName}: ${primaryErr.message}); trying GetGoogleIdOption account picker",
+                    "GetSignInWithGoogleOption failed in ${elapsed}ms (${primaryErr::class.simpleName}: ${primaryErr.message}); trying GetGoogleIdOption picker",
                     primaryErr
                 )
                 val fallbackOption = GetGoogleIdOption.Builder()
@@ -206,14 +235,14 @@ fun onGoogleSignInClicked(
                 val fallbackRequest = GetCredentialRequest.Builder()
                     .addCredentialOption(fallbackOption)
                     .build()
-                credentialManager.getCredential(activity, fallbackRequest)
+                fallbackStartMs = System.currentTimeMillis()
+                credentialManager.getCredential(uiContext, fallbackRequest)
             }
             val cred = result.credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val googleCred = GoogleIdTokenCredential.createFrom(cred.data)
                 val appCtx = activity.applicationContext ?: activity
-                val hasFirebase = FirebaseApp.getApps(appCtx).isNotEmpty() ||
-                    runCatching { FirebaseApp.initializeApp(appCtx) != null }.getOrDefault(false)
+                val hasFirebase = isFirebaseAuthAvailable(appCtx)
                 if (hasFirebase) {
                     Firebase.auth.signInWithCredential(
                         GoogleAuthProvider.getCredential(googleCred.idToken, null)
@@ -229,11 +258,21 @@ fun onGoogleSignInClicked(
                 onAuthError("अमान्य लॉगिन क्रेडेंशियल प्राप्त हुआ।")
             }
         } catch (e: GetCredentialCancellationException) {
-            Log.w(AUTH_TAG, "Google Sign-In cancelled or dismissed: ${e.message}", e)
-            onAuthCancelled()
+            Log.w(AUTH_TAG, "Google Sign-In cancelled or aborted: ${e.message}", e)
+            val detail = e.localizedMessage.orEmpty()
+            val instantAbort = fallbackStartMs > 0L && (System.currentTimeMillis() - fallbackStartMs) < 650L
+            if (instantAbort ||
+                detail.contains("sync", ignoreCase = true) ||
+                detail.contains("developer", ignoreCase = true) ||
+                detail.contains("reauth", ignoreCase = true)
+            ) {
+                onAuthError("Google साइन-इन शीट खुल नहीं सकी। कृपया फोन Settings → Google → Sign in with Google प्रॉम्प्ट्स चालू करें, और सुनिश्चित करें कि GitHub/Firebase में app/google-services.json व debug.keystore.base64 (SHA-1) सही जुड़े हैं।")
+            } else {
+                onAuthCancelled()
+            }
         } catch (e: NoCredentialException) {
             Log.w(AUTH_TAG, "No Google credential found on device: ${e.message}", e)
-            onAuthError("इस डिवाइस में कोई Google अकाउंट लॉगिन नहीं मिला। कृपया फोन की Settings → Accounts में अपना Gmail अकाउंट जोड़ें और पुनः प्रयास करें।")
+            onAuthError("इस डिवाइस में कोई सक्रिय Google अकाउंट नहीं मिला या 'Sign in with Google' प्रॉम्प्ट्स बंद हैं। कृपया फोन की Settings → Google → Sign in with Google प्रॉम्प्ट्स चालू करें।")
         } catch (e: Throwable) {
             Log.e(AUTH_TAG, "Google Sign-In failed", e)
             val rawMsg = e.localizedMessage.orEmpty()
@@ -241,7 +280,7 @@ fun onGoogleSignInClicked(
                 rawMsg.contains("28444") ||
                     rawMsg.contains("Developer console", ignoreCase = true) ||
                     rawMsg.contains("10:", ignoreCase = true) ->
-                    "Google Sign-In कॉन्फ़िगरेशन (SHA-1 / Client ID) मैच नहीं हो रहा है। कृपया अपने Play/Debug SHA-1 को Firebase Console में जांचें।"
+                    "Google Sign-In कॉन्फ़िगरेशन (SHA-1 / Client ID) मैच नहीं हो रहा है। कृपया Firebase Console में अपने APK का SHA-1 जांचें।"
                 rawMsg.contains("network", ignoreCase = true) ->
                     "इंटरनेट कनेक्शन कमजोर है। कृपया नेटवर्क जांचकर पुनः प्रयास करें।"
                 else -> rawMsg.ifBlank { "Google Sign-In विफल रहा। कृपया पुनः प्रयास करें।" }
@@ -276,7 +315,7 @@ suspend fun registerUserWithEmailPassword(
     email: String,
     password: String
 ): Result<FirebaseUser> = runCatching {
-    val auth = Firebase.auth
+    val auth = requireFirebaseAuth()
     val authResult = auth.createUserWithEmailAndPassword(email.trim(), password).await()
     val user = checkNotNull(authResult.user) { "यूज़र अकाउंट नहीं बन सका।" }
     if (name.isNotBlank()) {
@@ -297,7 +336,7 @@ suspend fun signInWithEmailPassword(
     email: String,
     password: String
 ): Result<FirebaseUser> = runCatching {
-    val auth = Firebase.auth
+    val auth = requireFirebaseAuth()
     val authResult = auth.signInWithEmailAndPassword(email.trim(), password).await()
     checkNotNull(authResult.user) { "लॉगिन विफल रहा।" }
 }
@@ -316,9 +355,13 @@ fun sendRegistrationPhoneOtp(
         return
     }
     val cleanE164 = e164PhoneNumber.replace(" ", "").trim()
+    if (!isFirebaseAuthAvailable(activity)) {
+        onFailed(IllegalStateException(FIREBASE_MISSING_MSG), false)
+        return
+    }
     val auth = runCatching { Firebase.auth }.getOrNull()
     if (auth == null) {
-        onFailed(IllegalStateException("Firebase Auth उपलब्ध नहीं है।"), true)
+        onFailed(IllegalStateException(FIREBASE_MISSING_MSG), false)
         return
     }
 
@@ -375,7 +418,7 @@ suspend fun completePhoneOtpRegistration(
     email: String,
     password: String
 ): Result<Unit> = runCatching {
-    val auth = Firebase.auth
+    val auth = requireFirebaseAuth()
     val authResult = auth.signInWithCredential(credential).await()
     val user = checkNotNull(authResult.user) { "यूज़र अकाउंट नहीं बन सका।" }
     val isNewUser = authResult.additionalUserInfo?.isNewUser == true
@@ -403,12 +446,12 @@ suspend fun completePhoneOtpRegistration(
 suspend fun verifyEmailVerificationCodeInApp(codeOrLink: String): Result<Boolean> = runCatching {
     val code = extractOobCode(codeOrLink)
     require(code.isNotBlank()) { "कृपया वैध वेरिफिकेशन कोड या ईमेल लिंक दर्ज करें।" }
-    val auth = Firebase.auth
+    val auth = requireFirebaseAuth()
     auth.applyActionCode(code).await()
     val user = auth.currentUser
     if (user != null) {
         user.reload().await()
-        val verified = Firebase.auth.currentUser?.isEmailVerified == true
+        val verified = auth.currentUser?.isEmailVerified == true
         if (verified) {
             auth.signOut()
         }
@@ -419,7 +462,7 @@ suspend fun verifyEmailVerificationCodeInApp(codeOrLink: String): Result<Boolean
 }
 
 suspend fun reloadAndSignOutIfEmailVerified(): Result<Boolean> = runCatching {
-    val auth = Firebase.auth
+    val auth = requireFirebaseAuth()
     val user = checkNotNull(auth.currentUser) { "कोई एक्टिव अकाउंट नहीं मिला।" }
     user.reload().await()
     val verified = auth.currentUser?.let { isUserEmailVerifiedOrGoogle(it) } == true
@@ -430,14 +473,16 @@ suspend fun reloadAndSignOutIfEmailVerified(): Result<Boolean> = runCatching {
 }
 
 suspend fun resendEmailVerification(): Result<Unit> = runCatching {
-    val user = checkNotNull(Firebase.auth.currentUser) { "कोई एक्टिव अकाउंट नहीं मिला।" }
+    val auth = requireFirebaseAuth()
+    val user = checkNotNull(auth.currentUser) { "कोई एक्टिव अकाउंट नहीं मिला।" }
     user.sendEmailVerification().await()
 }
 
 suspend fun reloadAndCheckEmailVerified(): Result<Boolean> = runCatching {
-    val user = checkNotNull(Firebase.auth.currentUser) { "कोई एक्टिव अकाउंट नहीं मिला।" }
+    val auth = requireFirebaseAuth()
+    val user = checkNotNull(auth.currentUser) { "कोई एक्टिव अकाउंट नहीं मिला।" }
     user.reload().await()
-    val refreshed = Firebase.auth.currentUser
+    val refreshed = auth.currentUser
     refreshed?.let { isUserEmailVerifiedOrGoogle(it) } == true
 }
 
@@ -454,7 +499,7 @@ fun isEmailPasswordUser(user: FirebaseUser): Boolean {
 }
 
 suspend fun sendPasswordReset(email: String): Result<Unit> = runCatching {
-    Firebase.auth.sendPasswordResetEmail(email.trim()).await()
+    requireFirebaseAuth().sendPasswordResetEmail(email.trim()).await()
 }
 
 fun extractOobCode(rawInput: String): String {
@@ -469,7 +514,7 @@ fun extractOobCode(rawInput: String): String {
 suspend fun verifyResetCode(codeOrLink: String): Result<String> = runCatching {
     val code = extractOobCode(codeOrLink)
     require(code.isNotBlank()) { "कृपया वैध रीसेट कोड या ईमेल लिंक दर्ज करें।" }
-    Firebase.auth.verifyPasswordResetCode(code).await()
+    requireFirebaseAuth().verifyPasswordResetCode(code).await()
 }
 
 suspend fun confirmResetPassword(
@@ -478,16 +523,17 @@ suspend fun confirmResetPassword(
 ): Result<Unit> = runCatching {
     val code = extractOobCode(codeOrLink)
     require(code.isNotBlank()) { "कृपया वैध रीसेट कोड या ईमेल लिंक दर्ज करें।" }
-    Firebase.auth.confirmPasswordReset(code, newPassword).await()
+    requireFirebaseAuth().confirmPasswordReset(code, newPassword).await()
 }
 
 suspend fun updatePasswordWithVerification(
     currentPassword: String,
     newPassword: String
 ): Result<Unit> = runCatching {
-    val user = checkNotNull(Firebase.auth.currentUser) { "कृपया पहले लॉगिन करें।" }
+    val auth = requireFirebaseAuth()
+    val user = checkNotNull(auth.currentUser) { "कृपया पहले लॉगिन करें।" }
     user.reload().await()
-    val refreshed = checkNotNull(Firebase.auth.currentUser) { "कृपया पहले लॉगिन करें।" }
+    val refreshed = checkNotNull(auth.currentUser) { "कृपया पहले लॉगिन करें।" }
     require(isUserEmailVerifiedOrGoogle(refreshed)) {
         "पासवर्ड बदलने से पहले अपनी ईमेल ID वेरीफाई करना ज़रूरी है।"
     }

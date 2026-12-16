@@ -249,7 +249,7 @@ object CompetitorSuperiorityCatalog {
         ),
         CompetitorBenchmarkRow(
             pillar = "Starting Watermark-Free Price",
-            utsavBhashaValue = "₹99 Trial / ₹119/mo",
+            utsavBhashaValue = "₹99 Trial / ₹129/mo",
             craftoValue = "₹199–₹299/mo",
             adBanaoValue = "₹249–₹499/mo",
             canvaValue = "₹499/mo (₹3,999/yr)",

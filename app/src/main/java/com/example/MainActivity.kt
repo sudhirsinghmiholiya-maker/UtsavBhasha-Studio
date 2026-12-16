@@ -144,6 +144,7 @@ private data class StudioDestination(
 
 class MainActivity : ComponentActivity() {
     private var launchedTemplateIdState = mutableStateOf<String?>(null)
+    private var dodoReturnUriState = mutableStateOf<Uri?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -151,6 +152,9 @@ class MainActivity : ComponentActivity() {
         // Configure Firebase & App Check safely before Compose UI or ViewModels
         val firebaseInitialized = configureAppCheck(this, intent)
         launchedTemplateIdState.value = intent?.getStringExtra(OccasionReminderScheduler.EXTRA_TEMPLATE_ID)
+        if (intent?.data?.scheme.equals("utsavbhasha", ignoreCase = true)) {
+            dodoReturnUriState.value = intent?.data
+        }
 
         enableEdgeToEdge()
         setContent {
@@ -220,13 +224,16 @@ class MainActivity : ComponentActivity() {
                             onSignOut = {
                                 localSignedInEmail = ""
                                 localSignedInName = ""
+                                localViewModel.clearLocalSubscriptionSession()
                                 signOutUser(
                                     credentialManager = credentialManager,
                                     scope = scope
                                 )
                             },
                             launchedTemplateId = launchedTemplateIdState.value,
-                            onConsumeLaunchedTemplate = { launchedTemplateIdState.value = null }
+                            onConsumeLaunchedTemplate = { launchedTemplateIdState.value = null },
+                            dodoReturnUri = dodoReturnUriState.value,
+                            onConsumeDodoReturnUri = { dodoReturnUriState.value = null }
                         )
                     }
                 }
@@ -320,13 +327,16 @@ class MainActivity : ComponentActivity() {
                                 isEmailVerified = user.isEmailVerified,
                                 isEmailPasswordUser = isEmailPasswordUser(user),
                                 onSignOut = {
+                                    studioViewModel.clearLocalSubscriptionSession()
                                     signOutUser(
                                         credentialManager = credentialManager,
                                         scope = scope
                                     )
                                 },
                                 launchedTemplateId = launchedTemplateIdState.value,
-                                onConsumeLaunchedTemplate = { launchedTemplateIdState.value = null }
+                                onConsumeLaunchedTemplate = { launchedTemplateIdState.value = null },
+                                dodoReturnUri = dodoReturnUriState.value,
+                                onConsumeDodoReturnUri = { dodoReturnUriState.value = null }
                             )
                         }
                     }
@@ -339,6 +349,9 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         launchedTemplateIdState.value = intent.getStringExtra(OccasionReminderScheduler.EXTRA_TEMPLATE_ID)
+        if (intent.data?.scheme.equals("utsavbhasha", ignoreCase = true)) {
+            dodoReturnUriState.value = intent.data
+        }
     }
 }
 
@@ -354,7 +367,9 @@ fun UtsavBhashaApp(
     onSignInClick: () -> Unit = {},
     onSignOut: () -> Unit = {},
     launchedTemplateId: String? = null,
-    onConsumeLaunchedTemplate: () -> Unit = {}
+    onConsumeLaunchedTemplate: () -> Unit = {},
+    dodoReturnUri: Uri? = null,
+    onConsumeDodoReturnUri: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -489,6 +504,14 @@ fun UtsavBhashaApp(
             viewModel.dismissWelcomeGreeting()
             navigateTo(ROUTE_STUDIO)
             onConsumeLaunchedTemplate()
+        }
+    }
+
+    LaunchedEffect(dodoReturnUri) {
+        val uri = dodoReturnUri
+        if (uri != null) {
+            viewModel.handleDodoReturnUri(uri)
+            onConsumeDodoReturnUri()
         }
     }
 
@@ -755,6 +778,7 @@ fun UtsavBhashaApp(
                                     },
                                     onOpenBrandKitSheet = { navigateTo(ROUTE_BRAND_KIT) },
                                     onOpenBulkCreate = { viewModel.setBulkCreateVisible(true) },
+                                    onOpenWeeklyAutoPack = { viewModel.openWeeklyAutoPack() },
                                     onSelectSavedDraft = { saved ->
                                         viewModel.openSavedDraft(saved)
                                         navigateTo(ROUTE_STUDIO)
@@ -809,16 +833,13 @@ fun UtsavBhashaApp(
                                     onUpdateAddress = viewModel::updateAddress,
                                     onUpdateRecipientCustomerName = viewModel::updateRecipientCustomerName,
                                     onUpdatePriceOffer = viewModel::updatePriceOffer,
-                                    onOpenDigitalVisitingCard = {
-                                        val shopName = state.draft.ownerOrShopName.ifBlank { state.brandKit.brandName }.ifBlank { "My Shop" }
-                                        val phoneClean = state.draft.phone.filter { it.isDigit() }.takeLast(10).ifBlank { "9876543210" }
-                                        viewModel.openTemplateById("digital_visiting_card")
-                                        viewModel.updateQrSticker(
-                                            content = "upi://pay?pa=$phoneClean@upi&pn=${Uri.encode(shopName)}",
-                                            label = "Scan & Pay UPI"
-                                        )
-                                        viewModel.showMessage("🪪 डिजिटल UPI विजिटिंग कार्ड तैयार है!")
-                                    },
+                                    onUpsertProductItem = viewModel::upsertProductItem,
+                                    onAddBlankProductItem = viewModel::addBlankProductItem,
+                                    onRemoveProductItem = viewModel::removeProductItem,
+                                    onClearProductItems = viewModel::clearProductItems,
+                                    onApplyProductRateCardPreset = viewModel::applyProductRateCardPreset,
+                                    onOpenCustomVisitingCard = viewModel::applyCustomQrAndOpenVisitingCard,
+                                    onMagicResizeAllPlatforms = { viewModel.exportMagicResizeAllPlatforms(context) },
                                     onUpdatePhotoUri = viewModel::updatePhotoUri,
                                     onRemovePhotoBackground = { viewModel.removePhotoBackground(context) },
                                     onRestoreOriginalPhotoBg = viewModel::restoreOriginalPhotoBackground,
@@ -1032,6 +1053,7 @@ fun UtsavBhashaApp(
             isProUnlocked = state.preferences.isProUnlocked,
             hasBulkCreateAccess = activeSub.hasBulkCreateAccess(),
             isBulkExporting = state.isBulkExporting,
+            initialPresetIds = state.bulkCreatePresetOverride,
             onExportSingle = { bulkDraft, format ->
                 viewModel.exportSingleBulkPoster(context, bulkDraft, format)
             },
@@ -1061,6 +1083,7 @@ fun UtsavBhashaApp(
             selectedBillingCycle = state.selectedBillingCycle,
             selectedPricingRegion = state.selectedPricingRegion,
             freeTrialEnabled = globalConfig.freeTrialEnabled,
+            isAdminVerified = isAdminVerified,
             onSelectBillingCycle = viewModel::selectBillingCycle,
             onSelectPricingRegion = viewModel::selectPricingRegion,
             onActivatePlan = { tier, cycle, region ->
@@ -1075,12 +1098,18 @@ fun UtsavBhashaApp(
     }
 
     state.pendingPlanMandate?.let { pending ->
+        val customerName = state.userAccount?.displayName?.ifBlank { fallbackDisplayName } ?: fallbackDisplayName
         PlanUpiPaymentDialog(
             tier = pending.tier,
             cycle = pending.cycle,
             pricingRegion = pending.region,
-            onPaymentVerified = { _, _ ->
-                viewModel.confirmPendingPlanMandate()
+            configuredPaymentId = globalConfig.merchantUpiId,
+            customerName = customerName,
+            customerEmail = resolvedTopEmail,
+            isAdminVerified = isAdminVerified,
+            onPaymentVerified = { tier, cycle ->
+                viewModel.dismissPendingPlanMandate()
+                viewModel.activateSubscriptionPlan(tier, cycle, isDemoSwitch = true)
             },
             onShowMessage = viewModel::showMessage,
             onDismiss = viewModel::dismissPendingPlanMandate

@@ -220,58 +220,95 @@ object PosterBitmapRenderer {
         }
 
         // 5. Optional User Photo / Shop Logo / Brand Kit Logo Placeholder
+        val activeProducts = draft.activeProductItems()
+        val hasCatalog = activeProducts.isNotEmpty()
         val activePhotoUri = draft.effectivePhotoUri()
         val hasCutoutBgRemoved = !draft.photoRemovedBgUri.isNullOrBlank()
         val userPhoto = activePhotoUri?.let { loadScaledBitmap(context, it, 480) }
         val hasVisualLogoSlot = userPhoto != null || draft.logoPlaceholderIcon != null
+        val isArch = draft.photoShapeMode == PhotoShapeMode.ARCH_TEMPLE
+        val isGlow = draft.photoShapeMode == PhotoShapeMode.DIYA_GLOW
         if (userPhoto != null) {
             val basePhoto = when {
+                hasCatalog && isWideBanner -> 120f
+                hasCatalog -> 148f
                 isWideBanner -> 150f
                 height > width -> 240f
                 else -> 210f
             }
             val photoSize = basePhoto * scale
+            val photoHeight = if (isArch) photoSize * 1.14f else photoSize
             val dx = draft.photoOffsetX.coerceIn(-0.42f, 0.42f) * width
             val dy = draft.photoOffsetY.coerceIn(-0.42f, 0.42f) * height
             val zoom = draft.photoZoom.coerceIn(0.55f, 2.25f)
             val zoomedSize = photoSize * zoom
+            val zoomedHeight = photoHeight * zoom
             val centerX = (width / 2f + dx).coerceIn(zoomedSize * 0.35f, width - zoomedSize * 0.35f)
-            val centerY = (cursorY + photoSize / 2f + dy).coerceIn(zoomedSize * 0.35f, height - zoomedSize * 0.55f)
+            val centerY = (cursorY + photoHeight / 2f + dy).coerceIn(zoomedHeight * 0.35f, height - zoomedHeight * 0.55f)
             val targetRect = RectF(
                 centerX - zoomedSize / 2f,
-                centerY - zoomedSize / 2f,
+                centerY - zoomedHeight / 2f,
                 centerX + zoomedSize / 2f,
-                centerY + zoomedSize / 2f
+                centerY + zoomedHeight / 2f
             )
 
             // Halo border
+            val isGolden = draft.photoShapeMode == PhotoShapeMode.GOLDEN_ROUND ||
+                draft.photoShapeMode == PhotoShapeMode.GOLDEN_ORNAMENTAL ||
+                isArch
             val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = theme.accentColor.toArgb()
-                style = Paint.Style.STROKE
-                strokeWidth = if (draft.photoShapeMode == PhotoShapeMode.GOLDEN_ROUND || draft.photoShapeMode == PhotoShapeMode.GOLDEN_ORNAMENTAL) {
-                    10f * scale
-                } else {
-                    6f * scale
+                color = when {
+                    isGlow -> 0xFFFDE047.toInt()
+                    isGolden -> 0xFFF59E0B.toInt()
+                    else -> theme.accentColor.toArgb()
                 }
+                style = Paint.Style.STROKE
+                strokeWidth = if (isGolden || isGlow) 10f * scale else 6f * scale
             }
 
-            val isGolden = draft.photoShapeMode == PhotoShapeMode.GOLDEN_ROUND ||
-                draft.photoShapeMode == PhotoShapeMode.GOLDEN_ORNAMENTAL
-            if (isGolden) {
-                haloPaint.color = 0xFFF59E0B.toInt()
+            if (isGlow) {
+                val auraR = zoomedSize * 0.65f
+                val auraPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    shader = android.graphics.RadialGradient(
+                        targetRect.centerX(),
+                        targetRect.centerY(),
+                        auraR,
+                        intArrayOf(0x99FDE047.toInt(), 0x44F59E0B, 0x00F59E0B),
+                        floatArrayOf(0f, 0.58f, 1f),
+                        android.graphics.Shader.TileMode.CLAMP
+                    )
+                }
+                canvas.drawCircle(targetRect.centerX(), targetRect.centerY(), auraR, auraPaint)
             }
+
+            val topRad = zoomedSize * 0.5f
+            val botRad = 18f * scale
+            val archRadii = floatArrayOf(topRad, topRad, topRad, topRad, botRad, botRad, botRad, botRad)
 
             if (hasCutoutBgRemoved) {
-                // Transparent cutout subject with optional golden halo ring
-                if (isGolden) {
-                    val goldBacking = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = 0x33FEF08A.toInt()
-                        style = Paint.Style.FILL
+                if (isArch) {
+                    val archPath = Path().apply { addRoundRect(targetRect, archRadii, Path.Direction.CW) }
+                    val backing = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = theme.footerBg.toArgb()
+                        alpha = 95
                     }
-                    canvas.drawOval(targetRect, goldBacking)
-                    canvas.drawOval(targetRect, haloPaint)
+                    canvas.drawPath(archPath, backing)
+                    canvas.save()
+                    canvas.clipPath(archPath)
+                    drawBitmapWithMode(canvas, userPhoto, targetRect, PhotoCropMode.FIT_INSIDE)
+                    canvas.restore()
+                    canvas.drawPath(archPath, haloPaint)
+                } else {
+                    if (isGolden || isGlow) {
+                        val goldBacking = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = 0x33FEF08A.toInt()
+                            style = Paint.Style.FILL
+                        }
+                        canvas.drawOval(targetRect, goldBacking)
+                        canvas.drawOval(targetRect, haloPaint)
+                    }
+                    drawBitmapWithMode(canvas, userPhoto, targetRect, PhotoCropMode.FIT_INSIDE)
                 }
-                drawBitmapWithMode(canvas, userPhoto, targetRect, PhotoCropMode.FIT_INSIDE)
                 if (draft.photoShapeMode == PhotoShapeMode.GOLDEN_ORNAMENTAL) {
                     val crownPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                         textSize = 34f * scale
@@ -280,12 +317,15 @@ object PosterBitmapRenderer {
                     canvas.drawText("👑", targetRect.centerX(), targetRect.top - 6f * scale, crownPaint)
                 }
             } else {
-                val isCircleOrGolden = draft.photoShapeMode == PhotoShapeMode.CIRCLE || isGolden
+                val isCircleOrGolden = draft.photoShapeMode == PhotoShapeMode.CIRCLE ||
+                    draft.photoShapeMode == PhotoShapeMode.GOLDEN_ROUND ||
+                    draft.photoShapeMode == PhotoShapeMode.GOLDEN_ORNAMENTAL ||
+                    isGlow
                 val clipPath = Path().apply {
-                    if (isCircleOrGolden) {
-                        addOval(targetRect, Path.Direction.CW)
-                    } else {
-                        addRoundRect(targetRect, 28f * scale, 28f * scale, Path.Direction.CW)
+                    when {
+                        isArch -> addRoundRect(targetRect, archRadii, Path.Direction.CW)
+                        isCircleOrGolden -> addOval(targetRect, Path.Direction.CW)
+                        else -> addRoundRect(targetRect, 28f * scale, 28f * scale, Path.Direction.CW)
                     }
                 }
 
@@ -299,10 +339,10 @@ object PosterBitmapRenderer {
                 drawBitmapWithMode(canvas, userPhoto, targetRect, draft.photoCropMode)
                 canvas.restore()
 
-                if (isCircleOrGolden) {
-                    canvas.drawOval(targetRect, haloPaint)
-                } else {
-                    canvas.drawRoundRect(targetRect, 28f * scale, 28f * scale, haloPaint)
+                when {
+                    isArch -> canvas.drawPath(clipPath, haloPaint)
+                    isCircleOrGolden -> canvas.drawOval(targetRect, haloPaint)
+                    else -> canvas.drawRoundRect(targetRect, 28f * scale, 28f * scale, haloPaint)
                 }
 
                 if (draft.photoShapeMode == PhotoShapeMode.GOLDEN_ORNAMENTAL) {
@@ -314,33 +354,50 @@ object PosterBitmapRenderer {
                 }
             }
             userPhoto.recycle()
-            cursorY += photoSize + (if (isWideBanner) 16f else 28f) * scale
+            cursorY += photoHeight + (if (isWideBanner || hasCatalog) 12f else 28f) * scale
         } else if (draft.logoPlaceholderIcon != null) {
             val placeholderIcon = draft.logoPlaceholderIcon
             val basePhoto = when {
+                hasCatalog && isWideBanner -> 114f
+                hasCatalog -> 140f
                 isWideBanner -> 144f
                 height > width -> 228f
                 else -> 196f
             }
             val photoSize = basePhoto * scale
+            val photoHeight = if (isArch) photoSize * 1.12f else photoSize
             val left = (width - photoSize) / 2f
-            val targetRect = RectF(left, cursorY, left + photoSize, cursorY + photoSize)
+            val targetRect = RectF(left, cursorY, left + photoSize, cursorY + photoHeight)
 
             val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = theme.footerBg.toArgb()
                 alpha = 228
             }
             val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = theme.accentColor.toArgb()
+                color = if (isGlow || isArch) 0xFFF59E0B.toInt() else theme.accentColor.toArgb()
                 style = Paint.Style.STROKE
                 strokeWidth = 6f * scale
             }
-            if (draft.photoShapeMode == PhotoShapeMode.CIRCLE) {
-                canvas.drawOval(targetRect, bgPaint)
-                canvas.drawOval(targetRect, haloPaint)
-            } else {
-                canvas.drawRoundRect(targetRect, 28f * scale, 28f * scale, bgPaint)
-                canvas.drawRoundRect(targetRect, 28f * scale, 28f * scale, haloPaint)
+            val topRad = photoSize * 0.5f
+            val botRad = 18f * scale
+            val archRadii = floatArrayOf(topRad, topRad, topRad, topRad, botRad, botRad, botRad, botRad)
+            when {
+                isArch -> {
+                    val archPath = Path().apply { addRoundRect(targetRect, archRadii, Path.Direction.CW) }
+                    canvas.drawPath(archPath, bgPaint)
+                    canvas.drawPath(archPath, haloPaint)
+                }
+                draft.photoShapeMode == PhotoShapeMode.CIRCLE ||
+                    draft.photoShapeMode == PhotoShapeMode.GOLDEN_ROUND ||
+                    draft.photoShapeMode == PhotoShapeMode.GOLDEN_ORNAMENTAL ||
+                    isGlow -> {
+                    canvas.drawOval(targetRect, bgPaint)
+                    canvas.drawOval(targetRect, haloPaint)
+                }
+                else -> {
+                    canvas.drawRoundRect(targetRect, 28f * scale, 28f * scale, bgPaint)
+                    canvas.drawRoundRect(targetRect, 28f * scale, 28f * scale, haloPaint)
+                }
             }
 
             val monogram = draft.logoPlaceholderLabel?.takeIf { it.isNotBlank() } ?: "LOGO"
@@ -382,9 +439,9 @@ object PosterBitmapRenderer {
                     lblPaint
                 )
             }
-            cursorY += photoSize + (if (isWideBanner) 16f else 28f) * scale
+            cursorY += photoHeight + (if (isWideBanner || hasCatalog) 12f else 28f) * scale
         } else {
-            cursorY += (if (isWideBanner) 14f else 26f) * scale
+            cursorY += (if (isWideBanner || hasCatalog) 10f else 26f) * scale
         }
 
         // Reserve bottom space for CTA ribbon + shop footer + optional watermark
@@ -425,34 +482,35 @@ object PosterBitmapRenderer {
         }
 
         val baseTitleSize = when {
+            hasCatalog && isWideBanner -> 40f
+            hasCatalog -> 46f
             isWideBanner && hasVisualLogoSlot -> 50f
             isWideBanner -> 58f
             !hasVisualLogoSlot -> 66f
             else -> 56f
         }
+        val shadowColor = if (theme.isLightBackground) 0x55FFFFFF else 0x77000000
         val titleSize = baseTitleSize * scale * textScaleMult
         val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.titleColor.toArgb()
             textSize = titleSize
             typeface = boldTypeface
-            if (!theme.isLightBackground) {
-                setShadowLayer(8f, 0f, 3f, 0x55000000)
-            }
+            setShadowLayer(8f * scale, 0f, 3f * scale, shadowColor)
         }
         val contentSideMargin = (78f * scale).toInt()
         val contentWidth = max(200, width - contentSideMargin * 2)
         val titleLayout = StaticLayout.Builder
             .obtain(draft.title, 0, draft.title.length, titlePaint, contentWidth)
             .setAlignment(Layout.Alignment.ALIGN_CENTER)
-            .setLineSpacing(6f * scale, 1.05f)
-            .setMaxLines(if (isWideBanner) 2 else 3)
+            .setLineSpacing(5f * scale, 1.05f)
+            .setMaxLines(if (hasCatalog || isWideBanner) 2 else 3)
             .build()
 
         canvas.save()
         canvas.translate(contentSideMargin.toFloat(), cursorY)
         titleLayout.draw(canvas)
         canvas.restore()
-        cursorY += titleLayout.height + (if (isWideBanner) 14f else 22f) * scale
+        cursorY += titleLayout.height + (if (isWideBanner || hasCatalog) 10f else 22f) * scale
 
         // Decorative divider line
         val divPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -461,30 +519,55 @@ object PosterBitmapRenderer {
             alpha = 180
         }
         canvas.drawLine(width * 0.34f, cursorY, width * 0.66f, cursorY, divPaint)
-        cursorY += (if (isWideBanner) 14f else 24f) * scale
+        cursorY += (if (isWideBanner || hasCatalog) 10f else 24f) * scale
 
         // 7. Subtitle / Message
         val availableMsgHeight = max(90f, maxContentBottom - cursorY)
         val messagePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.bodyColor.toArgb()
-            textSize = (if (availableMsgHeight > 220f * scale && !isWideBanner) 38f else 33f) * scale * textScaleMult
+            textSize = (when {
+                hasCatalog -> 28f
+                availableMsgHeight > 220f * scale && !isWideBanner -> 38f
+                else -> 33f
+            }) * scale * textScaleMult
             typeface = baseTypeface
+            setShadowLayer(6f * scale, 0f, 2f * scale, shadowColor)
         }
         val msgLayout = StaticLayout.Builder
             .obtain(draft.message, 0, draft.message.length, messagePaint, contentWidth)
             .setAlignment(Layout.Alignment.ALIGN_CENTER)
-            .setLineSpacing(7f * scale, 1.1f)
-            .setMaxLines(if (isWideBanner) 2 else 5)
+            .setLineSpacing(6f * scale, 1.08f)
+            .setMaxLines(when {
+                hasCatalog && (isWideBanner || activeProducts.size > 2) -> 1
+                hasCatalog || isWideBanner -> 2
+                else -> 5
+            })
             .build()
 
         canvas.save()
         canvas.translate(contentSideMargin.toFloat(), cursorY)
         msgLayout.draw(canvas)
         canvas.restore()
-        cursorY += msgLayout.height + 12f * scale
+        cursorY += msgLayout.height + (if (hasCatalog) 16f else 12f) * scale
 
-        // 7a. Promotional Retail Price Offer Badge
-        if (draft.hasPriceOffer()) {
+        // 7a. Multi-Product Rate Card Grid OR Single Retail Price Offer Badge
+        if (hasCatalog) {
+            drawProductRateCardGrid(
+                context = context,
+                canvas = canvas,
+                items = activeProducts,
+                startY = cursorY,
+                maxBottomY = maxContentBottom,
+                width = width.toFloat(),
+                scale = scale,
+                isWideBanner = isWideBanner,
+                boldTypeface = boldTypeface,
+                baseTypeface = baseTypeface,
+                cardBgArgb = theme.footerBg.toArgb(),
+                cardBorderArgb = theme.accentColor.toArgb(),
+                textColorArgb = theme.footerTextColor.toArgb()
+            )
+        } else if (draft.hasPriceOffer()) {
             val priceTagText = draft.formattedPriceTag()
             if (priceTagText.isNotBlank()) {
                 val badgePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -754,6 +837,112 @@ object PosterBitmapRenderer {
             rect.centerY() - (fm.ascent + fm.descent) / 2f,
             textPaint
         )
+    }
+
+    private fun drawProductRateCardGrid(
+        context: Context,
+        canvas: Canvas,
+        items: List<com.example.model.ProductOfferItem>,
+        startY: Float,
+        maxBottomY: Float,
+        width: Float,
+        scale: Float,
+        isWideBanner: Boolean,
+        boldTypeface: Typeface,
+        baseTypeface: Typeface,
+        cardBgArgb: Int,
+        cardBorderArgb: Int,
+        textColorArgb: Int
+    ) {
+        if (items.isEmpty()) return
+        val rows = if (isWideBanner && items.size <= 4) listOf(items) else items.chunked(2)
+        val rowCount = rows.size
+        val sidePad = 68f * scale
+        val gap = 14f * scale
+        val availH = (maxBottomY - startY).coerceAtLeast(80f * scale)
+        val rowHeight = min(132f * scale, ((availH - gap * (rowCount - 1)) / rowCount).coerceAtLeast(70f * scale))
+
+        val cardBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = cardBgArgb
+            alpha = 228
+        }
+        val cardBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = cardBorderArgb
+            alpha = 190
+            strokeWidth = 2.5f * scale
+        }
+
+        rows.forEachIndexed { rIdx, rowItems ->
+            val cols = if (isWideBanner) rowItems.size else min(2, rowItems.size.coerceAtLeast(1))
+            val totalRowW = width - sidePad * 2f
+            val cardW = (totalRowW - gap * (cols - 1)) / cols
+            val cardTop = startY + rIdx * (rowHeight + gap)
+            val cardBottom = cardTop + rowHeight
+
+            rowItems.forEachIndexed { cIdx, item ->
+                val cardLeft = sidePad + cIdx * (cardW + gap)
+                val rect = RectF(cardLeft, cardTop, cardLeft + cardW, cardBottom)
+                canvas.drawRoundRect(rect, 18f * scale, 18f * scale, cardBgPaint)
+                canvas.drawRoundRect(rect, 18f * scale, 18f * scale, cardBorderPaint)
+
+                var textLeft = rect.left + 14f * scale
+                val thumbBmp = item.imageUri?.takeIf { it.isNotBlank() }?.let { loadScaledBitmap(context, it, 160) }
+                if (thumbBmp != null) {
+                    val thumbSize = (rowHeight - 20f * scale).coerceIn(42f * scale, 86f * scale)
+                    val thumbRect = RectF(
+                        rect.left + 12f * scale,
+                        rect.centerY() - thumbSize / 2f,
+                        rect.left + 12f * scale + thumbSize,
+                        rect.centerY() + thumbSize / 2f
+                    )
+                    val clip = Path().apply { addRoundRect(thumbRect, 12f * scale, 12f * scale, Path.Direction.CW) }
+                    canvas.save()
+                    canvas.clipPath(clip)
+                    drawBitmapWithMode(canvas, thumbBmp, thumbRect, PhotoCropMode.CENTER_CROP)
+                    canvas.restore()
+                    thumbBmp.recycle()
+                    textLeft = thumbRect.right + 12f * scale
+                }
+
+                val textAvailW = (rect.right - 12f * scale - textLeft).coerceAtLeast(60f)
+                val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = textColorArgb
+                    textSize = (if (rowHeight < 92f * scale) 24f else 28f) * scale
+                    typeface = boldTypeface
+                }
+                val titleText = TextUtils.ellipsize(
+                    item.name.ifBlank { "Offer Item" },
+                    titlePaint,
+                    textAvailW,
+                    TextUtils.TruncateAt.END
+                ).toString()
+                val titleY = rect.top + rowHeight * 0.42f
+                canvas.drawText(titleText, textLeft, titleY, titlePaint)
+
+                var priceX = textLeft
+                val priceY = rect.top + rowHeight * 0.78f
+                if (item.originalPrice.isNotBlank()) {
+                    val strikePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = textColorArgb
+                        alpha = 165
+                        textSize = (if (rowHeight < 92f * scale) 21f else 24f) * scale
+                        typeface = baseTypeface
+                        flags = flags or Paint.STRIKE_THRU_TEXT_FLAG
+                    }
+                    canvas.drawText(item.originalPrice, priceX, priceY, strikePaint)
+                    priceX += strikePaint.measureText(item.originalPrice) + 10f * scale
+                }
+                if (item.offerPrice.isNotBlank()) {
+                    val offerPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = 0xFFFEF08A.toInt()
+                        textSize = (if (rowHeight < 92f * scale) 26f else 31f) * scale
+                        typeface = boldTypeface
+                    }
+                    canvas.drawText(item.offerPrice, priceX, priceY, offerPaint)
+                }
+            }
+        }
     }
 
     private fun drawMandalaDecoration(canvas: Canvas, width: Float, height: Float, accentColor: Int) {

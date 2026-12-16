@@ -22,6 +22,7 @@ import com.example.model.PosterBackdropStyle
 import com.example.model.PosterDraft
 import com.example.model.PosterFontStyle
 import com.example.model.PosterTextScale
+import com.example.model.ProductOfferItem
 import com.example.model.ReelMusicTrack
 import com.example.model.SavedPosterDraft
 import com.example.model.ShopBusinessType
@@ -73,27 +74,18 @@ class StudioPreferencesRepository(private val context: Context) {
         val SAVED_DRAFTS_JSON = stringPreferencesKey("saved_poster_drafts_json")
         val SUBSCRIPTION_JSON = stringPreferencesKey("active_subscription_json")
         val MANDATE_LEDGER_JSON = stringPreferencesKey("recurring_mandate_ledger_json")
+        val LAST_USER_ID = stringPreferencesKey("last_active_user_id")
     }
 
     val preferences: Flow<StudioPreferences> = context.studioDataStore.data.map { prefs ->
         val rawSub = prefs[Keys.SUBSCRIPTION_JSON]
-        val legacyPro = prefs[Keys.PRO_UNLOCKED] ?: false
         val rawDecodedSub = if (!rawSub.isNullOrBlank()) {
             decodeSubscription(rawSub)
-        } else if (legacyPro) {
-            SubscriptionManager.initiateSubscription(
-                tier = SubscriptionPlanTier.PRO_BUNDLE,
-                selectedCycle = SubscriptionManager.DEFAULT_BILLING_CYCLE
-            )
         } else {
             ActiveSubscriptionState()
         }
         val decodedSub = SubscriptionManager.evaluateAndAdvanceCycle(rawDecodedSub).state
-        val effectivePro = if (decodedSub.activeTier == SubscriptionPlanTier.FREE) {
-            legacyPro
-        } else {
-            decodedSub.isProAccessActive()
-        }
+        val effectivePro = decodedSub.isProAccessActive()
         StudioPreferences(
             languageCode = prefs[Keys.LANGUAGE] ?: "hi",
             isProUnlocked = effectivePro,
@@ -140,6 +132,28 @@ class StudioPreferencesRepository(private val context: Context) {
 
     suspend fun setLanguageCode(code: String) {
         context.studioDataStore.edit { it[Keys.LANGUAGE] = code }
+    }
+
+    suspend fun syncSessionOwner(userId: String) {
+        val normalizedUid = userId.trim()
+        context.studioDataStore.edit { prefs ->
+            val previousUid = prefs[Keys.LAST_USER_ID].orEmpty()
+            if (previousUid != normalizedUid) {
+                prefs[Keys.PRO_UNLOCKED] = false
+                prefs[Keys.SUBSCRIPTION_JSON] = encodeSubscription(ActiveSubscriptionState())
+                prefs[Keys.MANDATE_LEDGER_JSON] = "[]"
+                prefs[Keys.LAST_USER_ID] = normalizedUid
+            }
+        }
+    }
+
+    suspend fun clearSessionSubscription() {
+        context.studioDataStore.edit { prefs ->
+            prefs[Keys.PRO_UNLOCKED] = false
+            prefs[Keys.SUBSCRIPTION_JSON] = encodeSubscription(ActiveSubscriptionState())
+            prefs[Keys.MANDATE_LEDGER_JSON] = "[]"
+            prefs[Keys.LAST_USER_ID] = ""
+        }
     }
 
     suspend fun setProUnlocked(unlocked: Boolean) {
@@ -272,7 +286,7 @@ class StudioPreferencesRepository(private val context: Context) {
             val current = decodeSubscription(prefs[Keys.SUBSCRIPTION_JSON])
             updated = SubscriptionCatalog.activateReferralBonus(current, days)
             prefs[Keys.SUBSCRIPTION_JSON] = encodeSubscription(updated)
-            prefs[Keys.PRO_UNLOCKED] = true
+            prefs[Keys.PRO_UNLOCKED] = updated.isProAccessActive()
         }
         return updated
     }
@@ -411,7 +425,7 @@ class StudioPreferencesRepository(private val context: Context) {
                     currentPeriodEndMillis = periodEnd,
                     autoPayEnabled = obj.optBoolean("autoPayEnabled", false),
                     autoPayStartOrNextDateMillis = obj.optLong("autoPayStartOrNextDateMillis", 0L),
-                    microPackRemainingExports = obj.optInt("microPackRemainingExports", 5).coerceIn(0, 5),
+                    microPackRemainingExports = obj.optInt("microPackRemainingExports", 0).coerceIn(0, 5),
                     trialEndMillis = obj.optLong("trialEndMillis", defaultTrialEnd),
                     mandateReference = obj.optString("mandateReference", ""),
                     mandateProvider = obj.optString("mandateProvider", MerchantUpiConfig.PAYMENT_PROVIDER),
@@ -545,6 +559,20 @@ class StudioPreferencesRepository(private val context: Context) {
                     put("originalPriceStrike", d.originalPriceStrike)
                     put("offerPrice", d.offerPrice)
                     put("discountTag", d.discountTag)
+                    if (d.productItems.isNotEmpty()) {
+                        val prodArr = JSONArray()
+                        d.productItems.take(4).forEach { prod ->
+                            prodArr.put(
+                                JSONObject().apply {
+                                    put("name", prod.name)
+                                    put("originalPrice", prod.originalPrice)
+                                    put("offerPrice", prod.offerPrice)
+                                    put("imageUri", prod.imageUri ?: "")
+                                }
+                            )
+                        }
+                        put("productItems", prodArr)
+                    }
                 }
                 array.put(
                     JSONObject().apply {
@@ -627,7 +655,23 @@ class StudioPreferencesRepository(private val context: Context) {
                             recipientCustomerName = d.optString("recipientCustomerName", ""),
                             originalPriceStrike = d.optString("originalPriceStrike", ""),
                             offerPrice = d.optString("offerPrice", ""),
-                            discountTag = d.optString("discountTag", "")
+                            discountTag = d.optString("discountTag", ""),
+                            productItems = buildList {
+                                val arr = d.optJSONArray("productItems")
+                                if (arr != null) {
+                                    for (j in 0 until arr.length().coerceAtMost(4)) {
+                                        val pObj = arr.optJSONObject(j) ?: continue
+                                        add(
+                                            ProductOfferItem(
+                                                name = pObj.optString("name", ""),
+                                                originalPrice = pObj.optString("originalPrice", ""),
+                                                offerPrice = pObj.optString("offerPrice", ""),
+                                                imageUri = pObj.optString("imageUri", "").takeIf { it.isNotBlank() }
+                                            )
+                                        )
+                                    }
+                                }
+                            }
                         ).clampedWithTransforms(
                             photoX = d.optDouble("photoOffsetX", 0.0).toFloat(),
                             photoY = d.optDouble("photoOffsetY", 0.0).toFloat(),

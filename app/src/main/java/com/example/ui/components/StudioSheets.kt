@@ -242,6 +242,7 @@ fun ProUnlockSheet(
     selectedBillingCycle: BillingCycle,
     selectedPricingRegion: PricingRegion? = null,
     freeTrialEnabled: Boolean = true,
+    isAdminVerified: Boolean = false,
     onSelectBillingCycle: (BillingCycle) -> Unit,
     onSelectPricingRegion: (PricingRegion) -> Unit = {},
     onActivatePlan: (SubscriptionPlanTier, BillingCycle, PricingRegion) -> Unit,
@@ -324,11 +325,13 @@ fun ProUnlockSheet(
                 }
             )
 
-            DemoPlanSwitcherCard(
-                activeSubscription = activeSubscription,
-                selectedBillingCycle = selectedBillingCycle,
-                onDemoSwitchPlan = onDemoSwitchPlan
-            )
+            if (isAdminVerified) {
+                DemoPlanSwitcherCard(
+                    activeSubscription = activeSubscription,
+                    selectedBillingCycle = selectedBillingCycle,
+                    onDemoSwitchPlan = onDemoSwitchPlan
+                )
+            }
         }
     }
 }

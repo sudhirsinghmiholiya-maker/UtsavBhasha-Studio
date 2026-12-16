@@ -23,8 +23,8 @@ data class MandateRolloverResult(
  *
  * Handles:
  * - Defaulting recurring billing to 3 months (BillingCycle.THREE_MONTHS)
- * - Exact tier pricing: Starter (₹129/mo, ₹199/3m, ₹399/1y), Standard (₹159/mo, ₹249/3m, ₹799/1y),
- *   Pro Ultimate (₹199/mo, ₹399/3m, ₹1,199/1y), 5-Day Ultimate Trial (₹99 -> 3m Pro Ultimate ₹399)
+ * - Exact tier pricing: Starter (₹129/mo, ₹269/3m, ₹899/1y), Standard (₹159/mo, ₹328/3m, ₹1,099/1y),
+ *   Pro Ultimate (₹199/mo, ₹407/3m, ₹1,399/1y), 5-Day Ultimate Trial (₹99 -> 3m Pro Ultimate ₹407)
  * - Silent cycle advancement when an initial trial/billing period completes
  * - Non-destructive mandate cancellation preserving the paid/trial period until expiry
  */

@@ -388,13 +388,15 @@ fun InfoComplianceScreen(
             onActivatePlanImmediate = onActivatePlanImmediate
         )
 
-        // 3. Demo / Test Plan Switcher Card
-        DemoPlanSwitcherCard(
-            activeSubscription = activeSubscription,
-            selectedBillingCycle = selectedBillingCycle,
-            pricingRegion = detectedRegion,
-            onDemoSwitchPlan = onDemoSwitchPlan
-        )
+        // 3. Admin-Only Preview Plan Switcher Card
+        if (isAdminVerified) {
+            DemoPlanSwitcherCard(
+                activeSubscription = activeSubscription,
+                selectedBillingCycle = selectedBillingCycle,
+                pricingRegion = detectedRegion,
+                onDemoSwitchPlan = onDemoSwitchPlan
+            )
+        }
 
         // 3b. Welcome Music & Occasion Reminder Notifications Card
         Card(

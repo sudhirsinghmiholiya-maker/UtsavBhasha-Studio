@@ -191,7 +191,7 @@ data class ActiveSubscriptionState(
     fun isProAccessActive(nowMillis: Long = System.currentTimeMillis()): Boolean {
         if (isReferralProActive(nowMillis)) return true
         if (activeTier == SubscriptionPlanTier.FREE) return false
-        return currentPeriodEndMillis == 0L || nowMillis <= currentPeriodEndMillis
+        return currentPeriodEndMillis > 0L && nowMillis <= currentPeriodEndMillis
     }
 
     fun isAdFreeActive(nowMillis: Long = System.currentTimeMillis()): Boolean =
@@ -247,9 +247,9 @@ object SubscriptionCatalog {
 
     fun defaultRenewalAmountFor(tier: SubscriptionPlanTier): Int = when (defaultRenewalTierFor(tier)) {
         SubscriptionPlanTier.FREE -> 0
-        SubscriptionPlanTier.STARTER -> 199
-        SubscriptionPlanTier.STANDARD -> 249
-        SubscriptionPlanTier.PRO_BUNDLE -> 399
+        SubscriptionPlanTier.STARTER -> 269
+        SubscriptionPlanTier.STANDARD -> 328
+        SubscriptionPlanTier.PRO_BUNDLE -> 407
         else -> 0
     }
 
@@ -319,21 +319,21 @@ object SubscriptionCatalog {
             SubscriptionPlanTier.TRIAL_297 -> PlanPricingQuote(
                 tier = tier,
                 effectiveCycle = BillingCycle.THREE_MONTHS,
-                totalPayableInr = 399,
+                totalPayableInr = 407,
                 dueTodayInr = 99,
-                effectiveMonthlyInr = 133,
-                effectiveMonthlyLabel = "आज ₹99 • फिर ₹133/माह",
+                effectiveMonthlyInr = 136,
+                effectiveMonthlyLabel = "आज ₹99 • फिर ₹136/माह",
                 discountBadge = "5-Day Ultimate Trial • आज ₹99",
-                autoPayTypeLabel = "5 दिन बाद 3 महीने Pro Ultimate (₹399)",
+                autoPayTypeLabel = "5 दिन बाद 3 महीने Pro Ultimate (₹407)",
                 includedFeatures = listOf(
-                    "आज 5-Day Trial ₹99 → 5 दिन बाद 3 महीने Pro Ultimate (₹399 • ₹133/माह)",
+                    "आज 5-Day Trial ₹99 → 5 दिन बाद 3 महीने Pro Ultimate (₹407 • ₹136/माह)",
                     "5 दिन सभी Ultimate फीचर्स: Bulk Create (3–10 पोस्टर) + Custom 2160px Print HD",
                     "Animated 30fps HD MP4 Reels एक्सपोर्ट + Free BG Remover + Drag/Zoom QR स्टीकर",
                     "100% Ad-Free स्टूडियो + 4-Shop Brand Kit + 83 टेम्पलेट्स + 27 भाषाएँ (RTL सहित)"
                 ),
                 trialDays = 5,
                 trialFeeLabel = "₹99 (5 दिन ट्रायल)",
-                postTrialBreakdownLabel = "5 दिन बाद 3 महीने Pro Ultimate (₹399)",
+                postTrialBreakdownLabel = "5 दिन बाद 3 महीने Pro Ultimate (₹407)",
                 watermarkStatusLabel = "वॉटरमार्क-फ्री ✓",
                 adStatusLabel = "100% Ad-Free ✓",
                 keyHighlightLabel = "5 दिन पूरा Ultimate",
@@ -349,19 +349,19 @@ object SubscriptionCatalog {
             SubscriptionPlanTier.STARTER -> {
                 val total = when (selectedCycle) {
                     BillingCycle.ONE_MONTH -> 129
-                    BillingCycle.THREE_MONTHS -> 199
-                    BillingCycle.ONE_YEAR -> 399
+                    BillingCycle.THREE_MONTHS -> 269
+                    BillingCycle.ONE_YEAR -> 899
                 }
                 val effectiveMo = Math.round(total.toFloat() / selectedCycle.months)
                 val badge = when (selectedCycle) {
                     BillingCycle.ONE_MONTH -> "1 महीना • Starter"
-                    BillingCycle.THREE_MONTHS -> "3 महीने • ₹188 बचत (49% छूट)"
-                    BillingCycle.ONE_YEAR -> "1 साल • ₹1,149 बचत (74% छूट)"
+                    BillingCycle.THREE_MONTHS -> "3 महीने • ₹118 बचत (30% छूट)"
+                    BillingCycle.ONE_YEAR -> "1 साल • 5 महीने फ्री (₹649 बचत • 42% छूट)"
                 }
                 val cycleBenefitLine = when (selectedCycle) {
                     BillingCycle.ONE_MONTH -> "30 दिन अनलिमिटेड वॉटरमार्क-फ्री HD PNG & JPG डाउनलोड (₹129/माह)"
-                    BillingCycle.THREE_MONTHS -> "पूरे 90 दिन अनलिमिटेड वॉटरमार्क-फ्री HD डाउनलोड (सिर्फ ₹66/माह • ₹188 बचत)"
-                    BillingCycle.ONE_YEAR -> "पूरे 365 दिन अनलिमिटेड वॉटरमार्क-फ्री HD डाउनलोड (सिर्फ ₹33/माह • ₹1,149 बचत)"
+                    BillingCycle.THREE_MONTHS -> "पूरे 90 दिन अनलिमिटेड वॉटरमार्क-फ्री HD डाउनलोड (सिर्फ ₹90/माह • ₹118 बचत)"
+                    BillingCycle.ONE_YEAR -> "पूरे 365 दिन अनलिमिटेड वॉटरमार्क-फ्री HD डाउनलोड (सिर्फ ₹75/माह • 5 महीने फ्री)"
                 }
                 val moUsd = Math.round(usdTotalCents.toFloat() / selectedCycle.months)
                 PlanPricingQuote(
@@ -395,19 +395,19 @@ object SubscriptionCatalog {
             SubscriptionPlanTier.STANDARD -> {
                 val total = when (selectedCycle) {
                     BillingCycle.ONE_MONTH -> 159
-                    BillingCycle.THREE_MONTHS -> 249
-                    BillingCycle.ONE_YEAR -> 799
+                    BillingCycle.THREE_MONTHS -> 328
+                    BillingCycle.ONE_YEAR -> 1099
                 }
                 val effectiveMo = Math.round(total.toFloat() / selectedCycle.months)
                 val badge = when (selectedCycle) {
                     BillingCycle.ONE_MONTH -> "सबसे लोकप्रिय • 1 महीना"
-                    BillingCycle.THREE_MONTHS -> "सबसे लोकप्रिय • ₹228 बचत (48% छूट)"
-                    BillingCycle.ONE_YEAR -> "सबसे लोकप्रिय • ₹1,109 बचत (58% छूट)"
+                    BillingCycle.THREE_MONTHS -> "सबसे लोकप्रिय • ₹149 बचत (31% छूट)"
+                    BillingCycle.ONE_YEAR -> "सबसे लोकप्रिय • 5 महीने फ्री (₹809 बचत • 42% छूट)"
                 }
                 val cycleBenefitLine = when (selectedCycle) {
                     BillingCycle.ONE_MONTH -> "30 दिन 100% Ad-Free स्टूडियो + वॉटरमार्क-फ्री HD + Animated MP4 Reels (₹159/माह)"
-                    BillingCycle.THREE_MONTHS -> "पूरे 90 दिन 100% Ad-Free + Animated MP4 Reels (₹83/माह • ₹228 बचत)"
-                    BillingCycle.ONE_YEAR -> "पूरे 365 दिन 100% Ad-Free + Animated MP4 Reels (सिर्फ ₹67/माह • ₹1,109 बचत)"
+                    BillingCycle.THREE_MONTHS -> "पूरे 90 दिन 100% Ad-Free + Animated MP4 Reels (₹109/माह • ₹149 बचत)"
+                    BillingCycle.ONE_YEAR -> "पूरे 365 दिन 100% Ad-Free + Animated MP4 Reels (सिर्फ ₹92/माह • 5 महीने फ्री)"
                 }
                 val moUsd = Math.round(usdTotalCents.toFloat() / selectedCycle.months)
                 PlanPricingQuote(
@@ -441,19 +441,19 @@ object SubscriptionCatalog {
             SubscriptionPlanTier.PRO_BUNDLE -> {
                 val total = when (selectedCycle) {
                     BillingCycle.ONE_MONTH -> 199
-                    BillingCycle.THREE_MONTHS -> 399
-                    BillingCycle.ONE_YEAR -> 1199
+                    BillingCycle.THREE_MONTHS -> 407
+                    BillingCycle.ONE_YEAR -> 1399
                 }
                 val effectiveMo = Math.round(total.toFloat() / selectedCycle.months)
                 val badge = when (selectedCycle) {
                     BillingCycle.ONE_MONTH -> "सबसे फ़ायदेमंद • फुल पावर"
-                    BillingCycle.THREE_MONTHS -> "सबसे फ़ायदेमंद • ₹198 बचत (33% छूट)"
-                    BillingCycle.ONE_YEAR -> "सबसे फ़ायदेमंद • ₹1,189 बचत (50% छूट)"
+                    BillingCycle.THREE_MONTHS -> "सबसे फ़ायदेमंद • ₹190 बचत (32% छूट)"
+                    BillingCycle.ONE_YEAR -> "सबसे फ़ायदेमंद • 5 महीने फ्री (₹989 बचत • 41% छूट)"
                 }
                 val cycleBenefitLine = when (selectedCycle) {
                     BillingCycle.ONE_MONTH -> "30 दिन पूरा Pro Ultimate: Bulk Create + Custom 2160px HD + 30fps MP4 Reels (₹199/माह)"
-                    BillingCycle.THREE_MONTHS -> "पूरे 90 दिन Bulk Create + Custom 2160px + 30fps MP4 Reels (₹133/माह • 33% बचत)"
-                    BillingCycle.ONE_YEAR -> "पूरे 365 दिन Bulk Create + Custom 2160px + 30fps MP4 Reels (₹100/माह • 50% बचत)"
+                    BillingCycle.THREE_MONTHS -> "पूरे 90 दिन Bulk Create + Custom 2160px + 30fps MP4 Reels (₹136/माह • ₹190 बचत)"
+                    BillingCycle.ONE_YEAR -> "पूरे 365 दिन Bulk Create + Custom 2160px + 30fps MP4 Reels (सिर्फ ₹117/माह • 5 महीने फ्री)"
                 }
                 val moUsd = Math.round(usdTotalCents.toFloat() / selectedCycle.months)
                 PlanPricingQuote(
@@ -523,9 +523,9 @@ object SubscriptionCatalog {
             SubscriptionPlanTier.TRIAL_297 -> PlanPricingQuote(
                 tier = tier,
                 effectiveCycle = BillingCycle.THREE_MONTHS,
-                totalPayableInr = 399,
+                totalPayableInr = 407,
                 dueTodayInr = 99,
-                effectiveMonthlyInr = 133,
+                effectiveMonthlyInr = 136,
                 effectiveMonthlyLabel = "$2.99 today • then $6.00/mo",
                 discountBadge = "5-Day Ultimate Trial • $2.99",
                 autoPayTypeLabel = "Renews at $17.99 / 3 Months",
@@ -567,18 +567,18 @@ object SubscriptionCatalog {
                     effectiveCycle = selectedCycle,
                     totalPayableInr = when (selectedCycle) {
                         BillingCycle.ONE_MONTH -> 129
-                        BillingCycle.THREE_MONTHS -> 199
-                        BillingCycle.ONE_YEAR -> 399
+                        BillingCycle.THREE_MONTHS -> 269
+                        BillingCycle.ONE_YEAR -> 899
                     },
                     dueTodayInr = when (selectedCycle) {
                         BillingCycle.ONE_MONTH -> 129
-                        BillingCycle.THREE_MONTHS -> 199
-                        BillingCycle.ONE_YEAR -> 399
+                        BillingCycle.THREE_MONTHS -> 269
+                        BillingCycle.ONE_YEAR -> 899
                     },
                     effectiveMonthlyInr = when (selectedCycle) {
                         BillingCycle.ONE_MONTH -> 129
-                        BillingCycle.THREE_MONTHS -> 66
-                        BillingCycle.ONE_YEAR -> 33
+                        BillingCycle.THREE_MONTHS -> 90
+                        BillingCycle.ONE_YEAR -> 75
                     },
                     effectiveMonthlyLabel = "${formatUsdCents(effectiveMoCents)}/mo",
                     discountBadge = badge,
@@ -619,18 +619,18 @@ object SubscriptionCatalog {
                     effectiveCycle = selectedCycle,
                     totalPayableInr = when (selectedCycle) {
                         BillingCycle.ONE_MONTH -> 159
-                        BillingCycle.THREE_MONTHS -> 249
-                        BillingCycle.ONE_YEAR -> 799
+                        BillingCycle.THREE_MONTHS -> 328
+                        BillingCycle.ONE_YEAR -> 1099
                     },
                     dueTodayInr = when (selectedCycle) {
                         BillingCycle.ONE_MONTH -> 159
-                        BillingCycle.THREE_MONTHS -> 249
-                        BillingCycle.ONE_YEAR -> 799
+                        BillingCycle.THREE_MONTHS -> 328
+                        BillingCycle.ONE_YEAR -> 1099
                     },
                     effectiveMonthlyInr = when (selectedCycle) {
                         BillingCycle.ONE_MONTH -> 159
-                        BillingCycle.THREE_MONTHS -> 83
-                        BillingCycle.ONE_YEAR -> 67
+                        BillingCycle.THREE_MONTHS -> 109
+                        BillingCycle.ONE_YEAR -> 92
                     },
                     effectiveMonthlyLabel = "${formatUsdCents(effectiveMoCents)}/mo",
                     discountBadge = badge,
@@ -671,18 +671,18 @@ object SubscriptionCatalog {
                     effectiveCycle = selectedCycle,
                     totalPayableInr = when (selectedCycle) {
                         BillingCycle.ONE_MONTH -> 199
-                        BillingCycle.THREE_MONTHS -> 399
-                        BillingCycle.ONE_YEAR -> 1199
+                        BillingCycle.THREE_MONTHS -> 407
+                        BillingCycle.ONE_YEAR -> 1399
                     },
                     dueTodayInr = when (selectedCycle) {
                         BillingCycle.ONE_MONTH -> 199
-                        BillingCycle.THREE_MONTHS -> 399
-                        BillingCycle.ONE_YEAR -> 1199
+                        BillingCycle.THREE_MONTHS -> 407
+                        BillingCycle.ONE_YEAR -> 1399
                     },
                     effectiveMonthlyInr = when (selectedCycle) {
                         BillingCycle.ONE_MONTH -> 199
-                        BillingCycle.THREE_MONTHS -> 133
-                        BillingCycle.ONE_YEAR -> 100
+                        BillingCycle.THREE_MONTHS -> 136
+                        BillingCycle.ONE_YEAR -> 117
                     },
                     effectiveMonthlyLabel = "${formatUsdCents(effectiveMoCents)}/mo",
                     discountBadge = badge,
@@ -870,5 +870,80 @@ object MerchantUpiConfig {
                 UpiPaymentCallbackStatus.CANCELLED
             }
         }
+    }
+
+    fun resolveDodoCheckoutUrl(
+        configuredValue: String,
+        tier: SubscriptionPlanTier,
+        cycle: BillingCycle,
+        customerName: String = "",
+        customerEmail: String = "",
+        returnUrl: String = "utsavbhasha://checkout/return"
+    ): String? {
+        val raw = configuredValue.trim()
+        if (raw.isBlank() ||
+            raw.equals(PAYMENT_PROVIDER, ignoreCase = true) ||
+            raw.contains("@upi", ignoreCase = true)
+        ) {
+            return null
+        }
+
+        val selectedTarget = extractTierTarget(raw, tier) ?: return null
+        val baseUrl = when {
+            selectedTarget.startsWith("https://", ignoreCase = true) ||
+                selectedTarget.startsWith("http://", ignoreCase = true) -> selectedTarget
+            selectedTarget.startsWith("pdt_", ignoreCase = true) ||
+                selectedTarget.startsWith("pdc_", ignoreCase = true) ->
+                "https://checkout.dodopayments.com/buy/$selectedTarget"
+            else -> return null
+        }
+
+        val sep = if (baseUrl.contains("?")) "&" else "?"
+        val params = buildList {
+            add("quantity=1")
+            if (customerName.isNotBlank()) {
+                add("fullName=${java.net.URLEncoder.encode(customerName.trim(), "UTF-8")}")
+            }
+            if (customerEmail.isNotBlank()) {
+                add("email=${java.net.URLEncoder.encode(customerEmail.trim(), "UTF-8")}")
+            }
+            if (returnUrl.isNotBlank()) {
+                add("redirect_url=${java.net.URLEncoder.encode(returnUrl, "UTF-8")}")
+            }
+            add("metadata_plan=${java.net.URLEncoder.encode("${tier.id}_${cycle.id}", "UTF-8")}")
+        }
+        return "$baseUrl$sep${params.joinToString("&")}"
+    }
+
+    private fun extractTierTarget(raw: String, tier: SubscriptionPlanTier): String? {
+        if (!raw.contains(";") && !raw.contains(",")) {
+            return raw.trim().takeIf { it.isNotBlank() }
+        }
+        val entries = raw.split(';', ',')
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+        val keyCandidates = when (tier) {
+            SubscriptionPlanTier.TRIAL_297 -> listOf("trial", "trial_297")
+            SubscriptionPlanTier.STARTER -> listOf("starter")
+            SubscriptionPlanTier.STANDARD -> listOf("standard")
+            SubscriptionPlanTier.PRO_BUNDLE -> listOf("pro", "pro_bundle", "ultimate")
+            SubscriptionPlanTier.FREE -> listOf("free")
+        }
+        for (entry in entries) {
+            val idx = entry.indexOfAny(charArrayOf(':', '='))
+            if (idx > 0) {
+                val key = entry.substring(0, idx).trim().lowercase(Locale.ENGLISH)
+                val value = entry.substring(idx + 1).trim()
+                if (key in keyCandidates && value.isNotBlank()) {
+                    return value
+                }
+            }
+        }
+        val fallback = entries.firstOrNull { !it.contains(':') && !it.contains('=') }
+            ?: entries.firstOrNull()?.let { entry ->
+                val idx = entry.indexOfAny(charArrayOf(':', '='))
+                if (idx > 0) entry.substring(idx + 1).trim() else entry
+            }
+        return fallback?.takeIf { it.isNotBlank() }
     }
 }

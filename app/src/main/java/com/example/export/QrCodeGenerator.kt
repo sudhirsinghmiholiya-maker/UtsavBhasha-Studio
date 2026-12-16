@@ -126,4 +126,48 @@ object QrCodeGenerator {
             "https://wa.me/"
         }
     }
+
+    private val upiIdRegex = Regex("^[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9]{2,32}$")
+
+    fun isValidUpiId(upiId: String): Boolean = upiIdRegex.matches(upiId.trim())
+
+    fun buildUpiPaymentQrUrl(
+        upiId: String,
+        payeeName: String,
+        amountInr: String = "",
+        note: String = ""
+    ): String {
+        val cleanUpi = upiId.trim()
+        if (cleanUpi.isBlank()) return ""
+        val cleanName = payeeName.trim().ifBlank { "My Shop" }
+        val encodedPn = encodeQuery(cleanName)
+        val base = StringBuilder("upi://pay?pa=")
+            .append(cleanUpi)
+            .append("&pn=")
+            .append(encodedPn)
+            .append("&cu=INR")
+        val cleanAmt = amountInr.trim().filter { it.isDigit() || it == '.' }
+        val amtNum = cleanAmt.toDoubleOrNull()
+        if (amtNum != null && amtNum > 0.0) {
+            base.append("&am=").append(cleanAmt)
+        }
+        val cleanNote = note.trim()
+        if (cleanNote.isNotBlank()) {
+            base.append("&tn=").append(encodeQuery(cleanNote))
+        }
+        return base.toString()
+    }
+
+    fun buildGoogleMapsQrUrl(locationQuery: String): String {
+        val clean = locationQuery.trim()
+        if (clean.isBlank()) return ""
+        return if (clean.startsWith("http://") || clean.startsWith("https://")) {
+            clean
+        } else {
+            "https://maps.google.com/?q=${encodeQuery(clean)}"
+        }
+    }
+
+    private fun encodeQuery(raw: String): String =
+        java.net.URLEncoder.encode(raw, "UTF-8").replace("+", "%20")
 }

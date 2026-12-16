@@ -25,6 +25,8 @@ import com.example.ui.components.buildBulkPosterItems
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Calendar
@@ -357,32 +359,35 @@ class ExampleUnitTest {
 
         assertEquals(4, SubscriptionPlanTier.paidTiers.size)
 
-        // 1. 5-Day Ultimate Trial (₹99 today -> renews into 3M Pro Ultimate ₹399)
+        // 1. 5-Day Ultimate Trial (₹99 today -> renews into 3M Pro Ultimate ₹407)
         val trial = SubscriptionCatalog.quoteFor(SubscriptionPlanTier.TRIAL_297, BillingCycle.ONE_MONTH)
-        assertEquals(399, trial.totalPayableInr)
+        assertEquals(407, trial.totalPayableInr)
         assertEquals(99, trial.dueTodayInr)
         assertEquals(BillingCycle.THREE_MONTHS, trial.effectiveCycle)
         assertTrue(trial.includedFeatures.first().startsWith("आज 5-Day Trial ₹99"))
 
-        // 2. Starter (₹129/mo, ₹199/3m, ₹399/1y)
+        // 2. Starter (₹129/mo, ₹269/3m, ₹899/1y)
         assertEquals(129, SubscriptionCatalog.quoteFor(SubscriptionPlanTier.STARTER, BillingCycle.ONE_MONTH).totalPayableInr)
-        assertEquals(199, SubscriptionCatalog.quoteFor(SubscriptionPlanTier.STARTER, BillingCycle.THREE_MONTHS).totalPayableInr)
-        assertEquals(399, SubscriptionCatalog.quoteFor(SubscriptionPlanTier.STARTER, BillingCycle.ONE_YEAR).totalPayableInr)
+        assertEquals(269, SubscriptionCatalog.quoteFor(SubscriptionPlanTier.STARTER, BillingCycle.THREE_MONTHS).totalPayableInr)
+        val starterYearly = SubscriptionCatalog.quoteFor(SubscriptionPlanTier.STARTER, BillingCycle.ONE_YEAR)
+        assertEquals(899, starterYearly.totalPayableInr)
+        assertEquals("₹75/माह", starterYearly.effectiveMonthlyLabel)
 
-        // 3. Standard (₹159/mo, ₹249/3m, ₹799/1y)
+        // 3. Standard (₹159/mo, ₹328/3m, ₹1,099/1y)
         assertEquals(159, SubscriptionCatalog.quoteFor(SubscriptionPlanTier.STANDARD, BillingCycle.ONE_MONTH).totalPayableInr)
-        assertEquals(249, SubscriptionCatalog.quoteFor(SubscriptionPlanTier.STANDARD, BillingCycle.THREE_MONTHS).totalPayableInr)
+        assertEquals(328, SubscriptionCatalog.quoteFor(SubscriptionPlanTier.STANDARD, BillingCycle.THREE_MONTHS).totalPayableInr)
         val stdYearly = SubscriptionCatalog.quoteFor(SubscriptionPlanTier.STANDARD, BillingCycle.ONE_YEAR)
-        assertEquals(799, stdYearly.totalPayableInr)
-        assertEquals("₹67/माह", stdYearly.effectiveMonthlyLabel)
+        assertEquals(1099, stdYearly.totalPayableInr)
+        assertEquals("₹92/माह", stdYearly.effectiveMonthlyLabel)
+        assertEquals("₹1,099", SubscriptionCatalog.formatInr(stdYearly.totalPayableInr))
 
-        // 4. Pro Ultimate (₹199/mo, ₹399/3m, ₹1,199/1y)
+        // 4. Pro Ultimate (₹199/mo, ₹407/3m, ₹1,399/1y)
         assertEquals(199, SubscriptionCatalog.quoteFor(SubscriptionPlanTier.PRO_BUNDLE, BillingCycle.ONE_MONTH).totalPayableInr)
-        assertEquals(399, SubscriptionCatalog.quoteFor(SubscriptionPlanTier.PRO_BUNDLE, BillingCycle.THREE_MONTHS).totalPayableInr)
+        assertEquals(407, SubscriptionCatalog.quoteFor(SubscriptionPlanTier.PRO_BUNDLE, BillingCycle.THREE_MONTHS).totalPayableInr)
         val proYearly = SubscriptionCatalog.quoteFor(SubscriptionPlanTier.PRO_BUNDLE, BillingCycle.ONE_YEAR)
-        assertEquals(1199, proYearly.totalPayableInr)
-        assertEquals("₹100/माह", proYearly.effectiveMonthlyLabel)
-        assertEquals("₹1,199", SubscriptionCatalog.formatInr(proYearly.totalPayableInr))
+        assertEquals(1399, proYearly.totalPayableInr)
+        assertEquals("₹117/माह", proYearly.effectiveMonthlyLabel)
+        assertEquals("₹1,399", SubscriptionCatalog.formatInr(proYearly.totalPayableInr))
 
         // Duration Switcher labels (+30 / +90 / +365 days)
         assertEquals("1 महीना", BillingCycle.ONE_MONTH.label)
@@ -416,7 +421,7 @@ class ExampleUnitTest {
         assertEquals(com.example.model.MerchantUpiConfig.PAYMENT_PROVIDER, trialActive.mandateProvider)
         assertEquals(SubscriptionPlanTier.PRO_BUNDLE, trialActive.renewalTier)
         assertEquals(BillingCycle.THREE_MONTHS, trialActive.renewalCycle)
-        assertEquals(399, trialActive.renewalAmountInr)
+        assertEquals(407, trialActive.renewalAmountInr)
         assertTrue(trialActive.isProAccessActive(fixedNow))
         val expectedTrialEnd = fixedNow + 5L * dayMs
         assertEquals(expectedTrialEnd, trialActive.autoPayStartOrNextDateMillis)
@@ -441,7 +446,7 @@ class ExampleUnitTest {
         assertFalse(starterActive.isAdFreeActive(fixedNow))
         assertEquals(SubscriptionPlanTier.STARTER, starterActive.renewalTier)
         assertEquals(BillingCycle.THREE_MONTHS, starterActive.renewalCycle)
-        assertEquals(199, starterActive.renewalAmountInr)
+        assertEquals(269, starterActive.renewalAmountInr)
 
         val standardActive = SubscriptionCatalog.activateSubscription(
             tier = SubscriptionPlanTier.STANDARD,
@@ -451,7 +456,7 @@ class ExampleUnitTest {
         assertTrue(standardActive.isAdFreeActive(fixedNow))
         assertEquals(SubscriptionPlanTier.STANDARD, standardActive.renewalTier)
         assertEquals(BillingCycle.THREE_MONTHS, standardActive.renewalCycle)
-        assertEquals(249, standardActive.renewalAmountInr)
+        assertEquals(328, standardActive.renewalAmountInr)
 
         val proActive = SubscriptionCatalog.activateSubscription(
             tier = SubscriptionPlanTier.PRO_BUNDLE,
@@ -463,7 +468,7 @@ class ExampleUnitTest {
         assertTrue(proActive.autoVerified)
         assertEquals(SubscriptionPlanTier.PRO_BUNDLE, proActive.renewalTier)
         assertEquals(BillingCycle.THREE_MONTHS, proActive.renewalCycle)
-        assertEquals(399, proActive.renewalAmountInr)
+        assertEquals(407, proActive.renewalAmountInr)
         assertTrue(SubscriptionCatalog.formatDate(proActive.autoPayStartOrNextDateMillis).contains("2027"))
     }
 
@@ -528,16 +533,16 @@ class ExampleUnitTest {
         assertEquals(BillingCycle.THREE_MONTHS, com.example.billing.AutoPaySubscriptionManager.defaultBillingCycle)
         assertEquals(BillingCycle.THREE_MONTHS, BillingCycle.fromId(null))
 
-        // Direct Starter initiates with 3-month default cycle (₹199)
+        // Direct Starter initiates with 3-month default cycle (₹269)
         val directStarter = com.example.billing.AutoPaySubscriptionManager.initiateSubscription(
             tier = SubscriptionPlanTier.STARTER,
             nowMillis = fixedNow
         )
         assertEquals(BillingCycle.THREE_MONTHS, directStarter.billingCycle)
-        assertEquals(199, directStarter.renewalAmountInr)
+        assertEquals(269, directStarter.renewalAmountInr)
         assertEquals(com.example.billing.MandateStatus.ACTIVE, com.example.billing.AutoPaySubscriptionManager.mandateStatusOf(directStarter))
 
-        // 5-Day Ultimate Trial (₹99) silently rolls into 3-month Pro Ultimate (₹399) once 5 days complete
+        // 5-Day Ultimate Trial (₹99) silently rolls into 3-month Pro Ultimate (₹407) once 5 days complete
         val trial = com.example.billing.AutoPaySubscriptionManager.initiateSubscription(
             tier = SubscriptionPlanTier.TRIAL_297,
             nowMillis = fixedNow
@@ -549,7 +554,7 @@ class ExampleUnitTest {
         assertTrue(afterTrialExpiry.didRollover)
         assertEquals(SubscriptionPlanTier.PRO_BUNDLE, afterTrialExpiry.state.activeTier)
         assertEquals(BillingCycle.THREE_MONTHS, afterTrialExpiry.state.billingCycle)
-        assertEquals(399, afterTrialExpiry.state.renewalAmountInr)
+        assertEquals(407, afterTrialExpiry.state.renewalAmountInr)
         assertTrue(afterTrialExpiry.state.isAdFreeActive(fixedNow + 6L * dayMs))
         assertTrue(afterTrialExpiry.state.hasBulkCreateAccess(fixedNow + 6L * dayMs))
 
@@ -561,7 +566,7 @@ class ExampleUnitTest {
 
         val resumed = com.example.billing.AutoPaySubscriptionManager.resumeRecurringMandate(cancelled, fixedNow + 2L * dayMs)
         assertEquals(com.example.billing.MandateStatus.ACTIVE, com.example.billing.AutoPaySubscriptionManager.mandateStatusOf(resumed))
-        assertEquals(399, resumed.renewalAmountInr)
+        assertEquals(407, resumed.renewalAmountInr)
     }
 
     @Test
@@ -570,22 +575,22 @@ class ExampleUnitTest {
 
         val starterSpec = com.example.billing.SubscriptionManager.resolveMandateSpec(SubscriptionPlanTier.STARTER)
         assertEquals(129, starterSpec.baseMonthlyRateInr)
-        assertEquals(199, starterSpec.renewalAmountInr)
+        assertEquals(269, starterSpec.renewalAmountInr)
         assertEquals(BillingCycle.THREE_MONTHS, starterSpec.renewalCycle)
 
         val standardSpec = com.example.billing.SubscriptionManager.resolveMandateSpec(SubscriptionPlanTier.STANDARD)
         assertEquals(159, standardSpec.baseMonthlyRateInr)
-        assertEquals(249, standardSpec.renewalAmountInr)
+        assertEquals(328, standardSpec.renewalAmountInr)
         assertEquals(BillingCycle.THREE_MONTHS, standardSpec.renewalCycle)
 
         val proSpec = com.example.billing.SubscriptionManager.resolveMandateSpec(SubscriptionPlanTier.PRO_BUNDLE)
         assertEquals(199, proSpec.baseMonthlyRateInr)
-        assertEquals(399, proSpec.renewalAmountInr)
+        assertEquals(407, proSpec.renewalAmountInr)
         assertEquals(BillingCycle.THREE_MONTHS, proSpec.renewalCycle)
 
         val trialSpec = com.example.billing.SubscriptionManager.resolveMandateSpec(SubscriptionPlanTier.TRIAL_297)
         assertEquals(SubscriptionPlanTier.PRO_BUNDLE, trialSpec.renewalTier)
-        assertEquals(399, trialSpec.renewalAmountInr)
+        assertEquals(407, trialSpec.renewalAmountInr)
 
         val state = com.example.billing.SubscriptionManager.initiateSubscription(
             tier = SubscriptionPlanTier.PRO_BUNDLE,
@@ -595,7 +600,7 @@ class ExampleUnitTest {
         assertTrue(record != null)
         assertEquals(SubscriptionPlanTier.PRO_BUNDLE, record!!.activatedTier)
         assertEquals(199, record.baseMonthlyRateInr)
-        assertEquals(399, record.renewalAmountInr)
+        assertEquals(407, record.renewalAmountInr)
         assertEquals(BillingCycle.THREE_MONTHS, record.renewalCycle)
         assertEquals(com.example.billing.MandateStatus.ACTIVE, record.status)
     }
@@ -608,11 +613,13 @@ class ExampleUnitTest {
 
         assertEquals(99, com.example.model.MerchantUpiConfig.lockedPayableAmountInr(SubscriptionPlanTier.TRIAL_297, BillingCycle.THREE_MONTHS))
         assertEquals(129, com.example.model.MerchantUpiConfig.lockedPayableAmountInr(SubscriptionPlanTier.STARTER, BillingCycle.ONE_MONTH))
-        assertEquals(199, com.example.model.MerchantUpiConfig.lockedPayableAmountInr(SubscriptionPlanTier.STARTER, BillingCycle.THREE_MONTHS))
+        assertEquals(269, com.example.model.MerchantUpiConfig.lockedPayableAmountInr(SubscriptionPlanTier.STARTER, BillingCycle.THREE_MONTHS))
+        assertEquals(899, com.example.model.MerchantUpiConfig.lockedPayableAmountInr(SubscriptionPlanTier.STARTER, BillingCycle.ONE_YEAR))
         assertEquals(159, com.example.model.MerchantUpiConfig.lockedPayableAmountInr(SubscriptionPlanTier.STANDARD, BillingCycle.ONE_MONTH))
-        assertEquals(249, com.example.model.MerchantUpiConfig.lockedPayableAmountInr(SubscriptionPlanTier.STANDARD, BillingCycle.THREE_MONTHS))
-        assertEquals(399, com.example.model.MerchantUpiConfig.lockedPayableAmountInr(SubscriptionPlanTier.PRO_BUNDLE, BillingCycle.THREE_MONTHS))
-        assertEquals(1199, com.example.model.MerchantUpiConfig.lockedPayableAmountInr(SubscriptionPlanTier.PRO_BUNDLE, BillingCycle.ONE_YEAR))
+        assertEquals(328, com.example.model.MerchantUpiConfig.lockedPayableAmountInr(SubscriptionPlanTier.STANDARD, BillingCycle.THREE_MONTHS))
+        assertEquals(1099, com.example.model.MerchantUpiConfig.lockedPayableAmountInr(SubscriptionPlanTier.STANDARD, BillingCycle.ONE_YEAR))
+        assertEquals(407, com.example.model.MerchantUpiConfig.lockedPayableAmountInr(SubscriptionPlanTier.PRO_BUNDLE, BillingCycle.THREE_MONTHS))
+        assertEquals(1399, com.example.model.MerchantUpiConfig.lockedPayableAmountInr(SubscriptionPlanTier.PRO_BUNDLE, BillingCycle.ONE_YEAR))
 
         assertEquals(299, com.example.model.MerchantUpiConfig.lockedPayableAmountUsdCents(SubscriptionPlanTier.TRIAL_297, BillingCycle.THREE_MONTHS))
         assertEquals(399, com.example.model.MerchantUpiConfig.lockedPayableAmountUsdCents(SubscriptionPlanTier.STARTER, BillingCycle.ONE_MONTH))
@@ -660,7 +667,7 @@ class ExampleUnitTest {
         assertTrue(privacy.contains("Dodo Payments"))
 
         val termsInr = docs[1].body
-        listOf("₹99", "₹129", "₹159", "₹199", "₹249", "₹399", "₹799", "₹1,199").forEach { rate ->
+        listOf("₹99", "₹129", "₹159", "₹199", "₹269", "₹328", "₹407", "₹899", "₹1,099", "₹1,399").forEach { rate ->
             assertTrue("Missing rate $rate in India Terms", termsInr.contains(rate))
         }
         assertFalse("India Terms must not expose USD prices", termsInr.contains("$59.99"))
@@ -873,14 +880,14 @@ class ExampleUnitTest {
             billingCycleId = BillingCycle.THREE_MONTHS.id,
             periodEndMillis = Long.MAX_VALUE / 2,
             renewalTierId = SubscriptionPlanTier.PRO_BUNDLE.id,
-            renewalAmountInr = 399L,
+            renewalAmountInr = 407L,
             mandateActive = true,
             mandateReference = "UB-UPI-PRO-1"
         )
         val sub = userDoc.toActiveSubscriptionState()
         assertEquals(SubscriptionPlanTier.PRO_BUNDLE, sub.activeTier)
         assertEquals(BillingCycle.THREE_MONTHS, sub.billingCycle)
-        assertEquals(399, sub.renewalAmountInr)
+        assertEquals(407, sub.renewalAmountInr)
         assertTrue(sub.autoPayEnabled)
 
         val brandDoc = com.example.data.CloudBrandProfileDoc(
@@ -1082,4 +1089,199 @@ class ExampleUnitTest {
         }
         assertFalse("Global USD Terms must never expose INR symbol", usdTermsBody.contains("₹"))
     }
+
+    @Test
+    fun `unpaid or zero-expiry subscription never unlocks Pro and Dodo checkout URL resolves cleanly`() {
+        val fixedNow = 1_793_527_200_000L
+        assertFalse(
+            com.example.model.ActiveSubscriptionState(
+                activeTier = SubscriptionPlanTier.PRO_BUNDLE,
+                currentPeriodEndMillis = 0L
+            ).isProAccessActive(fixedNow)
+        )
+        assertFalse(
+            com.example.model.ActiveSubscriptionState(
+                activeTier = SubscriptionPlanTier.FREE,
+                currentPeriodEndMillis = fixedNow + 86_400_000L
+            ).isProAccessActive(fixedNow)
+        )
+
+        assertNull(
+            com.example.model.MerchantUpiConfig.resolveDodoCheckoutUrl(
+                configuredValue = "",
+                tier = SubscriptionPlanTier.STANDARD,
+                cycle = BillingCycle.THREE_MONTHS
+            )
+        )
+        assertNull(
+            com.example.model.MerchantUpiConfig.resolveDodoCheckoutUrl(
+                configuredValue = "Dodo Payments",
+                tier = SubscriptionPlanTier.STANDARD,
+                cycle = BillingCycle.THREE_MONTHS
+            )
+        )
+        assertNull(
+            com.example.model.MerchantUpiConfig.resolveDodoCheckoutUrl(
+                configuredValue = "sudhir@upi",
+                tier = SubscriptionPlanTier.STANDARD,
+                cycle = BillingCycle.THREE_MONTHS
+            )
+        )
+
+        val singlePdt = com.example.model.MerchantUpiConfig.resolveDodoCheckoutUrl(
+            configuredValue = "pdt_abc123",
+            tier = SubscriptionPlanTier.TRIAL_297,
+            cycle = BillingCycle.THREE_MONTHS,
+            customerName = "Sudhir Singh",
+            customerEmail = "test@example.com"
+        )
+        assertNotNull(singlePdt)
+        assertTrue(singlePdt!!.startsWith("https://checkout.dodopayments.com/buy/pdt_abc123?"))
+        assertTrue(singlePdt.contains("email=test%40example.com"))
+        assertTrue(singlePdt.contains("metadata_plan=trial_297_3m"))
+
+        val mapped = "trial:pdt_t1;starter:pdt_s1;standard:pdt_std1;pro:pdt_pro1"
+        val stdUrl = com.example.model.MerchantUpiConfig.resolveDodoCheckoutUrl(
+            configuredValue = mapped,
+            tier = SubscriptionPlanTier.STANDARD,
+            cycle = BillingCycle.ONE_YEAR
+        )
+        assertNotNull(stdUrl)
+        assertTrue(stdUrl!!.startsWith("https://checkout.dodopayments.com/buy/pdt_std1?"))
+        assertTrue(stdUrl.contains("metadata_plan=standard_1y"))
+
+        val directUrl = com.example.model.MerchantUpiConfig.resolveDodoCheckoutUrl(
+            configuredValue = "https://checkout.dodopayments.com/buy/pdc_collection99",
+            tier = SubscriptionPlanTier.PRO_BUNDLE,
+            cycle = BillingCycle.THREE_MONTHS
+        )
+        assertNotNull(directUrl)
+        assertTrue(directUrl!!.startsWith("https://checkout.dodopayments.com/buy/pdc_collection99?"))
+    }
+
+    @Test
+    fun `multi-product rate card, designer frames, auto-contrast, weekly pack and UPI QR helpers work cleanly`() {
+        // 1. Multi-Product Rate Card Presets & Draft filtering/serialization
+        assertEquals(4, com.example.model.ProductRateCardPresets.all.size)
+        com.example.model.ProductRateCardPresets.all.forEach { preset ->
+            assertTrue("Preset ${preset.id} should have 2..4 items", preset.items.size in 2..4)
+            preset.items.forEach { item ->
+                assertTrue(item.name.isNotBlank())
+                assertTrue(item.offerPrice.isNotBlank())
+            }
+        }
+
+        val sampleDraft = TemplateCatalog.createDraftFromTemplate(
+            template = TemplateCatalog.findById("flash_sale_offer"),
+            language = StudioLanguage.HINDI,
+            savedName = "Shubham Mart",
+            savedPhone = "9876543210",
+            savedAddress = "MG Road, Indore",
+            savedLogoUri = null,
+            isProUnlocked = true
+        ).copy(
+            productItems = listOf(
+                com.example.model.ProductOfferItem("Kaju Katli 1kg", "₹1100", "₹849", null),
+                com.example.model.ProductOfferItem(), // blank item should be ignored
+                com.example.model.ProductOfferItem("Desi Ghee Laddu", "₹650", "₹499", "content://img/laddu.jpg"),
+                com.example.model.ProductOfferItem("Gulab Jamun", "₹420", "₹349", null),
+                com.example.model.ProductOfferItem("Dryfruit Box", "₹1499", "₹1099", null),
+                com.example.model.ProductOfferItem("Extra 5th item", "₹99", "₹49", null) // capped at 4
+            )
+        )
+        assertTrue(sampleDraft.hasProductCatalog())
+        assertEquals(4, sampleDraft.activeProductItems().size)
+        assertEquals("Dryfruit Box", sampleDraft.activeProductItems().last().name)
+        assertEquals("content://img/laddu.jpg", sampleDraft.activeProductItems()[1].imageUri)
+
+        // 2. Premium Designer Photo Shapes + Curated Remix Recipes
+        assertEquals(
+            com.example.model.PhotoShapeMode.ARCH_TEMPLE,
+            com.example.model.PhotoShapeMode.fromId("arch_temple")
+        )
+        assertEquals(
+            com.example.model.PhotoShapeMode.DIYA_GLOW,
+            com.example.model.PhotoShapeMode.fromId("diya_glow")
+        )
+        assertTrue(
+            com.example.ui.curatedRemixRecipes.any { it.photoShapeMode == com.example.model.PhotoShapeMode.ARCH_TEMPLE }
+        )
+        assertTrue(
+            com.example.ui.curatedRemixRecipes.any { it.photoShapeMode == com.example.model.PhotoShapeMode.DIYA_GLOW }
+        )
+
+        // 3. Auto-Contrast Text Helper enforces readable contrast on both light and dark custom themes
+        val badDarkOnDarkTheme = PosterThemes.all.first().copy(
+            gradientStart = androidx.compose.ui.graphics.Color(0xFF140C1C),
+            gradientEnd = androidx.compose.ui.graphics.Color(0xFF261233),
+            titleColor = androidx.compose.ui.graphics.Color(0xFF1A1025),
+            bodyColor = androidx.compose.ui.graphics.Color(0xFF22152E),
+            isLightBackground = false
+        )
+        val fixedDarkTheme = com.example.model.PosterContrastHelper.resolveThemeWithContrast(badDarkOnDarkTheme)
+        assertTrue(
+            com.example.model.PosterContrastHelper.contrastRatio(
+                fixedDarkTheme.titleColor,
+                fixedDarkTheme.gradientStart
+            ) >= 4.2f
+        )
+
+        val badLightOnWhiteTheme = PosterThemes.all.first().copy(
+            gradientStart = androidx.compose.ui.graphics.Color(0xFFFFFFFF),
+            gradientEnd = androidx.compose.ui.graphics.Color(0xFFFFF8EC),
+            titleColor = androidx.compose.ui.graphics.Color(0xFFFFFBEB),
+            bodyColor = androidx.compose.ui.graphics.Color(0xFFFDF4E7),
+            isLightBackground = true
+        )
+        val fixedLightTheme = com.example.model.PosterContrastHelper.resolveThemeWithContrast(badLightOnWhiteTheme)
+        assertTrue(
+            com.example.model.PosterContrastHelper.contrastRatio(
+                fixedLightTheme.titleColor,
+                fixedLightTheme.gradientStart
+            ) >= 4.2f
+        )
+
+        // 4. 1-Tap Weekly 5-Poster Auto-Pack yields 5 valid, distinct IndianQuickPresets IDs
+        val validPresetIds = com.example.ai.IndianQuickPresets.allPresets.map { it.id }.toSet()
+        com.example.model.ShopBusinessType.entries.forEach { biz ->
+            for (month in Calendar.JANUARY..Calendar.DECEMBER) {
+                val packIds = com.example.data.UpcomingFestivalCalendar.buildWeeklyAutoPackIds(
+                    businessType = biz,
+                    monthZeroBased = month
+                )
+                assertEquals("Expected 5 pack items for $biz / month=$month", 5, packIds.size)
+                assertEquals("Expected 5 distinct IDs for $biz / month=$month", 5, packIds.distinct().size)
+                packIds.forEach { pid ->
+                    assertTrue("Weekly pack ID $pid missing in IndianQuickPresets", pid in validPresetIds)
+                }
+            }
+        }
+
+        // 5. UPI Payment QR + Google Maps QR builders
+        assertTrue(com.example.export.QrCodeGenerator.isValidUpiId("sharmakiranal@okicici"))
+        assertTrue(com.example.export.QrCodeGenerator.isValidUpiId("9876543210@ybl"))
+        assertFalse(com.example.export.QrCodeGenerator.isValidUpiId("not_a_upi_id"))
+        assertFalse(com.example.export.QrCodeGenerator.isValidUpiId("@okaxis"))
+
+        val upiUrl = com.example.export.QrCodeGenerator.buildUpiPaymentQrUrl(
+            upiId = "sharma@okhdfcbank",
+            payeeName = "Sharma Sweets",
+            amountInr = "499",
+            note = "Diwali Box"
+        )
+        assertTrue(upiUrl.startsWith("upi://pay?pa=sharma@okhdfcbank"))
+        assertTrue(upiUrl.contains("pn=Sharma%20Sweets"))
+        assertTrue(upiUrl.contains("cu=INR"))
+        assertTrue(upiUrl.contains("am=499"))
+        assertTrue(upiUrl.contains("tn=Diwali%20Box"))
+
+        val mapsQueryUrl = com.example.export.QrCodeGenerator.buildGoogleMapsQrUrl("Main Market, Jaipur")
+        assertTrue(mapsQueryUrl.startsWith("https://maps.google.com/?q="))
+        assertTrue(mapsQueryUrl.contains("Jaipur"))
+        assertEquals(
+            "https://maps.app.goo.gl/xyz123",
+            com.example.export.QrCodeGenerator.buildGoogleMapsQrUrl("https://maps.app.goo.gl/xyz123")
+        )
+    }
 }
+

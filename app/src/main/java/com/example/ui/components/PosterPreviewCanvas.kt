@@ -46,6 +46,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -57,6 +58,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -291,20 +293,31 @@ fun PosterPreviewCanvas(
                             Spacer(modifier = Modifier.height(((if (isWideBanner) 6 else 10) * scale).dp))
                         }
 
+                        val activeProducts = draft.activeProductItems()
+                        val hasCatalog = activeProducts.isNotEmpty()
                         val activePhotoUri = draft.effectivePhotoUri()
                         val hasCutoutBgRemoved = !draft.photoRemovedBgUri.isNullOrBlank()
                         val hasVisualLogoSlot = !activePhotoUri.isNullOrBlank() || draft.logoPlaceholderIcon != null
                         if (!activePhotoUri.isNullOrBlank()) {
+                            val isArch = draft.photoShapeMode == PhotoShapeMode.ARCH_TEMPLE
+                            val isGlow = draft.photoShapeMode == PhotoShapeMode.DIYA_GLOW
                             val isCircleOrGolden = draft.photoShapeMode == PhotoShapeMode.CIRCLE ||
                                 draft.photoShapeMode == PhotoShapeMode.GOLDEN_ROUND ||
-                                draft.photoShapeMode == PhotoShapeMode.GOLDEN_ORNAMENTAL
-                            val photoShape = if (isCircleOrGolden) {
-                                CircleShape
-                            } else {
-                                RoundedCornerShape((12 * scale).dp)
+                                draft.photoShapeMode == PhotoShapeMode.GOLDEN_ORNAMENTAL ||
+                                isGlow
+                            val photoShape = when {
+                                isArch -> RoundedCornerShape(
+                                    topStartPercent = 50,
+                                    topEndPercent = 50,
+                                    bottomStartPercent = 14,
+                                    bottomEndPercent = 14
+                                )
+                                isCircleOrGolden -> CircleShape
+                                else -> RoundedCornerShape((12 * scale).dp)
                             }
                             val isGolden = draft.photoShapeMode == PhotoShapeMode.GOLDEN_ROUND ||
-                                draft.photoShapeMode == PhotoShapeMode.GOLDEN_ORNAMENTAL
+                                draft.photoShapeMode == PhotoShapeMode.GOLDEN_ORNAMENTAL ||
+                                isArch
                             val isOrnamental = draft.photoShapeMode == PhotoShapeMode.GOLDEN_ORNAMENTAL
                             val goldBrush = Brush.sweepGradient(
                                 listOf(
@@ -316,6 +329,8 @@ fun PosterPreviewCanvas(
                                 )
                             )
                             val basePhoto = when {
+                                hasCatalog && isWideBanner -> 40f
+                                hasCatalog -> 48f
                                 isWideBanner -> 50f
                                 draft.resolvedHeightPx() > draft.resolvedWidthPx() -> 78f
                                 else -> 68f
@@ -340,7 +355,10 @@ fun PosterPreviewCanvas(
 
                             Box(
                                 modifier = Modifier
-                                    .size(photoSize.dp)
+                                    .size(
+                                        width = photoSize.dp,
+                                        height = if (isArch) (photoSize * 1.14f).dp else photoSize.dp
+                                    )
                                     .offset {
                                         IntOffset(
                                             x = (draft.photoOffsetX * canvasWidthPx).roundToInt(),
@@ -354,6 +372,26 @@ fun PosterPreviewCanvas(
                                     }
                                     .then(
                                         when {
+                                            isGlow -> {
+                                                Modifier
+                                                    .clip(CircleShape)
+                                                    .background(
+                                                        Brush.radialGradient(
+                                                            listOf(
+                                                                Color(0xFFFDE047).copy(alpha = 0.55f),
+                                                                theme.accentColor.copy(alpha = 0.25f),
+                                                                Color.Transparent
+                                                            )
+                                                        )
+                                                    )
+                                                    .border((2.8f * scale).dp, Color(0xFFFDE047), CircleShape)
+                                            }
+                                            isArch && hasCutoutBgRemoved -> {
+                                                Modifier
+                                                    .clip(photoShape)
+                                                    .background(theme.footerBg.copy(alpha = 0.35f))
+                                                    .border((3f * scale).dp, goldBrush, photoShape)
+                                            }
                                             isGolden && hasCutoutBgRemoved -> {
                                                 Modifier
                                                     .clip(photoShape)
@@ -402,20 +440,32 @@ fun PosterPreviewCanvas(
                                     )
                                 }
                             }
-                            Spacer(modifier = Modifier.height(((if (isWideBanner) 6 else 10) * scale).dp))
+                            Spacer(modifier = Modifier.height(((if (isWideBanner || hasCatalog) 5 else 10) * scale).dp))
                         } else if (draft.logoPlaceholderIcon != null) {
                             val placeholderIcon = draft.logoPlaceholderIcon
+                            val isArch = draft.photoShapeMode == PhotoShapeMode.ARCH_TEMPLE
+                            val isGlow = draft.photoShapeMode == PhotoShapeMode.DIYA_GLOW
                             val isCircleOrGolden = draft.photoShapeMode == PhotoShapeMode.CIRCLE ||
                                 draft.photoShapeMode == PhotoShapeMode.GOLDEN_ROUND ||
-                                draft.photoShapeMode == PhotoShapeMode.GOLDEN_ORNAMENTAL
-                            val photoShape = if (isCircleOrGolden) {
-                                CircleShape
-                            } else {
-                                RoundedCornerShape((12 * scale).dp)
+                                draft.photoShapeMode == PhotoShapeMode.GOLDEN_ORNAMENTAL ||
+                                isGlow
+                            val photoShape = when {
+                                isArch -> RoundedCornerShape(
+                                    topStartPercent = 50,
+                                    topEndPercent = 50,
+                                    bottomStartPercent = 14,
+                                    bottomEndPercent = 14
+                                )
+                                isCircleOrGolden -> CircleShape
+                                else -> RoundedCornerShape((12 * scale).dp)
                             }
                             val isGolden = draft.photoShapeMode == PhotoShapeMode.GOLDEN_ROUND ||
-                                draft.photoShapeMode == PhotoShapeMode.GOLDEN_ORNAMENTAL
+                                draft.photoShapeMode == PhotoShapeMode.GOLDEN_ORNAMENTAL ||
+                                isArch ||
+                                isGlow
                             val basePhoto = when {
+                                hasCatalog && isWideBanner -> 38f
+                                hasCatalog -> 46f
                                 isWideBanner -> 48f
                                 draft.resolvedHeightPx() > draft.resolvedWidthPx() -> 74f
                                 else -> 64f
@@ -424,7 +474,10 @@ fun PosterPreviewCanvas(
                             val monogram = draft.logoPlaceholderLabel?.takeIf { it.isNotBlank() } ?: "LOGO"
                             Box(
                                 modifier = Modifier
-                                    .size(photoSize.dp)
+                                    .size(
+                                        width = photoSize.dp,
+                                        height = if (isArch) (photoSize * 1.12f).dp else photoSize.dp
+                                    )
                                     .clip(photoShape)
                                     .background(theme.footerBg.copy(alpha = 0.88f))
                                     .border(
@@ -459,9 +512,9 @@ fun PosterPreviewCanvas(
                                     }
                                 }
                             }
-                            Spacer(modifier = Modifier.height(((if (isWideBanner) 6 else 10) * scale).dp))
+                            Spacer(modifier = Modifier.height(((if (isWideBanner || hasCatalog) 5 else 10) * scale).dp))
                         } else {
-                            Spacer(modifier = Modifier.height(((if (isWideBanner) 4 else 10) * scale).dp))
+                            Spacer(modifier = Modifier.height(((if (isWideBanner || hasCatalog) 4 else 10) * scale).dp))
                         }
 
                         if (draft.recipientCustomerName.isNotBlank()) {
@@ -482,7 +535,18 @@ fun PosterPreviewCanvas(
                             }
                         }
 
+                        val contrastShadow = Shadow(
+                            color = if (theme.isLightBackground) {
+                                Color.White.copy(alpha = 0.45f)
+                            } else {
+                                Color.Black.copy(alpha = 0.55f)
+                            },
+                            offset = Offset(0f, 1.5f),
+                            blurRadius = 4f
+                        )
                         val baseTitleSp = when {
+                            hasCatalog && isWideBanner -> 13f
+                            hasCatalog -> 14.5f
                             isWideBanner && hasVisualLogoSlot -> 15.5f
                             isWideBanner -> 18f
                             !hasVisualLogoSlot -> 21f
@@ -495,23 +559,36 @@ fun PosterPreviewCanvas(
                             fontFamily = fontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = titleSizeSp.sp,
-                            lineHeight = (titleSizeSp * 1.25f).sp,
+                            lineHeight = (titleSizeSp * 1.22f).sp,
                             textAlign = TextAlign.Center,
-                            maxLines = if (isWideBanner) 2 else 3,
+                            style = TextStyle(shadow = contrastShadow),
+                            maxLines = when {
+                                hasCatalog && isWideBanner -> 1
+                                hasCatalog || isWideBanner -> 2
+                                else -> 3
+                            },
                             overflow = TextOverflow.Ellipsis
                         )
 
-                        Spacer(modifier = Modifier.height(((if (isWideBanner) 4 else 8) * scale).dp))
+                        Spacer(modifier = Modifier.height(((if (isWideBanner || hasCatalog) 3 else 8) * scale).dp))
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth(0.32f)
                                 .height((1.5f * scale).dp)
                                 .background(theme.accentColor.copy(alpha = 0.7f))
                         )
-                        Spacer(modifier = Modifier.height(((if (isWideBanner) 4 else 8) * scale).dp))
+                        Spacer(modifier = Modifier.height(((if (isWideBanner || hasCatalog) 3 else 8) * scale).dp))
 
-                        val msgFontSp = (if (isWideBanner) 11.5f else 12.5f) * scale * textMult
-                        val msgLineHeightSp = (if (isWideBanner) 16f else 18f) * scale * textMult
+                        val msgFontSp = (when {
+                            hasCatalog -> 10f
+                            isWideBanner -> 11.5f
+                            else -> 12.5f
+                        }) * scale * textMult
+                        val msgLineHeightSp = (when {
+                            hasCatalog -> 13.5f
+                            isWideBanner -> 16f
+                            else -> 18f
+                        }) * scale * textMult
                         Text(
                             text = draft.message,
                             color = theme.bodyColor,
@@ -520,11 +597,106 @@ fun PosterPreviewCanvas(
                             fontSize = msgFontSp.sp,
                             lineHeight = msgLineHeightSp.sp,
                             textAlign = TextAlign.Center,
-                            maxLines = if (isWideBanner) 2 else 4,
+                            style = TextStyle(shadow = contrastShadow),
+                            maxLines = when {
+                                hasCatalog && (isWideBanner || activeProducts.size > 2) -> 1
+                                hasCatalog || isWideBanner -> 2
+                                else -> 4
+                            },
                             overflow = TextOverflow.Ellipsis
                         )
 
-                        if (draft.hasPriceOffer()) {
+                        if (hasCatalog) {
+                            Spacer(modifier = Modifier.height((5 * scale).dp))
+                            val rowPairs = if (isWideBanner && activeProducts.size <= 4) {
+                                listOf(activeProducts)
+                            } else {
+                                activeProducts.chunked(2)
+                            }
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy((4 * scale).dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("poster_product_rate_grid")
+                            ) {
+                                rowPairs.forEach { rowItems ->
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy((5 * scale).dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        rowItems.forEach { item ->
+                                            Surface(
+                                                color = theme.footerBg.copy(alpha = 0.88f),
+                                                shape = RoundedCornerShape((8 * scale).dp),
+                                                border = BorderStroke(
+                                                    (1 * scale).dp,
+                                                    theme.accentColor.copy(alpha = 0.75f)
+                                                ),
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(
+                                                        horizontal = (6 * scale).dp,
+                                                        vertical = (4 * scale).dp
+                                                    ),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy((5 * scale).dp)
+                                                ) {
+                                                    if (!item.imageUri.isNullOrBlank()) {
+                                                        AsyncImage(
+                                                            model = item.imageUri,
+                                                            contentDescription = item.name,
+                                                            contentScale = ContentScale.Crop,
+                                                            modifier = Modifier
+                                                                .size((24 * scale).dp)
+                                                                .clip(RoundedCornerShape((5 * scale).dp))
+                                                                .background(Color.White)
+                                                        )
+                                                    }
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = item.name.ifBlank { "Offer Item" },
+                                                            color = theme.footerTextColor,
+                                                            fontFamily = fontFamily,
+                                                            fontWeight = FontWeight.Bold,
+                                                            fontSize = (8.8f * scale).sp,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy((4 * scale).dp)
+                                                        ) {
+                                                            if (item.originalPrice.isNotBlank()) {
+                                                                Text(
+                                                                    text = item.originalPrice,
+                                                                    color = theme.footerTextColor.copy(alpha = 0.65f),
+                                                                    fontSize = (7.8f * scale).sp,
+                                                                    textDecoration = TextDecoration.LineThrough,
+                                                                    maxLines = 1
+                                                                )
+                                                            }
+                                                            if (item.offerPrice.isNotBlank()) {
+                                                                Text(
+                                                                    text = item.offerPrice,
+                                                                    color = Color(0xFFFEF08A),
+                                                                    fontWeight = FontWeight.ExtraBold,
+                                                                    fontSize = (9.5f * scale).sp,
+                                                                    maxLines = 1
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if (!isWideBanner && rowItems.size == 1 && activeProducts.size > 1) {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
+                        } else if (draft.hasPriceOffer()) {
                             Spacer(modifier = Modifier.height((6 * scale).dp))
                             Surface(
                                 color = Color(0xFFDC2626),

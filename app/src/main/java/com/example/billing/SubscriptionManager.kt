@@ -38,9 +38,9 @@ data class RecurringMandateRecord(
  * and silently persisted in DataStore via [StudioPreferencesRepository].
  *
  * Plan -> 3-Month Recurring Mandate mapping:
- * - Starter (₹129/mo)                              -> Starter 3-Month Mandate (₹199)
- * - Standard (₹159/mo)                             -> Standard 3-Month Mandate (₹249)
- * - Pro Ultimate (₹199/mo) & 5-Day Trial (₹99)     -> Pro Ultimate 3-Month Mandate (₹399)
+ * - Starter (₹129/mo)                              -> Starter 3-Month Mandate (₹269)
+ * - Standard (₹159/mo)                             -> Standard 3-Month Mandate (₹328)
+ * - Pro Ultimate (₹199/mo) & 5-Day Trial (₹99)     -> Pro Ultimate 3-Month Mandate (₹407)
  */
 class SubscriptionManager(
     private val preferencesRepository: StudioPreferencesRepository
@@ -97,20 +97,20 @@ class SubscriptionManager(
                 baseMonthlyRateInr = 129,
                 renewalTier = SubscriptionPlanTier.STARTER,
                 renewalCycle = BillingCycle.THREE_MONTHS,
-                renewalAmountInr = 199
+                renewalAmountInr = 269
             )
             SubscriptionPlanTier.STANDARD -> RecurringMandateSpec(
                 baseMonthlyRateInr = 159,
                 renewalTier = SubscriptionPlanTier.STANDARD,
                 renewalCycle = BillingCycle.THREE_MONTHS,
-                renewalAmountInr = 249
+                renewalAmountInr = 328
             )
             SubscriptionPlanTier.TRIAL_297,
             SubscriptionPlanTier.PRO_BUNDLE -> RecurringMandateSpec(
                 baseMonthlyRateInr = 199,
                 renewalTier = SubscriptionPlanTier.PRO_BUNDLE,
                 renewalCycle = BillingCycle.THREE_MONTHS,
-                renewalAmountInr = 399
+                renewalAmountInr = 407
             )
         }
 

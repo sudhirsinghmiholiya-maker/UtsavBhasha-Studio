@@ -64,10 +64,10 @@ object CompliancePolicies {
             """
                 2. Subscription Plans & Transparent Pricing (INR)
                 • Free Mode: ₹0 — Preview and export standard posters with a small badge and non-intrusive bottom banner.
-                • 5-Day Ultimate Trial: ₹99 upfront for 5 full days of Pro Ultimate access (Ad-Free, Bulk Create 3–10, Custom 2160px HD, 30fps HD Reels, 4-Shop Brand Kit), continuing into Pro Ultimate 3-Month plan (₹399) unless cancelled beforehand.
-                • Starter: ₹129 (1 Month) | ₹199 (3 Months) | ₹399 (1 Year) — Watermark-free HD PNG/JPG, 83+ templates, BG Remover & QR Sticker (with bottom banner ad).
-                • Standard: ₹159 (1 Month) | ₹249 (3 Months) | ₹799 (1 Year) — Starter features + 100% Ad-Free + 30fps Animated MP4 Reels + 4-Shop Brand Kit Switcher + Unlimited Drafts.
-                • Pro Ultimate: ₹199 (1 Month) | ₹399 (3 Months) | ₹1,199 (1 Year) — Standard features + Bulk Create (3–10 posters) + Custom 2160px Ultra-HD export.
+                • 5-Day Ultimate Trial: ₹99 upfront for 5 full days of Pro Ultimate access (Ad-Free, Bulk Create 3–10, Custom 2160px HD, 30fps HD Reels, 4-Shop Brand Kit), continuing into Pro Ultimate 3-Month plan (₹407) unless cancelled beforehand.
+                • Starter: ₹129 (1 Month) | ₹269 (3 Months) | ₹899 (1 Year) — Watermark-free HD PNG/JPG, 83+ templates, BG Remover & QR Sticker (with bottom banner ad).
+                • Standard: ₹159 (1 Month) | ₹328 (3 Months) | ₹1,099 (1 Year) — Starter features + 100% Ad-Free + 30fps Animated MP4 Reels + 4-Shop Brand Kit Switcher + Unlimited Drafts.
+                • Pro Ultimate: ₹199 (1 Month) | ₹407 (3 Months) | ₹1,399 (1 Year) — Standard features + Bulk Create (3–10 posters) + Custom 2160px Ultra-HD export.
                 All prices shown for your region are in Indian Rupees (INR). Payments & renewals are processed via $PAYMENT_PARTNER ($upiId).
             """.trimIndent()
         }

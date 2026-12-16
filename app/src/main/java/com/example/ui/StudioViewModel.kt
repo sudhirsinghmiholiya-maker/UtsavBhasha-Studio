@@ -21,6 +21,7 @@ import com.example.data.FirestoreUserSyncRepository
 import com.example.data.StudioPreferences
 import com.example.data.StudioPreferencesRepository
 import com.example.data.TemplateCatalog
+import com.example.data.UpcomingFestivalCalendar
 import com.example.data.UserAccountDoc
 import com.example.export.PosterBitmapRenderer
 import com.example.export.PosterVideoExporter
@@ -47,6 +48,8 @@ import com.example.model.PosterTemplate
 import com.example.model.PosterTextScale
 import com.example.model.PosterThemes
 import com.example.model.PricingRegion
+import com.example.model.ProductOfferItem
+import com.example.model.ProductRateCardPreset
 import com.example.model.ReelMusicTrack
 import com.example.model.SavedPosterDraft
 import com.example.model.ShopBusinessType
@@ -142,6 +145,7 @@ data class StudioUiState(
     val showLanguageSheet: Boolean = false,
     val showProUnlockSheet: Boolean = false,
     val showBulkCreateDialog: Boolean = false,
+    val bulkCreatePresetOverride: List<String>? = null,
     val showWelcomeGreeting: Boolean = true,
     val selectedBillingCycle: BillingCycle = BillingCycle.THREE_MONTHS,
     val selectedPricingRegion: PricingRegion? = null,
@@ -170,18 +174,18 @@ internal data class RemixRecipe(
 )
 
 internal val curatedRemixRecipes = listOf(
-    RemixRecipe("kumkum_gold", PosterBackdropStyle.FESTIVE_BANNER, PosterFontStyle.CLASSIC, PhotoShapeMode.CIRCLE),
+    RemixRecipe("kumkum_gold", PosterBackdropStyle.FESTIVE_BANNER, PosterFontStyle.CLASSIC, PhotoShapeMode.GOLDEN_ROUND),
     RemixRecipe("peacock_teal", PosterBackdropStyle.MANDALA_FRAME, PosterFontStyle.MODERN_BOLD, PhotoShapeMode.ROUNDED),
     RemixRecipe("marigold_saffron", PosterBackdropStyle.FESTIVE_BANNER, PosterFontStyle.CLASSIC, PhotoShapeMode.CIRCLE),
-    RemixRecipe("midnight_diya", PosterBackdropStyle.MANDALA_FRAME, PosterFontStyle.MODERN_BOLD, PhotoShapeMode.CIRCLE),
-    RemixRecipe("ivory_temple", PosterBackdropStyle.MANDALA_FRAME, PosterFontStyle.CLASSIC, PhotoShapeMode.ROUNDED),
+    RemixRecipe("midnight_diya", PosterBackdropStyle.MANDALA_FRAME, PosterFontStyle.MODERN_BOLD, PhotoShapeMode.DIYA_GLOW),
+    RemixRecipe("ivory_temple", PosterBackdropStyle.MANDALA_FRAME, PosterFontStyle.CLASSIC, PhotoShapeMode.ARCH_TEMPLE),
     RemixRecipe("gulal_rose", PosterBackdropStyle.FESTIVE_BANNER, PosterFontStyle.MODERN_BOLD, PhotoShapeMode.CIRCLE),
     RemixRecipe("minimal_slate", PosterBackdropStyle.MINIMAL_BORDER, PosterFontStyle.MODERN_BOLD, PhotoShapeMode.ROUNDED),
-    RemixRecipe("bold_desi", PosterBackdropStyle.FESTIVE_BANNER, PosterFontStyle.MODERN_BOLD, PhotoShapeMode.ROUNDED),
-    RemixRecipe("neon_pop", PosterBackdropStyle.MINIMAL_BORDER, PosterFontStyle.MODERN_BOLD, PhotoShapeMode.CIRCLE),
-    RemixRecipe("emerald_gold", PosterBackdropStyle.MANDALA_FRAME, PosterFontStyle.CLASSIC, PhotoShapeMode.CIRCLE),
+    RemixRecipe("bold_desi", PosterBackdropStyle.FESTIVE_BANNER, PosterFontStyle.MODERN_BOLD, PhotoShapeMode.GOLDEN_ORNAMENTAL),
+    RemixRecipe("neon_pop", PosterBackdropStyle.MINIMAL_BORDER, PosterFontStyle.MODERN_BOLD, PhotoShapeMode.DIYA_GLOW),
+    RemixRecipe("emerald_gold", PosterBackdropStyle.MANDALA_FRAME, PosterFontStyle.CLASSIC, PhotoShapeMode.ARCH_TEMPLE),
     RemixRecipe("turquoise_festive", PosterBackdropStyle.MINIMAL_BORDER, PosterFontStyle.MODERN_BOLD, PhotoShapeMode.ROUNDED),
-    RemixRecipe("velvet_crimson", PosterBackdropStyle.FESTIVE_BANNER, PosterFontStyle.CLASSIC, PhotoShapeMode.ROUNDED)
+    RemixRecipe("velvet_crimson", PosterBackdropStyle.FESTIVE_BANNER, PosterFontStyle.CLASSIC, PhotoShapeMode.GOLDEN_ROUND)
 )
 
 class StudioViewModel @JvmOverloads constructor(
@@ -199,7 +203,11 @@ class StudioViewModel @JvmOverloads constructor(
 
     init {
         viewModelScope.launch {
+            prefsRepo.syncSessionOwner(currentUserId)
             subscriptionManager.syncDueMandates()
+            if (currentUserId.isNotBlank() && firestoreSyncRepo != null) {
+                startCloudSyncObservers(currentUserId, firestoreSyncRepo)
+            }
         }
         viewModelScope.launch {
             subscriptionManager.mandateLedger.collect { ledger ->
@@ -277,9 +285,6 @@ class StudioViewModel @JvmOverloads constructor(
                 }
             }
         }
-        if (currentUserId.isNotBlank() && firestoreSyncRepo != null) {
-            startCloudSyncObservers(currentUserId, firestoreSyncRepo)
-        }
     }
 
     private fun startCloudSyncObservers(
@@ -332,11 +337,31 @@ class StudioViewModel @JvmOverloads constructor(
                         }
                         val cloudSub = account.toActiveSubscriptionState()
                         val now = System.currentTimeMillis()
-                        if (localPrefs.activeSubscription.activeTier == SubscriptionPlanTier.FREE &&
-                            cloudSub.activeTier != SubscriptionPlanTier.FREE &&
-                            cloudSub.currentPeriodEndMillis > now
+                        val localSub = prefsRepo.preferences.first().activeSubscription
+                        val activeReferralExpiry = if (localSub.isReferralProActive(now)) localSub.referralBonusExpiryMillis else 0L
+                        val activeReferralCount = if (localSub.isReferralProActive(now)) localSub.referralSharesCount else 0
+                        val isCloudPaidActive = cloudSub.activeTier != SubscriptionPlanTier.FREE &&
+                            cloudSub.currentPeriodEndMillis > now &&
+                            cloudSub.isProAccessActive(now)
+                        if (isCloudPaidActive) {
+                            val mergedCloudSub = cloudSub.copy(
+                                referralBonusExpiryMillis = maxOf(cloudSub.referralBonusExpiryMillis, activeReferralExpiry),
+                                referralSharesCount = maxOf(cloudSub.referralSharesCount, activeReferralCount)
+                            )
+                            if (localSub.activeTier != mergedCloudSub.activeTier ||
+                                localSub.currentPeriodEndMillis != mergedCloudSub.currentPeriodEndMillis
+                            ) {
+                                prefsRepo.saveSubscription(mergedCloudSub)
+                            }
+                        } else if (localSub.activeTier != SubscriptionPlanTier.FREE ||
+                            (localPrefs.isProUnlocked && activeReferralExpiry == 0L)
                         ) {
-                            prefsRepo.saveSubscription(cloudSub)
+                            prefsRepo.saveSubscription(
+                                ActiveSubscriptionState(
+                                    referralBonusExpiryMillis = activeReferralExpiry,
+                                    referralSharesCount = activeReferralCount
+                                )
+                            )
                         }
                     }
                 }
@@ -815,6 +840,92 @@ class StudioViewModel @JvmOverloads constructor(
                     offerPrice = offer.take(20),
                     discountTag = discount.take(30)
                 )
+            )
+        }
+    }
+
+    fun upsertProductItem(index: Int, item: ProductOfferItem) {
+        _uiState.update { current ->
+            val list = current.draft.productItems.toMutableList()
+            val clean = ProductOfferItem(
+                name = item.name.take(40),
+                originalPrice = item.originalPrice.take(16),
+                offerPrice = item.offerPrice.take(16),
+                imageUri = item.imageUri
+            )
+            if (index in list.indices) {
+                list[index] = clean
+            } else if (list.size < 4) {
+                list.add(clean)
+            }
+            current.copy(draft = current.draft.copy(productItems = list.take(4)))
+        }
+    }
+
+    fun addBlankProductItem() {
+        _uiState.update { current ->
+            val list = current.draft.productItems.toMutableList()
+            if (list.size >= 4) return@update current
+            list.add(ProductOfferItem(name = "", originalPrice = "", offerPrice = ""))
+            current.copy(draft = current.draft.copy(productItems = list))
+        }
+    }
+
+    fun removeProductItem(index: Int) {
+        _uiState.update { current ->
+            val list = current.draft.productItems.toMutableList()
+            if (index in list.indices) {
+                list.removeAt(index)
+            }
+            current.copy(draft = current.draft.copy(productItems = list))
+        }
+    }
+
+    fun clearProductItems() {
+        _uiState.update { current ->
+            current.copy(
+                draft = current.draft.copy(productItems = emptyList()),
+                snackbarMessage = "प्रोडक्ट रेट लिस्ट साफ़ कर दी गई।"
+            )
+        }
+    }
+
+    fun applyProductRateCardPreset(preset: ProductRateCardPreset) {
+        _uiState.update { current ->
+            current.copy(
+                draft = current.draft.copy(
+                    productItems = preset.items.take(4),
+                    offerStamp = preset.offerStamp,
+                    ctaBannerText = preset.ctaText,
+                    originalPriceStrike = "",
+                    offerPrice = "",
+                    discountTag = ""
+                ),
+                snackbarMessage = "${preset.label} के 4 प्रोडक्ट लोड हो गए!"
+            )
+        }
+    }
+
+    fun applyCustomQrAndOpenVisitingCard(
+        qrUrl: String,
+        qrLabel: String,
+        shopName: String,
+        phone: String,
+        address: String
+    ) {
+        openTemplateById("digital_visiting_card")
+        _uiState.update { current ->
+            current.copy(
+                draft = current.draft.copy(
+                    ownerOrShopName = shopName.ifBlank { current.draft.ownerOrShopName },
+                    phone = phone.ifBlank { current.draft.phone },
+                    addressOrTagline = address.ifBlank { current.draft.addressOrTagline },
+                    qrContent = qrUrl.take(180),
+                    qrLabel = qrLabel.ifBlank { "Pay UPI 💳" }.take(18),
+                    ctaBannerText = current.draft.ctaBannerText.ifBlank { "अभी कॉल या स्कैन करें 📞" }
+                ),
+                hasManualTextEdits = true,
+                snackbarMessage = "🪪 असली QR के साथ डिजिटल विज़िटिंग कार्ड तैयार है!"
             )
         }
     }
@@ -1673,6 +1784,56 @@ class StudioViewModel @JvmOverloads constructor(
         }
     }
 
+    /**
+     * 1-Click Magic Resize: exports the exact poster in all 3 top social/print sizes:
+     * 9:16 WhatsApp Status, 1:1 Instagram Post, and 4:5 Instagram Portrait together.
+     */
+    fun exportMagicResizeAllPlatforms(context: Context) {
+        val state = _uiState.value
+        if (state.isExporting) return
+        val targets = listOf(
+            PosterAspectRatio.STORY,
+            PosterAspectRatio.SQUARE,
+            PosterAspectRatio.PORTRAIT
+        )
+        val format = state.selectedExportFormat
+        viewModelScope.launch {
+            _uiState.update { it.copy(isExporting = true) }
+            val savedCount = withContext(Dispatchers.IO) {
+                var ok = 0
+                targets.forEach { ratio ->
+                    val resizedDraft = state.draft.copy(aspectRatio = ratio)
+                    val bitmap = PosterBitmapRenderer.renderHighResBitmapForSize(
+                        context = context,
+                        draft = resizedDraft,
+                        language = state.selectedLanguage,
+                        targetWidth = ratio.widthPx,
+                        targetHeight = ratio.heightPx
+                    )
+                    val saveRes = PosterBitmapRenderer.saveImageToGallery(
+                        context = context,
+                        bitmap = bitmap,
+                        filenamePrefix = "UtsavBhasha_${state.draft.templateId}_${ratio.id}",
+                        format = format
+                    )
+                    bitmap.recycle()
+                    if (saveRes.isSuccess) ok++
+                }
+                ok
+            }
+            _uiState.update { current ->
+                current.copy(
+                    isExporting = false,
+                    snackbarMessage = if (savedCount == targets.size) {
+                        "✨ Magic Resize: 3/3 साइज (9:16 Status, 1:1 Post, 4:5 Portrait) गैलरी में सेव!"
+                    } else {
+                        "Magic Resize: $savedCount/${targets.size} साइज सेव हुए।"
+                    }
+                )
+            }
+        }
+    }
+
     fun exportAnimatedReel(context: Context) {
         val state = _uiState.value
         if (state.isExportingVideo) return
@@ -1788,7 +1949,26 @@ class StudioViewModel @JvmOverloads constructor(
     }
 
     fun setBulkCreateVisible(visible: Boolean) {
-        _uiState.update { it.copy(showBulkCreateDialog = visible) }
+        _uiState.update {
+            it.copy(
+                showBulkCreateDialog = visible,
+                bulkCreatePresetOverride = if (visible) it.bulkCreatePresetOverride else null
+            )
+        }
+    }
+
+    fun openWeeklyAutoPack() {
+        val current = _uiState.value
+        val weeklyIds = UpcomingFestivalCalendar.buildWeeklyAutoPackIds(
+            businessType = current.brandKit.businessType
+        )
+        _uiState.update {
+            it.copy(
+                bulkCreatePresetOverride = weeklyIds,
+                showBulkCreateDialog = true,
+                snackbarMessage = "🗓️ इस हफ्ते के 5 पोस्टर Auto-Pack तैयार हैं!"
+            )
+        }
     }
 
     fun openBulkDraftInStudio(bulkDraft: PosterDraft) {
@@ -2088,6 +2268,55 @@ class StudioViewModel @JvmOverloads constructor(
         )
     }
 
+    fun clearLocalSubscriptionSession() {
+        viewModelScope.launch {
+            prefsRepo.clearSessionSubscription()
+        }
+    }
+
+    fun handleDodoReturnUri(uri: android.net.Uri?) {
+        if (uri == null) return
+        if (!uri.scheme.equals("utsavbhasha", ignoreCase = true) ||
+            !uri.host.equals("checkout", ignoreCase = true)
+        ) {
+            return
+        }
+        val status = uri.getQueryParameter("status").orEmpty().trim().lowercase()
+        val paymentId = uri.getQueryParameter("payment_id")
+            ?: uri.getQueryParameter("subscription_id")
+            ?: ""
+        val pending = _uiState.value.pendingPlanMandate
+        val metaPlan = uri.getQueryParameter("metadata_plan").orEmpty()
+        val resolvedTier = pending?.tier ?: metaPlan.substringBefore("_").let { SubscriptionPlanTier.fromId(it) }
+        val resolvedCycle = pending?.cycle ?: metaPlan.substringAfter("_", "").let { BillingCycle.fromId(it) }
+
+        if ((status == "succeeded" || status == "active") &&
+            paymentId.isNotBlank() &&
+            resolvedTier != SubscriptionPlanTier.FREE
+        ) {
+            _uiState.update { it.copy(pendingPlanMandate = null) }
+            activateSubscriptionPlan(
+                tier = resolvedTier,
+                cycle = resolvedCycle,
+                isDemoSwitch = false,
+                mandateProvider = "${MerchantUpiConfig.PAYMENT_PROVIDER} ($paymentId)"
+            )
+        } else if (status == "failed" || status == "cancelled" || status == "canceled") {
+            _uiState.update {
+                it.copy(
+                    pendingPlanMandate = null,
+                    snackbarMessage = "पेमेंट पूरा नहीं हो सका। कृपया पुनः प्रयास करें।"
+                )
+            }
+        } else {
+            _uiState.update {
+                it.copy(
+                    snackbarMessage = "Dodo Payments से पेमेंट स्टेटस प्राप्त हुआ: ${status.ifBlank { "pending" }}"
+                )
+            }
+        }
+    }
+
     fun activateSubscriptionPlan(
         tier: SubscriptionPlanTier,
         cycle: BillingCycle = _uiState.value.selectedBillingCycle,
@@ -2100,20 +2329,23 @@ class StudioViewModel @JvmOverloads constructor(
                 selectedCycle = cycle,
                 mandateProvider = mandateProvider
             )
-            val syncRes = firestoreSyncRepo?.syncSubscriptionState(newState)
+            val syncRes = if (!isDemoSwitch) {
+                firestoreSyncRepo?.syncSubscriptionState(newState)
+            } else {
+                null
+            }
             val unlocked = newState.isProAccessActive()
             val endStr = SubscriptionCatalog.formatDate(newState.currentPeriodEndMillis)
-            val renewalAmtStr = SubscriptionCatalog.formatInr(newState.renewalAmountInr)
             val message = when {
                 tier == SubscriptionPlanTier.FREE ->
                     "Switched to Free Mode (banner ad & watermark active)."
                 tier == SubscriptionPlanTier.TRIAL_297 -> {
                     val startStr = SubscriptionCatalog.formatDate(newState.activatedAtMillis)
-                    "${if (isDemoSwitch) "Demo: " else ""}5-Day Ultimate Trial (₹99) सक्रिय हो गया ($startStr – $endStr)!"
+                    "${if (isDemoSwitch) "Admin Preview: " else ""}5-Day Ultimate Trial (₹99) सक्रिय हो गया ($startStr – $endStr)!"
                 }
                 else -> {
                     val quote = SubscriptionCatalog.quoteFor(tier, newState.billingCycle)
-                    "${if (isDemoSwitch) "Demo: " else ""}${tier.title} (${quote.effectiveCycle.label}) सक्रिय! वैधता: $endStr तक।"
+                    "${if (isDemoSwitch) "Admin Preview: " else ""}${tier.title} (${quote.effectiveCycle.label}) सक्रिय! वैधता: $endStr तक।"
                 }
             }
             _uiState.update { current ->

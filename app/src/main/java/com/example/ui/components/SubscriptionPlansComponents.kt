@@ -1,6 +1,8 @@
 package com.example.ui.components
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.telephony.TelephonyManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -38,11 +40,15 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -252,7 +258,7 @@ fun ActiveSubscriptionStatusCard(
                                 text = if (isGlobalUsd) {
                                     "Trial window: $startStr to $periodEndStr (5 days • ${trialQuote.displayButtonPrice} → ${renewalQuote.displayPrimaryPrice} / 3M)"
                                 } else {
-                                    "ट्रायल अवधि: $startStr से $periodEndStr (5 दिन • आज ₹99 → फिर ₹399 / 3 महीने)"
+                                    "ट्रायल अवधि: $startStr से $periodEndStr (5 दिन • आज ₹99 → फिर ₹407 / 3 महीने)"
                                 },
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
@@ -407,7 +413,7 @@ fun MultiTierPricingSection(
                                     shape = RoundedCornerShape(50)
                                 ) {
                                     Text(
-                                        text = if (isGlobalUsd) "Best Value • Save ~50%" else "सबसे फ़ायदेमंद • 50% तक बचत",
+                                        text = if (isGlobalUsd) "Best Value • Save ~50%" else "सबसे फ़ायदेमंद • 5 महीने फ्री",
                                         fontSize = 9.sp,
                                         lineHeight = 11.sp,
                                         fontWeight = FontWeight.ExtraBold,
@@ -522,7 +528,7 @@ private fun SuperAppComparisonCard(isGlobalUsd: Boolean) {
                 Triple("Drag/Zoom QR स्टीकर", "1-टैप पिंच/ड्रैग ✓", "मैनुअल अपलोड"),
                 Triple("Animated MP4 Reels", "30fps Full HD ✓", "बैनर ऐड / बेसिक"),
                 Triple("Bulk 10x + 4-Shop Kit", "1-टैप बैच ✓", "महंगा Add-on"),
-                Triple("सालाना कीमत", "₹399–₹1,199 ✓", "₹2,500–₹9,900/yr")
+                Triple("सालाना कीमत", "₹899–₹1,399 ✓", "₹2,500–₹9,900/yr")
             )
         }
     }
@@ -944,7 +950,7 @@ private fun PlanPricingCard(
                             isGlobal ->
                                 "Valid: $startDateStr to $endDateStr (${quote.effectiveCycle.englishLabel})"
                             tier == SubscriptionPlanTier.TRIAL_297 ->
-                                "आज 5-Day Trial ($startDateStr – $endDateStr • ₹99) → 5 दिन बाद 3 महीने Pro Ultimate (₹399)"
+                                "आज 5-Day Trial ($startDateStr – $endDateStr • ₹99) → 5 दिन बाद 3 महीने Pro Ultimate (₹407)"
                             else ->
                                 "वैधता: $startDateStr से $endDateStr (${quote.effectiveCycle.label})"
                         },
@@ -1130,16 +1136,31 @@ fun PlanUpiPaymentDialog(
     tier: SubscriptionPlanTier,
     cycle: BillingCycle,
     pricingRegion: PricingRegion = PricingRegion.INDIA_INR,
+    configuredPaymentId: String = "",
+    customerName: String = "",
+    customerEmail: String = "",
+    isAdminVerified: Boolean = false,
     onPaymentVerified: (SubscriptionPlanTier, BillingCycle) -> Unit,
     onShowMessage: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     val quote = remember(tier, cycle, pricingRegion) {
         SubscriptionCatalog.quoteFor(tier, cycle, pricingRegion)
     }
     val txnRef = remember(tier, cycle) { MerchantUpiConfig.generateTransactionRef(tier) }
     val isTrialTier = tier == SubscriptionPlanTier.TRIAL_297
     val isGlobalUsd = pricingRegion == PricingRegion.GLOBAL_USD
+    val checkoutUrl = remember(configuredPaymentId, tier, quote.effectiveCycle, customerName, customerEmail) {
+        MerchantUpiConfig.resolveDodoCheckoutUrl(
+            configuredValue = configuredPaymentId,
+            tier = tier,
+            cycle = quote.effectiveCycle,
+            customerName = customerName,
+            customerEmail = customerEmail
+        )
+    }
+    var checkoutLaunched by remember(tier, quote.effectiveCycle) { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1196,7 +1217,7 @@ fun PlanUpiPaymentDialog(
                                     isGlobalUsd ->
                                         "${quote.effectiveCycle.englishLabel} • 50% off vs $120/yr Pro"
                                     isTrialTier ->
-                                        "आज ₹99 (5 दिन Ultimate) → फिर ₹399 / 3 महीने"
+                                        "आज ₹99 (5 दिन Ultimate) → फिर ₹407 / 3 महीने"
                                     else -> quote.effectiveCycle.label
                                 },
                                 style = MaterialTheme.typography.bodySmall,
@@ -1242,10 +1263,19 @@ fun PlanUpiPaymentDialog(
                             )
                         }
                         Text(
-                            text = if (isGlobalUsd) {
-                                "Dodo Payments international checkout (${quote.displayButtonPrice}, Cards & Global wallets) is being connected. Ref: $txnRef"
-                            } else {
-                                "Dodo Payments चेकआउट (UPI व कार्ड्स, ${quote.displayButtonPrice}) का इंटीग्रेशन अभी सेटअप में है। Ref: $txnRef • सपोर्ट: ${CompliancePolicies.SUPPORT_EMAIL}"
+                            text = when {
+                                checkoutUrl != null && checkoutLaunched && isGlobalUsd ->
+                                    "Dodo Payments checkout opened. Complete payment in your browser; you will be returned to the app automatically. Ref: $txnRef"
+                                checkoutUrl != null && checkoutLaunched ->
+                                    "Dodo Payments पेज ब्राउज़र में खुल गया है। पेमेंट पूरा होने के बाद ऐप अपने आप अपडेट होगा। Ref: $txnRef"
+                                checkoutUrl != null && isGlobalUsd ->
+                                    "Secure ${MerchantUpiConfig.PAYMENT_PROVIDER} checkout (${quote.displayButtonPrice} • Cards, UPI & Global Wallets). Ref: $txnRef"
+                                checkoutUrl != null ->
+                                    "सुरक्षित ${MerchantUpiConfig.PAYMENT_PROVIDER} चेकआउट (${quote.displayButtonPrice} • UPI व कार्ड्स)। Ref: $txnRef"
+                                isGlobalUsd ->
+                                    "Online checkout link is not configured by the store owner yet. Ref: $txnRef • Support: ${CompliancePolicies.SUPPORT_EMAIL}"
+                                else ->
+                                    "Dodo Payments प्रोडक्ट लिंक अभी Admin Panel से सेट नहीं किया गया है। Ref: $txnRef • सहायता: ${CompliancePolicies.SUPPORT_EMAIL}"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1253,24 +1283,60 @@ fun PlanUpiPaymentDialog(
                     }
                 }
 
-                Button(
-                    onClick = { onPaymentVerified(tier, quote.effectiveCycle) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("confirm_upi_payment_button")
-                ) {
-                    Text(
-                        text = if (isGlobalUsd) {
-                            "Activate ${tier.globalTitle} Now (Preview)"
-                        } else if (isTrialTier) {
-                            "5-Day Trial अभी चालू करें (टेस्ट)"
-                        } else {
-                            "प्लान अभी चालू करें (टेस्ट)"
+                if (checkoutUrl != null) {
+                    Button(
+                        onClick = {
+                            runCatching {
+                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(checkoutUrl)).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                context.startActivity(intent)
+                                checkoutLaunched = true
+                            }.onFailure {
+                                onShowMessage(
+                                    if (isGlobalUsd) {
+                                        "Could not open Dodo Payments browser checkout."
+                                    } else {
+                                        "पेमेंट ब्राउज़र खोलने में समस्या आई। कृपया Chrome ब्राउज़र जांचें।"
+                                    }
+                                )
+                            }
                         },
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("launch_dodo_checkout_button")
+                    ) {
+                        Text(
+                            text = if (isGlobalUsd) {
+                                "Pay ${quote.displayButtonPrice} via Dodo Payments"
+                            } else {
+                                "Dodo Payments से पेमेंट करें (${quote.displayButtonPrice})"
+                            },
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                if (isAdminVerified) {
+                    OutlinedButton(
+                        onClick = { onPaymentVerified(tier, quote.effectiveCycle) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("confirm_upi_payment_button")
+                    ) {
+                        Text(
+                            text = if (isGlobalUsd) {
+                                "Admin Preview: Activate ${tier.globalTitle}"
+                            } else {
+                                "Admin टेस्ट: प्लान प्रीव्यू चालू करें"
+                            },
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
         },

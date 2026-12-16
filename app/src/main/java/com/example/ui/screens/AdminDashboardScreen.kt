@@ -529,8 +529,11 @@ private fun AdminRemoteControlsPanel(
             OutlinedTextField(
                 value = merchantUpiId,
                 onValueChange = { merchantUpiId = it.take(120) },
-                label = { Text("Merchant UPI / Payment Label Override (Optional)") },
-                placeholder = { Text("जैसे: sudhir@upi या Dodo Payments") },
+                label = { Text("Dodo Payments Product ID / Checkout Link") },
+                placeholder = { Text("pdt_xxx या pdc_xxx या https://checkout.dodopayments.com/buy/...") },
+                supportingText = {
+                    Text("Single link (pdc_...) या अलग-अलग: trial:pdt_1;starter:pdt_2;standard:pdt_3;pro:pdt_4")
+                },
                 leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null) },
                 singleLine = true,
                 modifier = Modifier

@@ -120,6 +120,7 @@ fun TemplateSelectionScreen(
     onSelectQuickPreset: (IndianQuickPreset) -> Unit,
     onOpenBrandKitSheet: () -> Unit,
     onOpenBulkCreate: () -> Unit,
+    onOpenWeeklyAutoPack: () -> Unit = onOpenBulkCreate,
     onSelectSavedDraft: (SavedPosterDraft) -> Unit,
     onDeleteSavedDraft: (String) -> Unit,
     onOpenProSheet: () -> Unit,
@@ -233,12 +234,13 @@ fun TemplateSelectionScreen(
             )
         }
 
-        // 3b. Bulk Create ("एक साथ कई पोस्टर") Entry Card
+        // 3b. Bulk Create ("एक साथ कई पोस्टर") + Weekly 5-Poster Auto-Pack Card
         item(span = { GridItemSpan(columns) }) {
             BulkCreateEntryCard(
                 language = selectedLanguage,
                 hasBulkCreateAccess = activeSubscription.hasBulkCreateAccess(),
-                onOpenBulkCreate = onOpenBulkCreate
+                onOpenBulkCreate = onOpenBulkCreate,
+                onOpenWeeklyAutoPack = onOpenWeeklyAutoPack
             )
         }
 
@@ -694,7 +696,8 @@ private fun BrandKitHomeCard(
 private fun BulkCreateEntryCard(
     language: StudioLanguage,
     hasBulkCreateAccess: Boolean,
-    onOpenBulkCreate: () -> Unit
+    onOpenBulkCreate: () -> Unit,
+    onOpenWeeklyAutoPack: () -> Unit = onOpenBulkCreate
 ) {
     Card(
         shape = RoundedCornerShape(18.dp),
@@ -706,56 +709,82 @@ private fun BulkCreateEntryCard(
             .fillMaxWidth()
             .clickable { onOpenBulkCreate() }
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Box(
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.secondary),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Collections,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = if (hasBulkCreateAccess) {
+                            "Bulk Create (एक साथ कई पोस्टर) ✓"
+                        } else {
+                            "Bulk Create • Pro Ultimate / ₹99 Trial"
+                        },
+                        fontFamily = language.fontFamily,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Select 3–10 festivals, auto-apply Brand Kit & export all together",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Button(
+                    onClick = onOpenBulkCreate,
+                    contentPadding = PaddingValues(horizontal = 14.dp),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("open_bulk_create_button")
+                ) {
+                    Text(if (hasBulkCreateAccess) "Create 3–10" else "Try Bulk", fontWeight = FontWeight.Bold)
+                }
+            }
+
+            OutlinedButton(
+                onClick = onOpenWeeklyAutoPack,
                 modifier = Modifier
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.secondary),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("open_weekly_autopack_button")
             ) {
                 Icon(
-                    imageVector = Icons.Default.Collections,
+                    imageVector = Icons.Default.AutoAwesome,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSecondary,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(17.dp)
                 )
-            }
-
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = if (hasBulkCreateAccess) {
-                        "Bulk Create (एक साथ कई पोस्टर) ✓"
-                    } else {
-                        "Bulk Create • Pro Ultimate / ₹99 Trial"
-                    },
-                    fontFamily = language.fontFamily,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "Select 3–10 festivals, auto-apply Brand Kit & export all together",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
+                    text = "🗓️ 1-Tap \"इस हफ्ते के 5 पोस्टर\" Auto-Pack बनाएं",
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-            }
-
-            Button(
-                onClick = onOpenBulkCreate,
-                contentPadding = PaddingValues(horizontal = 14.dp),
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("open_bulk_create_button")
-            ) {
-                Text(if (hasBulkCreateAccess) "Create 3–10" else "Try Bulk", fontWeight = FontWeight.Bold)
             }
         }
     }

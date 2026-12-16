@@ -119,4 +119,48 @@ object UpcomingFestivalCalendar {
         StudioLanguage.THAI -> "ยอดนิยม"
         StudioLanguage.VIETNAMESE -> "Phổ Biến"
     }
+
+    /**
+     * Builds 5 distinct IndianQuickPresets IDs for a 1-tap Weekly 5-Poster Pack:
+     * 1) Daily Suvichar / Good Morning, 2) Work / Bhakti Motivation,
+     * 3) Seasonal Festival wish, 4) Business / Shop Offer matched to businessType,
+     * 5) Second promotional or celebration poster.
+     */
+    fun buildWeeklyAutoPackIds(
+        businessType: com.example.model.ShopBusinessType = com.example.model.ShopBusinessType.GENERAL,
+        monthZeroBased: Int = Calendar.getInstance().get(Calendar.MONTH)
+    ): List<String> {
+        val seasonalFestivalId = when (monthZeroBased) {
+            Calendar.JANUARY -> "makar_sankranti"
+            Calendar.FEBRUARY, Calendar.MARCH -> "holi"
+            Calendar.APRIL -> "eid_ul_fitr"
+            Calendar.MAY, Calendar.JUNE, Calendar.JULY -> "raksha_bandhan"
+            Calendar.AUGUST -> "ganesh_chaturthi"
+            Calendar.SEPTEMBER -> "navratri"
+            Calendar.OCTOBER, Calendar.NOVEMBER -> "diwali"
+            else -> "christmas"
+        }
+
+        val shopOfferPrimary = when (businessType) {
+            com.example.model.ShopBusinessType.KIRANA,
+            com.example.model.ShopBusinessType.SWEETS,
+            com.example.model.ShopBusinessType.MEDICAL,
+            com.example.model.ShopBusinessType.RESTAURANT -> "shop_free_delivery"
+            com.example.model.ShopBusinessType.CLOTHING,
+            com.example.model.ShopBusinessType.JEWELLERY,
+            com.example.model.ShopBusinessType.SALON -> "shop_new_arrival"
+            else -> "shop_mega_sale"
+        }
+
+        val candidates = listOf(
+            "mot_shubh_prabhat",
+            "mot_karma_success",
+            seasonalFestivalId,
+            shopOfferPrimary,
+            "shop_mega_sale",
+            "shop_new_arrival",
+            "invite_grand_opening"
+        )
+        return candidates.distinct().take(5)
+    }
 }

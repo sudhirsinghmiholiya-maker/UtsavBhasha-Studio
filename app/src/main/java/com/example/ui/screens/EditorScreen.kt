@@ -103,6 +103,8 @@ import com.example.model.PosterDraft
 import com.example.model.PosterFontStyle
 import com.example.model.PosterTextScale
 import com.example.model.PosterThemes
+import com.example.model.ProductOfferItem
+import com.example.model.ProductRateCardPreset
 import com.example.model.ReelMusicTrack
 import com.example.model.StudioLanguage
 import com.example.model.VoiceOverMode
@@ -110,8 +112,11 @@ import com.example.model.uiStrings
 import com.example.ui.AiUiState
 import com.example.ui.components.AiGeneratorPanel
 import com.example.ui.components.AiSettingsDialog
+import com.example.ui.components.DigitalUpiQrDialog
 import com.example.ui.components.FestivalEffectsAndAnimationCard
+import com.example.ui.components.MultiProductOfferCard
 import com.example.ui.components.PosterPreviewCanvas
+import com.example.ui.components.QrSetupMode
 import com.example.ui.components.ReelMusicAndVoiceOverCard
 import com.example.ui.theme.InstagramMagenta
 import com.example.ui.theme.WhatsAppGreen
@@ -149,7 +154,14 @@ fun EditorScreen(
     onUpdateAddress: (String) -> Unit,
     onUpdateRecipientCustomerName: (String) -> Unit = {},
     onUpdatePriceOffer: (strike: String, offer: String, discount: String) -> Unit = { _, _, _ -> },
+    onUpsertProductItem: (index: Int, item: ProductOfferItem) -> Unit = { _, _ -> },
+    onAddBlankProductItem: () -> Unit = {},
+    onRemoveProductItem: (index: Int) -> Unit = {},
+    onClearProductItems: () -> Unit = {},
+    onApplyProductRateCardPreset: (ProductRateCardPreset) -> Unit = {},
     onOpenDigitalVisitingCard: () -> Unit = {},
+    onOpenCustomVisitingCard: (qrUrl: String, qrLabel: String, shopName: String, phone: String, address: String) -> Unit = { _, _, _, _, _ -> },
+    onMagicResizeAllPlatforms: () -> Unit = {},
     onUpdatePhotoUri: (String?) -> Unit,
     onRemovePhotoBackground: () -> Unit = {},
     onRestoreOriginalPhotoBg: () -> Unit = {},
@@ -204,6 +216,9 @@ fun EditorScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    var pendingProductSlotIndex by remember { mutableStateOf<Int?>(null) }
+    var qrSetupDialogMode by remember { mutableStateOf<QrSetupMode?>(null) }
+
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
@@ -220,8 +235,34 @@ fun EditorScreen(
         }
     }
 
+    val productPhotoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        val slotIndex = pendingProductSlotIndex
+        pendingProductSlotIndex = null
+        if (uri != null && slotIndex != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: Exception) {
+                // Safe if picker returns temporary read grant
+            }
+            val currentItem = draft.productItems.getOrNull(slotIndex) ?: ProductOfferItem()
+            onUpsertProductItem(slotIndex, currentItem.copy(imageUri = uri.toString()))
+        }
+    }
+
     val launchPhotoPicker = {
         photoPickerLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        )
+    }
+
+    val launchProductPhotoPicker: (Int) -> Unit = { idx ->
+        pendingProductSlotIndex = idx
+        productPhotoPickerLauncher.launch(
             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
         )
     }
@@ -260,6 +301,7 @@ fun EditorScreen(
                         onCopyPosterCaption = onCopyPosterCaption,
                         onToggleWatermark = onToggleWatermark,
                         onDownloadPoster = onDownloadPoster,
+                        onMagicResizeAllPlatforms = onMagicResizeAllPlatforms,
                         onShareToTarget = onShareToTarget,
                         onExportAnimatedReel = onExportAnimatedReel,
                         onShareAnimatedReel = onShareAnimatedReel,
@@ -304,7 +346,14 @@ fun EditorScreen(
                         onUpdateAddress = onUpdateAddress,
                         onUpdateRecipientCustomerName = onUpdateRecipientCustomerName,
                         onUpdatePriceOffer = onUpdatePriceOffer,
-                        onOpenDigitalVisitingCard = onOpenDigitalVisitingCard,
+                        onUpsertProductItem = onUpsertProductItem,
+                        onAddBlankProductItem = onAddBlankProductItem,
+                        onRemoveProductItem = onRemoveProductItem,
+                        onClearProductItems = onClearProductItems,
+                        onApplyProductRateCardPreset = onApplyProductRateCardPreset,
+                        onPickProductImage = launchProductPhotoPicker,
+                        onOpenDigitalVisitingCard = { qrSetupDialogMode = QrSetupMode.UPI_PAY },
+                        onOpenQrSetupDialog = { mode -> qrSetupDialogMode = mode },
                         onPickPhoto = launchPhotoPicker,
                         onRemovePhoto = { onUpdatePhotoUri(null) },
                         onRemovePhotoBackground = onRemovePhotoBackground,
@@ -369,6 +418,7 @@ fun EditorScreen(
                     onCopyPosterCaption = onCopyPosterCaption,
                     onToggleWatermark = onToggleWatermark,
                     onDownloadPoster = onDownloadPoster,
+                    onMagicResizeAllPlatforms = onMagicResizeAllPlatforms,
                     onShareToTarget = onShareToTarget,
                     onExportAnimatedReel = onExportAnimatedReel,
                     onShareAnimatedReel = onShareAnimatedReel,
@@ -407,7 +457,14 @@ fun EditorScreen(
                     onUpdateAddress = onUpdateAddress,
                     onUpdateRecipientCustomerName = onUpdateRecipientCustomerName,
                     onUpdatePriceOffer = onUpdatePriceOffer,
-                    onOpenDigitalVisitingCard = onOpenDigitalVisitingCard,
+                    onUpsertProductItem = onUpsertProductItem,
+                    onAddBlankProductItem = onAddBlankProductItem,
+                    onRemoveProductItem = onRemoveProductItem,
+                    onClearProductItems = onClearProductItems,
+                    onApplyProductRateCardPreset = onApplyProductRateCardPreset,
+                    onPickProductImage = launchProductPhotoPicker,
+                    onOpenDigitalVisitingCard = { qrSetupDialogMode = QrSetupMode.UPI_PAY },
+                    onOpenQrSetupDialog = { mode -> qrSetupDialogMode = mode },
                     onPickPhoto = launchPhotoPicker,
                     onRemovePhoto = { onUpdatePhotoUri(null) },
                     onRemovePhotoBackground = onRemovePhotoBackground,
@@ -457,6 +514,25 @@ fun EditorScreen(
             onDismiss = onDismissAiSettings
         )
     }
+
+    qrSetupDialogMode?.let { activeQrMode ->
+        DigitalUpiQrDialog(
+            initialMode = activeQrMode,
+            initialShopName = draft.ownerOrShopName.ifBlank { brandKit.brandName },
+            initialPhone = draft.phone.ifBlank { brandKit.phone },
+            initialAddress = draft.addressOrTagline.ifBlank { brandKit.addressOrTagline },
+            onApplyQrToCurrentPoster = { qrUrl, qrLabel ->
+                onUpdateQrSticker(qrUrl, qrLabel)
+                qrSetupDialogMode = null
+                onShowMessage("✅ कस्टम QR कोड पोस्टर पर लग गया है!")
+            },
+            onOpenDigitalVisitingCard = { qrUrl, qrLabel, shopName, phone, address ->
+                qrSetupDialogMode = null
+                onOpenCustomVisitingCard(qrUrl, qrLabel, shopName, phone, address)
+            },
+            onDismiss = { qrSetupDialogMode = null }
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -478,6 +554,7 @@ private fun CanvasPreviewAndExportSection(
     onCopyPosterCaption: () -> Unit,
     onToggleWatermark: (Boolean) -> Unit,
     onDownloadPoster: (ExportImageFormat) -> Unit,
+    onMagicResizeAllPlatforms: () -> Unit = {},
     onShareToTarget: (ShareTarget) -> Unit,
     onExportAnimatedReel: () -> Unit,
     onShareAnimatedReel: (ShareTarget) -> Unit,
@@ -542,6 +619,24 @@ private fun CanvasPreviewAndExportSection(
                 modifier = Modifier.testTag("quick_resize_${ratio.id}")
             )
         }
+    }
+
+    FilledTonalButton(
+        onClick = onMagicResizeAllPlatforms,
+        enabled = !isExporting,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .testTag("magic_resize_all_button")
+    ) {
+        Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(17.dp))
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = "✨ Magic Resize: 3 साइज साथ सेव (Status + Post + 4:5)",
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            fontWeight = FontWeight.Bold
+        )
     }
 
     // Watermark + Format + Export + Save Draft + Direct Share card
@@ -898,7 +993,14 @@ private fun EditorControlsSection(
     onUpdateAddress: (String) -> Unit,
     onUpdateRecipientCustomerName: (String) -> Unit = {},
     onUpdatePriceOffer: (strike: String, offer: String, discount: String) -> Unit = { _, _, _ -> },
+    onUpsertProductItem: (index: Int, item: ProductOfferItem) -> Unit = { _, _ -> },
+    onAddBlankProductItem: () -> Unit = {},
+    onRemoveProductItem: (index: Int) -> Unit = {},
+    onClearProductItems: () -> Unit = {},
+    onApplyProductRateCardPreset: (ProductRateCardPreset) -> Unit = {},
+    onPickProductImage: (index: Int) -> Unit = {},
     onOpenDigitalVisitingCard: () -> Unit = {},
+    onOpenQrSetupDialog: (QrSetupMode) -> Unit = {},
     onPickPhoto: () -> Unit,
     onRemovePhoto: () -> Unit,
     onRemovePhotoBackground: () -> Unit,
@@ -1408,6 +1510,17 @@ private fun EditorControlsSection(
         }
     }
 
+    // 2b. Multi-Product Offer / Rate Card Builder (2-4 Shop Items)
+    MultiProductOfferCard(
+        productItems = draft.productItems,
+        onUpsertItem = onUpsertProductItem,
+        onRemoveItem = onRemoveProductItem,
+        onAddBlankItem = onAddBlankProductItem,
+        onApplyPreset = onApplyProductRateCardPreset,
+        onClearAll = onClearProductItems,
+        onPickProductImage = onPickProductImage
+    )
+
     // 3. Photo / Shop Logo Picker Card
     Card(
         shape = RoundedCornerShape(18.dp),
@@ -1443,15 +1556,24 @@ private fun EditorControlsSection(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    val isArchFrame = draft.photoShapeMode == PhotoShapeMode.ARCH_TEMPLE
                     val isCircleOrGolden = draft.photoShapeMode == PhotoShapeMode.CIRCLE ||
                         draft.photoShapeMode == PhotoShapeMode.GOLDEN_ROUND ||
-                        draft.photoShapeMode == PhotoShapeMode.GOLDEN_ORNAMENTAL
+                        draft.photoShapeMode == PhotoShapeMode.GOLDEN_ORNAMENTAL ||
+                        draft.photoShapeMode == PhotoShapeMode.DIYA_GLOW
                     val isGoldenFrame = draft.photoShapeMode == PhotoShapeMode.GOLDEN_ROUND ||
-                        draft.photoShapeMode == PhotoShapeMode.GOLDEN_ORNAMENTAL
-                    val previewShape = if (isCircleOrGolden) {
-                        CircleShape
-                    } else {
-                        RoundedCornerShape(12.dp)
+                        draft.photoShapeMode == PhotoShapeMode.GOLDEN_ORNAMENTAL ||
+                        draft.photoShapeMode == PhotoShapeMode.ARCH_TEMPLE ||
+                        draft.photoShapeMode == PhotoShapeMode.DIYA_GLOW
+                    val previewShape = when {
+                        isArchFrame -> RoundedCornerShape(
+                            topStartPercent = 50,
+                            topEndPercent = 50,
+                            bottomStartPercent = 14,
+                            bottomEndPercent = 14
+                        )
+                        isCircleOrGolden -> CircleShape
+                        else -> RoundedCornerShape(12.dp)
                     }
                     AsyncImage(
                         model = draft.effectivePhotoUri(),
@@ -1633,9 +1755,15 @@ private fun EditorControlsSection(
                 )
                 FilterChip(
                     selected = draft.qrContent.startsWith("upi://"),
-                    onClick = { onUpdateQrSticker("upi://pay?pa=yourupi@bank&pn=Shop", "Pay Now") },
-                    label = { Text("UPI Pay") },
+                    onClick = { onOpenQrSetupDialog(QrSetupMode.UPI_PAY) },
+                    label = { Text("💳 UPI Pay QR") },
                     modifier = Modifier.testTag("qr_preset_upi")
+                )
+                FilterChip(
+                    selected = draft.qrContent.contains("maps.google.com"),
+                    onClick = { onOpenQrSetupDialog(QrSetupMode.GOOGLE_MAPS) },
+                    label = { Text("📍 Maps QR") },
+                    modifier = Modifier.testTag("qr_preset_maps")
                 )
                 FilterChip(
                     selected = draft.templateId == "digital_visiting_card" && draft.qrContent.isNotBlank(),

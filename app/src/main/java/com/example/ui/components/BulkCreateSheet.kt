@@ -76,6 +76,7 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.example.ai.AiScenario
 import com.example.ai.IndianQuickPresets
+import com.example.data.UpcomingFestivalCalendar
 import com.example.export.PosterBitmapRenderer
 import com.example.model.BrandKitProfile
 import com.example.model.ExportImageFormat
@@ -162,6 +163,7 @@ fun BulkCreateDialog(
     isProUnlocked: Boolean,
     hasBulkCreateAccess: Boolean = isProUnlocked,
     isBulkExporting: Boolean,
+    initialPresetIds: List<String>? = null,
     onExportSingle: (PosterDraft, ExportImageFormat) -> Unit,
     onExportAll: (List<BulkPosterItem>, ExportImageFormat) -> Unit,
     onShareSingle: (PosterDraft, PosterBitmapRenderer.ShareTarget) -> Unit,
@@ -171,8 +173,12 @@ fun BulkCreateDialog(
     onShowMessage: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val selectedIds = remember {
-        mutableStateListOf("diwali", "holi", "ganesh_chaturthi", "navratri", "makar_sankranti")
+    val defaultIds = remember(initialPresetIds) {
+        initialPresetIds?.takeIf { it.isNotEmpty() }?.take(10)
+            ?: listOf("diwali", "holi", "ganesh_chaturthi", "navratri", "makar_sankranti")
+    }
+    val selectedIds = remember(defaultIds) {
+        mutableStateListOf<String>().apply { addAll(defaultIds) }
     }
     var activeFilter by remember { mutableStateOf(BulkFilterTab.ALL) }
     var applyBrandKit by remember { mutableStateOf(true) }
@@ -400,6 +406,54 @@ fun BulkCreateDialog(
                                     }
                                 }
 
+                                Surface(
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            selectedIds.clear()
+                                            selectedIds.addAll(
+                                                UpcomingFestivalCalendar.buildWeeklyAutoPackIds(brandKit.businessType)
+                                            )
+                                            onShowMessage("🗓️ इस हफ्ते के 5 पोस्टर Auto-Pack चुने गए!")
+                                        }
+                                        .testTag("bulk_weekly_autopack")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.AutoAwesome,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "🗓️ 1-Tap \"इस हफ्ते के 5 पोस्टर\" Auto-Pack",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                            Text(
+                                                text = "सुविचार + सफलता + सीज़न त्योहार + आपकी दुकान के 2 ऑफ़र",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Text(
+                                            text = "Select 5",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     items(BulkFilterTab.entries) { tab ->
                                         FilterChip(
@@ -475,7 +529,7 @@ fun BulkCreateDialog(
                                 )
                             } else if (!hasBulkCreateAccess) {
                                 Text(
-                                    text = "एक साथ 3–10 पोस्टर बनाना Pro Ultimate (₹199/₹399) व ₹99 5-Day Trial में शामिल है।",
+                                    text = "एक साथ 3–10 पोस्टर बनाना Pro Ultimate (₹199/₹407) व ₹99 5-Day Trial में शामिल है।",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.primary,
                                     fontWeight = FontWeight.SemiBold

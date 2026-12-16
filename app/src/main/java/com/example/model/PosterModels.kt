@@ -140,6 +140,8 @@ enum class PhotoShapeMode(
     CIRCLE("circle", "Round", "⭕"),
     GOLDEN_ROUND("golden_round", "Golden Ring", "🟡"),
     GOLDEN_ORNAMENTAL("golden_ornament", "Royal Frame", "👑"),
+    ARCH_TEMPLE("arch_temple", "Festive Arch", "🏛️"),
+    DIYA_GLOW("diya_glow", "Soft Glow", "✨"),
     ROUNDED("rounded", "Soft Rounded", "🔲");
 
     companion object {
@@ -234,6 +236,68 @@ data class PosterTheme(
     val footerTextColor: Color,
     val isLightBackground: Boolean = false
 )
+
+object PosterContrastHelper {
+    fun contrastRatio(foreground: Color, background: Color): Float {
+        val l1 = foreground.luminance()
+        val l2 = background.luminance()
+        val lighter = maxOf(l1, l2)
+        val darker = minOf(l1, l2)
+        return (lighter + 0.05f) / (darker + 0.05f)
+    }
+
+    fun blendColor(a: Color, b: Color): Color = Color(
+        red = (a.red + b.red) * 0.5f,
+        green = (a.green + b.green) * 0.5f,
+        blue = (a.blue + b.blue) * 0.5f,
+        alpha = 1f
+    )
+
+    fun ensureReadableColor(
+        preferred: Color,
+        background: Color,
+        fallbackLight: Color = Color(0xFFFFFFFF),
+        fallbackDark: Color = Color(0xFF1A110F),
+        minRatio: Float = 4.2f
+    ): Color {
+        if (contrastRatio(preferred, background) >= minRatio) return preferred
+        val lightRatio = contrastRatio(fallbackLight, background)
+        val darkRatio = contrastRatio(fallbackDark, background)
+        return if (lightRatio >= darkRatio) fallbackLight else fallbackDark
+    }
+
+    fun resolveThemeWithContrast(theme: PosterTheme): PosterTheme {
+        val midBg = blendColor(theme.gradientStart, theme.gradientEnd)
+        val isLight = midBg.luminance() > 0.52f || theme.isLightBackground
+        val safeTitle = ensureReadableColor(
+            preferred = theme.titleColor,
+            background = midBg,
+            fallbackLight = Color(0xFFFFFBEB),
+            fallbackDark = Color(0xFF1F1412),
+            minRatio = 4.3f
+        )
+        val safeBody = ensureReadableColor(
+            preferred = theme.bodyColor,
+            background = midBg,
+            fallbackLight = Color(0xFFFDF4E7),
+            fallbackDark = Color(0xFF2D1E1A),
+            minRatio = 3.8f
+        )
+        val safeFooterText = ensureReadableColor(
+            preferred = theme.footerTextColor,
+            background = theme.footerBg,
+            fallbackLight = Color.White,
+            fallbackDark = Color(0xFF111827),
+            minRatio = 4.5f
+        )
+        return theme.copy(
+            titleColor = safeTitle,
+            bodyColor = safeBody,
+            footerTextColor = safeFooterText,
+            isLightBackground = isLight
+        )
+    }
+}
 
 object PosterThemes {
     val all = listOf(
@@ -389,20 +453,22 @@ object PosterThemes {
             blue = (primary.blue * 0.62f).coerceIn(0f, 1f),
             alpha = 1f
         )
-        return baseTheme.copy(
-            gradientStart = primary,
-            gradientEnd = Color(
-                red = (primary.red * 0.78f + secondary.red * 0.22f).coerceIn(0f, 1f),
-                green = (primary.green * 0.78f + secondary.green * 0.22f).coerceIn(0f, 1f),
-                blue = (primary.blue * 0.78f + secondary.blue * 0.22f).coerceIn(0f, 1f),
-                alpha = 1f
-            ),
-            accentColor = secondary,
-            titleColor = if (isLight) Color(0xFF1F1412) else Color.White,
-            bodyColor = if (isLight) Color(0xFF3F2E28) else Color(0xFFFDF4E7),
-            footerBg = if (isLight) Color(0xFF1F1412) else footerBg,
-            footerTextColor = Color.White,
-            isLightBackground = isLight
+        return PosterContrastHelper.resolveThemeWithContrast(
+            baseTheme.copy(
+                gradientStart = primary,
+                gradientEnd = Color(
+                    red = (primary.red * 0.78f + secondary.red * 0.22f).coerceIn(0f, 1f),
+                    green = (primary.green * 0.78f + secondary.green * 0.22f).coerceIn(0f, 1f),
+                    blue = (primary.blue * 0.78f + secondary.blue * 0.22f).coerceIn(0f, 1f),
+                    alpha = 1f
+                ),
+                accentColor = secondary,
+                titleColor = if (isLight) Color(0xFF1F1412) else Color.White,
+                bodyColor = if (isLight) Color(0xFF3F2E28) else Color(0xFFFDF4E7),
+                footerBg = if (isLight) Color(0xFF1F1412) else footerBg,
+                footerTextColor = Color.White,
+                isLightBackground = isLight
+            )
         )
     }
 }
@@ -591,6 +657,74 @@ enum class PosterAnimationStyle(
     }
 }
 
+data class ProductOfferItem(
+    val name: String = "",
+    val originalPrice: String = "",
+    val offerPrice: String = "",
+    val imageUri: String? = null
+)
+
+data class ProductRateCardPreset(
+    val id: String,
+    val label: String,
+    val offerStamp: String,
+    val ctaText: String,
+    val items: List<ProductOfferItem>
+)
+
+object ProductRateCardPresets {
+    val all = listOf(
+        ProductRateCardPreset(
+            id = "kirana_combo",
+            label = "🛒 किराना रेट लिस्ट",
+            offerStamp = "ताज़ा स्टॉक 🔥",
+            ctaText = "फ़्री होम डिलीवरी 🛵",
+            items = listOf(
+                ProductOfferItem("बासमती चावल (5kg)", "₹599", "₹449"),
+                ProductOfferItem("सरसों तेल (1L)", "₹185", "₹145"),
+                ProductOfferItem("शुद्ध देसी घी (1L)", "₹720", "₹599"),
+                ProductOfferItem("आटा गोल्ड (10kg)", "₹440", "₹369")
+            )
+        ),
+        ProductRateCardPreset(
+            id = "sweets_mithai",
+            label = "🍬 मिठाई / बेकरी",
+            offerStamp = "100% शुद्ध घी ✨",
+            ctaText = "WhatsApp पर ऑर्डर करें 📱",
+            items = listOf(
+                ProductOfferItem("काजू कतली (1kg)", "₹1100", "₹899"),
+                ProductOfferItem("देसी घी मोतीचूर", "₹650", "₹499"),
+                ProductOfferItem("गुलाब जामुन पैक", "₹420", "₹349"),
+                ProductOfferItem("फ़ेस्टिव गिफ़्ट बॉक्स", "₹999", "₹749")
+            )
+        ),
+        ProductRateCardPreset(
+            id = "fashion_wear",
+            label = "👗 कपड़ा व साड़ी",
+            offerStamp = "महा सेल 40% छूट",
+            ctaText = "आज ही शॉप विज़िट करें ✨",
+            items = listOf(
+                ProductOfferItem("बनारसी सिल्क साड़ी", "₹2999", "₹1799"),
+                ProductOfferItem("पार्टी कुर्ती सेट", "₹1499", "₹899"),
+                ProductOfferItem("मेन्स कुर्ता पायजामा", "₹1299", "₹799"),
+                ProductOfferItem("ब्राइडल लहंगा कलेक्शन", "₹6999", "₹4499")
+            )
+        ),
+        ProductRateCardPreset(
+            id = "mobile_electronics",
+            label = "📱 मोबाइल डील",
+            offerStamp = "0% EMI उपलब्ध",
+            ctaText = "अभी कॉल कर बुक करें 📞",
+            items = listOf(
+                ProductOfferItem("5G स्मार्टफोन डील", "₹18999", "₹14999"),
+                ProductOfferItem("स्मार्टवॉच प्रो", "₹3499", "₹1699"),
+                ProductOfferItem("ANC ईयरबड्स", "₹2499", "₹1199"),
+                ProductOfferItem("फास्ट चार्जर + केबल", "₹999", "₹499")
+            )
+        )
+    )
+}
+
 data class PosterDraft(
     val templateId: String,
     val category: TemplateCategory,
@@ -641,8 +775,14 @@ data class PosterDraft(
     val recipientCustomerName: String = "",
     val originalPriceStrike: String = "",
     val offerPrice: String = "",
-    val discountTag: String = ""
+    val discountTag: String = "",
+    val productItems: List<ProductOfferItem> = emptyList()
 ) {
+    fun activeProductItems(): List<ProductOfferItem> =
+        productItems.filter { it.name.isNotBlank() || it.offerPrice.isNotBlank() }.take(4)
+
+    fun hasProductCatalog(): Boolean = activeProductItems().isNotEmpty()
+
     fun hasPriceOffer(): Boolean =
         offerPrice.isNotBlank() || originalPriceStrike.isNotBlank() || discountTag.isNotBlank()
 
@@ -699,11 +839,12 @@ data class PosterDraft(
         val base = PosterThemes.findById(themeId)
         val primary = customPrimaryColorArgb
         val secondary = customSecondaryColorArgb
-        return if (primary != null && secondary != null) {
+        val resolved = if (primary != null && secondary != null) {
             PosterThemes.fromBrandColors(base, primary, secondary)
         } else {
-            base
+            PosterContrastHelper.resolveThemeWithContrast(base)
         }
+        return resolved
     }
 }
 

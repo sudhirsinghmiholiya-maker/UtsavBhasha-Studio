@@ -42,7 +42,11 @@ class ExampleRobolectricTest {
             photoRemovedBgUri = "file:///cache/cutouts/dish_cutout.png",
             qrContent = "https://wa.me/34600123456",
             qrLabel = "Order Menu",
-            animationStyle = PosterAnimationStyle.FESTIVE_SPARKLE
+            animationStyle = PosterAnimationStyle.FESTIVE_SPARKLE,
+            productItems = listOf(
+                com.example.model.ProductOfferItem("Paella Special", "€24", "€18", "content://img/paella.jpg"),
+                com.example.model.ProductOfferItem("Tapas Combo", "€16", "€12", null)
+            )
         ).clampedWithTransforms(
             photoX = 0.15f,
             photoY = -0.10f,
@@ -76,6 +80,9 @@ class ExampleRobolectricTest {
         assertEquals(0.30f, restored.qrOffsetY, 0.001f)
         assertEquals(1.25f, restored.qrScale, 0.001f)
         assertEquals(PosterAnimationStyle.FESTIVE_SPARKLE, restored.animationStyle)
+        assertEquals(2, restored.activeProductItems().size)
+        assertEquals("€18", restored.productItems[0].offerPrice)
+        assertEquals("content://img/paella.jpg", restored.productItems[0].imageUri)
     }
 
     @Test

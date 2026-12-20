@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.ActiveSubscriptionState
+import com.example.model.AdminPricingOverrides
 import com.example.model.BillingCycle
 import com.example.model.CompliancePolicies
 import com.example.model.MerchantUpiConfig
@@ -68,6 +69,59 @@ import com.example.model.StudioLanguage
 import com.example.model.SubscriptionCatalog
 import com.example.model.SubscriptionPlanTier
 import java.util.Locale
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun AdminMarketPreviewStrip(
+    selectedOverride: PricingRegion?,
+    effectiveRegion: PricingRegion,
+    onSelectRegion: (PricingRegion?) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("admin_inline_market_preview_strip")
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = "Admin Market Test (${effectiveRegion.currencyCode}) — आम यूज़र्स को सिर्फ़ 1 ऑटो-डिटेक्ट मार्केट दिखता है",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSecondaryContainer
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FilterChip(
+                    selected = selectedOverride == PricingRegion.INDIA_INR,
+                    onClick = { onSelectRegion(PricingRegion.INDIA_INR) },
+                    label = { Text("🇮🇳 INR Plans") },
+                    modifier = Modifier.testTag("inline_admin_inr_chip")
+                )
+                FilterChip(
+                    selected = selectedOverride == PricingRegion.GLOBAL_USD,
+                    onClick = { onSelectRegion(PricingRegion.GLOBAL_USD) },
+                    label = { Text("🌍 USD Plans") },
+                    modifier = Modifier.testTag("inline_admin_usd_chip")
+                )
+                FilterChip(
+                    selected = selectedOverride == null,
+                    onClick = { onSelectRegion(null) },
+                    label = { Text("Auto") },
+                    modifier = Modifier.testTag("inline_admin_auto_chip")
+                )
+            }
+        }
+    }
+}
 
 fun detectDevicePricingRegion(
     context: Context,
@@ -314,6 +368,7 @@ fun MultiTierPricingSection(
     selectedLanguage: StudioLanguage = StudioLanguage.HINDI,
     selectedPricingRegion: PricingRegion? = null,
     freeTrialEnabled: Boolean = true,
+    pricingOverrides: AdminPricingOverrides = AdminPricingOverrides.DEFAULT,
     onSelectPricingRegion: (PricingRegion) -> Unit = {},
     onSelectBillingCycle: (BillingCycle) -> Unit,
     onActivatePlanImmediate: (SubscriptionPlanTier, BillingCycle, PricingRegion) -> Unit,
@@ -474,15 +529,18 @@ fun MultiTierPricingSection(
                 pricingRegion = activeRegion
             )
 
-            val visibleTiers = remember(freeTrialEnabled) {
-                if (freeTrialEnabled) {
-                    SubscriptionPlanTier.paidTiers
-                } else {
-                    SubscriptionPlanTier.paidTiers.filter { it != SubscriptionPlanTier.TRIAL_297 }
+            val visibleTiers = remember(freeTrialEnabled, pricingOverrides, activeRegion) {
+                SubscriptionPlanTier.paidTiers.filter { tier ->
+                    pricingOverrides.isTierVisible(tier, activeRegion, freeTrialEnabled)
                 }
             }
             visibleTiers.forEach { tier ->
-                val quote = SubscriptionCatalog.quoteFor(tier, selectedBillingCycle, activeRegion)
+                val quote = SubscriptionCatalog.quoteFor(
+                    tier = tier,
+                    selectedCycle = selectedBillingCycle,
+                    region = activeRegion,
+                    overrides = pricingOverrides
+                )
                 val periodEndMillis = SubscriptionCatalog.computePeriodEndMillis(
                     tier = tier,
                     selectedCycle = quote.effectiveCycle,
@@ -1069,16 +1127,18 @@ fun DemoPlanSwitcherCard(
 fun PlanActivatedNoticeDialog(
     activeSubscription: ActiveSubscriptionState,
     pricingRegion: PricingRegion = PricingRegion.INDIA_INR,
+    pricingOverrides: AdminPricingOverrides = AdminPricingOverrides.DEFAULT,
     onDismiss: () -> Unit
 ) {
     val isGlobalUsd = pricingRegion == PricingRegion.GLOBAL_USD
     val activeUntilStr = SubscriptionCatalog.formatDate(activeSubscription.currentPeriodEndMillis)
     val nextChargeStr = SubscriptionCatalog.formatDate(activeSubscription.autoPayStartOrNextDateMillis)
-    val renewalQuote = remember(activeSubscription.renewalTier, activeSubscription.renewalCycle, pricingRegion) {
+    val renewalQuote = remember(activeSubscription.renewalTier, activeSubscription.renewalCycle, pricingRegion, pricingOverrides) {
         SubscriptionCatalog.quoteFor(
             tier = activeSubscription.renewalTier,
             selectedCycle = activeSubscription.renewalCycle,
-            region = pricingRegion
+            region = pricingRegion,
+            overrides = pricingOverrides
         )
     }
 
@@ -1136,28 +1196,32 @@ fun PlanUpiPaymentDialog(
     tier: SubscriptionPlanTier,
     cycle: BillingCycle,
     pricingRegion: PricingRegion = PricingRegion.INDIA_INR,
+    pricingOverrides: AdminPricingOverrides = AdminPricingOverrides.DEFAULT,
     configuredPaymentId: String = "",
     customerName: String = "",
     customerEmail: String = "",
+    customerUid: String = "",
     isAdminVerified: Boolean = false,
     onPaymentVerified: (SubscriptionPlanTier, BillingCycle) -> Unit,
     onShowMessage: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val quote = remember(tier, cycle, pricingRegion) {
-        SubscriptionCatalog.quoteFor(tier, cycle, pricingRegion)
+    val quote = remember(tier, cycle, pricingRegion, pricingOverrides) {
+        SubscriptionCatalog.quoteFor(tier, cycle, pricingRegion, pricingOverrides)
     }
     val txnRef = remember(tier, cycle) { MerchantUpiConfig.generateTransactionRef(tier) }
     val isTrialTier = tier == SubscriptionPlanTier.TRIAL_297
     val isGlobalUsd = pricingRegion == PricingRegion.GLOBAL_USD
-    val checkoutUrl = remember(configuredPaymentId, tier, quote.effectiveCycle, customerName, customerEmail) {
+    val checkoutUrl = remember(configuredPaymentId, tier, quote.effectiveCycle, customerName, customerEmail, customerUid, pricingRegion) {
         MerchantUpiConfig.resolveDodoCheckoutUrl(
             configuredValue = configuredPaymentId,
             tier = tier,
             cycle = quote.effectiveCycle,
             customerName = customerName,
-            customerEmail = customerEmail
+            customerEmail = customerEmail,
+            customerUid = customerUid,
+            pricingRegion = pricingRegion
         )
     }
     var checkoutLaunched by remember(tier, quote.effectiveCycle) { mutableStateOf(false) }
@@ -1213,11 +1277,11 @@ fun PlanUpiPaymentDialog(
                             Text(
                                 text = when {
                                     isGlobalUsd && isTrialTier ->
-                                        "${SubscriptionCatalog.formatUsdCents(quote.dueTodayUsdCents)} today (5 days) → $17.99 / 3M"
+                                        "${SubscriptionCatalog.formatUsdCents(quote.dueTodayUsdCents)} today (5 days) → ${SubscriptionCatalog.formatUsdCents(quote.totalPayableUsdCents)} / 3M"
                                     isGlobalUsd ->
                                         "${quote.effectiveCycle.englishLabel} • 50% off vs $120/yr Pro"
                                     isTrialTier ->
-                                        "आज ₹99 (5 दिन Ultimate) → फिर ₹407 / 3 महीने"
+                                        "आज ${SubscriptionCatalog.formatInr(quote.dueTodayInr)} (5 दिन Ultimate) → फिर ${SubscriptionCatalog.formatInr(quote.totalPayableInr)} / 3 महीने"
                                     else -> quote.effectiveCycle.label
                                 },
                                 style = MaterialTheme.typography.bodySmall,
@@ -1265,13 +1329,13 @@ fun PlanUpiPaymentDialog(
                         Text(
                             text = when {
                                 checkoutUrl != null && checkoutLaunched && isGlobalUsd ->
-                                    "Dodo Payments checkout opened. Complete payment in your browser; you will be returned to the app automatically. Ref: $txnRef"
+                                    "Dodo Payments checkout opened. Once the server verifies your payment webhook, your plan unlocks automatically. Ref: $txnRef"
                                 checkoutUrl != null && checkoutLaunched ->
-                                    "Dodo Payments पेज ब्राउज़र में खुल गया है। पेमेंट पूरा होने के बाद ऐप अपने आप अपडेट होगा। Ref: $txnRef"
+                                    "Dodo Payments पेज खुल गया है। सर्वर से पेमेंट वेरिफाई होते ही प्लान अपने आप अनलॉक हो जाएगा। Ref: $txnRef"
                                 checkoutUrl != null && isGlobalUsd ->
-                                    "Secure ${MerchantUpiConfig.PAYMENT_PROVIDER} checkout (${quote.displayButtonPrice} • Cards, UPI & Global Wallets). Ref: $txnRef"
+                                    "Secure ${MerchantUpiConfig.PAYMENT_PROVIDER} checkout (${quote.displayButtonPrice} • Server-verified Webhook unlock). Ref: $txnRef"
                                 checkoutUrl != null ->
-                                    "सुरक्षित ${MerchantUpiConfig.PAYMENT_PROVIDER} चेकआउट (${quote.displayButtonPrice} • UPI व कार्ड्स)। Ref: $txnRef"
+                                    "सुरक्षित ${MerchantUpiConfig.PAYMENT_PROVIDER} चेकआउट (${quote.displayButtonPrice} • सर्वर Webhook वेरिफ़ाइड अनलॉक)। Ref: $txnRef"
                                 isGlobalUsd ->
                                     "Online checkout link is not configured by the store owner yet. Ref: $txnRef • Support: ${CompliancePolicies.SUPPORT_EMAIL}"
                                 else ->

@@ -2231,22 +2231,24 @@ class StudioViewModel @JvmOverloads constructor(
         _uiState.update { it.copy(selectedBillingCycle = cycle) }
     }
 
-    fun selectPricingRegion(region: PricingRegion) {
+    fun selectPricingRegion(region: PricingRegion?) {
         _uiState.update { it.copy(selectedPricingRegion = region) }
     }
 
     fun requestPlanActivation(
         tier: SubscriptionPlanTier,
         cycle: BillingCycle = _uiState.value.selectedBillingCycle,
-        region: PricingRegion = _uiState.value.selectedPricingRegion
-            ?: PricingRegion.detectDefault(language = _uiState.value.selectedLanguage)
+        region: PricingRegion = _uiState.value.globalAppConfig.resolveEffectivePricingRegion(
+            deviceDetected = PricingRegion.detectDefault(language = _uiState.value.selectedLanguage),
+            adminPreviewOverride = _uiState.value.selectedPricingRegion,
+            isAdminVerified = _uiState.value.selectedPricingRegion != null
+        )
     ) {
         if (tier == SubscriptionPlanTier.FREE) {
-            activateSubscriptionPlan(tier = tier, cycle = cycle, isDemoSwitch = false)
+            activateSubscriptionPlan(tier = tier, cycle = cycle, isDemoSwitch = false, regionOverride = region)
         } else {
             _uiState.update {
                 it.copy(
-                    selectedPricingRegion = region,
                     pendingPlanMandate = PendingPlanMandate(tier, cycle, region)
                 )
             }
@@ -2260,12 +2262,19 @@ class StudioViewModel @JvmOverloads constructor(
     fun confirmPendingPlanMandate(mandateProvider: String = MerchantUpiConfig.PAYMENT_PROVIDER) {
         val pending = _uiState.value.pendingPlanMandate ?: return
         _uiState.update { it.copy(pendingPlanMandate = null) }
-        activateSubscriptionPlan(
-            tier = pending.tier,
-            cycle = pending.cycle,
-            isDemoSwitch = false,
-            mandateProvider = mandateProvider
-        )
+        val userEmail = _uiState.value.userAccount?.email.orEmpty()
+        val isVerifiedAdmin = com.example.model.AdminAccessPolicy.isVerifiedAdmin(userEmail, isEmailVerified = true)
+        if (isVerifiedAdmin && mandateProvider.contains("admin", ignoreCase = true)) {
+            activateSubscriptionPlan(
+                tier = pending.tier,
+                cycle = pending.cycle,
+                isDemoSwitch = true,
+                mandateProvider = mandateProvider,
+                regionOverride = pending.region
+            )
+        } else {
+            showMessage("पेमेंट की पुष्टि केवल Dodo Webhook / सर्वर वेरिफ़िकेशन के बाद होती है।")
+        }
     }
 
     fun clearLocalSubscriptionSession() {
@@ -2282,38 +2291,126 @@ class StudioViewModel @JvmOverloads constructor(
             return
         }
         val status = uri.getQueryParameter("status").orEmpty().trim().lowercase()
-        val paymentId = uri.getQueryParameter("payment_id")
-            ?: uri.getQueryParameter("subscription_id")
-            ?: ""
-        val pending = _uiState.value.pendingPlanMandate
-        val metaPlan = uri.getQueryParameter("metadata_plan").orEmpty()
-        val resolvedTier = pending?.tier ?: metaPlan.substringBefore("_").let { SubscriptionPlanTier.fromId(it) }
-        val resolvedCycle = pending?.cycle ?: metaPlan.substringAfter("_", "").let { BillingCycle.fromId(it) }
+        val paymentId = uri.getQueryParameter("payment_id").orEmpty().trim()
+        val subscriptionId = uri.getQueryParameter("subscription_id").orEmpty().trim()
+        val safePaymentId = paymentId.takeIf { Regex("^[a-zA-Z0-9_-]{4,80}$").matches(it) }.orEmpty()
+        val safeSubscriptionId = subscriptionId.takeIf { Regex("^[a-zA-Z0-9_-]{4,80}$").matches(it) }.orEmpty()
 
-        if ((status == "succeeded" || status == "active") &&
-            paymentId.isNotBlank() &&
-            resolvedTier != SubscriptionPlanTier.FREE
-        ) {
-            _uiState.update { it.copy(pendingPlanMandate = null) }
-            activateSubscriptionPlan(
-                tier = resolvedTier,
-                cycle = resolvedCycle,
-                isDemoSwitch = false,
-                mandateProvider = "${MerchantUpiConfig.PAYMENT_PROVIDER} ($paymentId)"
-            )
-        } else if (status == "failed" || status == "cancelled" || status == "canceled") {
+        if (status == "failed" || status == "cancelled" || status == "canceled") {
             _uiState.update {
                 it.copy(
                     pendingPlanMandate = null,
                     snackbarMessage = "पेमेंट पूरा नहीं हो सका। कृपया पुनः प्रयास करें।"
                 )
             }
-        } else {
-            _uiState.update {
-                it.copy(
-                    snackbarMessage = "Dodo Payments से पेमेंट स्टेटस प्राप्त हुआ: ${status.ifBlank { "pending" }}"
+            return
+        }
+
+        // Security: NEVER unlock Pro directly from deep-link query params.
+        // Verify with the server endpoint (when configured) and refresh authoritative Firestore entitlements.
+        val verifyUrl = _uiState.value.globalAppConfig.dodoVerifyEndpointUrl()
+        _uiState.update {
+            it.copy(
+                pendingPlanMandate = null,
+                snackbarMessage = "पेमेंट की पुष्टि सर्वर से की जा रही है..."
+            )
+        }
+
+        viewModelScope.launch {
+            val repo = firestoreSyncRepo
+            val uid = repo?.currentUserId()
+            if (repo == null || uid.isNullOrBlank()) {
+                showMessage("पेमेंट की पुष्टि के लिए पहले Google / Gmail से लॉगिन करें।")
+                return@launch
+            }
+
+            var serverVerifiedMessage: String? = null
+            if (verifyUrl.isNotBlank() && (safePaymentId.isNotBlank() || safeSubscriptionId.isNotBlank())) {
+                val idToken = repo.getCurrentIdToken()
+                if (!idToken.isNullOrBlank()) {
+                    val verifyResult = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        postDodoVerifyRequest(
+                            verifyUrl = verifyUrl,
+                            firebaseIdToken = idToken,
+                            paymentId = safePaymentId,
+                            subscriptionId = safeSubscriptionId
+                        )
+                    }
+                    serverVerifiedMessage = verifyResult.fold(
+                        onSuccess = { verified ->
+                            if (verified) "सर्वर ने आपका पेमेंट वेरिफाई कर दिया है ✓"
+                            else "पेमेंट अभी पेंडिंग है — Dodo Webhook कन्फर्म होते ही प्लान अपने आप खुल जाएगा।"
+                        },
+                        onFailure = {
+                            "पेमेंट सर्वर से पुष्टि की प्रतीक्षा में है — कृपया कुछ सेकंड में दोबारा जांचें।"
+                        }
+                    )
+                }
+            }
+
+            val refreshedDoc = repo.refreshUserAccountOnce(uid).getOrNull()
+            val cloudSub = refreshedDoc?.toActiveSubscriptionState()
+            val now = System.currentTimeMillis()
+            val isServerPaidActive = cloudSub != null &&
+                cloudSub.activeTier != SubscriptionPlanTier.FREE &&
+                cloudSub.currentPeriodEndMillis > now &&
+                cloudSub.isProAccessActive(now)
+
+            if (isServerPaidActive && cloudSub != null) {
+                prefsRepo.saveSubscription(cloudSub)
+                _uiState.update { current ->
+                    current.copy(
+                        userAccount = refreshedDoc,
+                        draft = current.draft.copy(showWatermark = false),
+                        planActivatedNotice = cloudSub,
+                        snackbarMessage = serverVerifiedMessage
+                            ?: "पेमेंट सर्वर से वेरिफाई हो गया ✓ आपका प्लान सक्रिय है!"
+                    )
+                }
+            } else {
+                showMessage(
+                    serverVerifiedMessage
+                        ?: "पेमेंट अभी सर्वर वेरिफ़िकेशन की प्रतीक्षा में है। Dodo Webhook कन्फर्म होते ही प्लान अपने आप अनलॉक हो जाएगा।"
                 )
             }
+        }
+    }
+
+    private fun postDodoVerifyRequest(
+        verifyUrl: String,
+        firebaseIdToken: String,
+        paymentId: String,
+        subscriptionId: String
+    ): Result<Boolean> = runCatching {
+        require(com.example.model.AdminGlobalConfigState.isValidVerifyEndpointUrl(verifyUrl)) {
+            "Invalid verify endpoint URL"
+        }
+        val conn = (java.net.URL(verifyUrl).openConnection() as java.net.HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 10_000
+            readTimeout = 10_000
+            doOutput = true
+            setRequestProperty("Authorization", "Bearer $firebaseIdToken")
+            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            setRequestProperty("Accept", "application/json")
+        }
+        try {
+            val payload = org.json.JSONObject().apply {
+                if (paymentId.isNotBlank()) put("paymentId", paymentId)
+                if (subscriptionId.isNotBlank()) put("subscriptionId", subscriptionId)
+            }.toString()
+            conn.outputStream.use { os ->
+                os.write(payload.toByteArray(Charsets.UTF_8))
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) {
+                throw IllegalStateException("Server verification HTTP $code")
+            }
+            org.json.JSONObject(body).optBoolean("verified", false)
+        } finally {
+            conn.disconnect()
         }
     }
 
@@ -2321,7 +2418,8 @@ class StudioViewModel @JvmOverloads constructor(
         tier: SubscriptionPlanTier,
         cycle: BillingCycle = _uiState.value.selectedBillingCycle,
         isDemoSwitch: Boolean = false,
-        mandateProvider: String = MerchantUpiConfig.PAYMENT_PROVIDER
+        mandateProvider: String = MerchantUpiConfig.PAYMENT_PROVIDER,
+        regionOverride: PricingRegion? = null
     ) {
         viewModelScope.launch {
             val newState: ActiveSubscriptionState = subscriptionManager.activatePlanAndInitiateMandate(
@@ -2336,16 +2434,25 @@ class StudioViewModel @JvmOverloads constructor(
             }
             val unlocked = newState.isProAccessActive()
             val endStr = SubscriptionCatalog.formatDate(newState.currentPeriodEndMillis)
+            val activeRegion = regionOverride
+                ?: _uiState.value.globalAppConfig.resolveEffectivePricingRegion(
+                    deviceDetected = PricingRegion.detectDefault(language = _uiState.value.selectedLanguage),
+                    adminPreviewOverride = _uiState.value.selectedPricingRegion,
+                    isAdminVerified = isDemoSwitch && _uiState.value.selectedPricingRegion != null
+                )
+            val overrides = _uiState.value.globalAppConfig.parsedPricingOverrides()
             val message = when {
                 tier == SubscriptionPlanTier.FREE ->
                     "Switched to Free Mode (banner ad & watermark active)."
                 tier == SubscriptionPlanTier.TRIAL_297 -> {
+                    val quote = SubscriptionCatalog.quoteFor(tier, newState.billingCycle, activeRegion, overrides)
                     val startStr = SubscriptionCatalog.formatDate(newState.activatedAtMillis)
-                    "${if (isDemoSwitch) "Admin Preview: " else ""}5-Day Ultimate Trial (₹99) सक्रिय हो गया ($startStr – $endStr)!"
+                    "${if (isDemoSwitch) "Admin Preview (${activeRegion.currencyCode}): " else ""}5-Day Ultimate Trial (${quote.displayPrimaryPrice}) सक्रिय हो गया ($startStr – $endStr)!"
                 }
                 else -> {
-                    val quote = SubscriptionCatalog.quoteFor(tier, newState.billingCycle)
-                    "${if (isDemoSwitch) "Admin Preview: " else ""}${tier.title} (${quote.effectiveCycle.label}) सक्रिय! वैधता: $endStr तक।"
+                    val quote = SubscriptionCatalog.quoteFor(tier, newState.billingCycle, activeRegion, overrides)
+                    val planLabel = if (activeRegion == PricingRegion.GLOBAL_USD) tier.globalTitle else tier.title
+                    "${if (isDemoSwitch) "Admin Preview (${activeRegion.currencyCode}): " else ""}$planLabel (${quote.displayPrimaryPrice}) सक्रिय! वैधता: $endStr तक।"
                 }
             }
             _uiState.update { current ->

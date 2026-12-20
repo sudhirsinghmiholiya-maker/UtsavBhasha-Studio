@@ -106,6 +106,10 @@ import com.example.model.StudioLanguage
 import com.example.model.SubscriptionPlanTier
 import com.example.model.uiStrings
 import com.example.ui.StudioViewModel
+import com.example.ads.AdMobAdaptiveBannerSlot
+import com.example.ads.AdMobNativeAdCard
+import com.example.ads.AdMobRuntimeManager
+import com.example.ads.RewardedAdFreePassCard
 import com.example.ui.components.BrandKitSetupSheet
 import com.example.ui.components.BulkCreateDialog
 import com.example.ui.components.LanguageSelectorSheet
@@ -382,14 +386,107 @@ fun UtsavBhashaApp(
     val isStarterBannerMode = activeSub.activeTier == SubscriptionPlanTier.STARTER &&
         activeSub.isProAccessActive()
     val globalConfig = state.globalAppConfig
-    val showBannerAd = globalConfig.bannerAdsEnabled &&
-        (!state.preferences.isProUnlocked || !activeSub.isAdFreeActive())
+    val pricingOverrides = remember(globalConfig.planPricingJson) {
+        globalConfig.parsedPricingOverrides()
+    }
+    val adConfig = remember(globalConfig.extraFlagsJson, globalConfig.bannerAdsEnabled) {
+        globalConfig.parsedAdControl()
+    }
+    val effectiveAdTier = if (activeSub.isProAccessActive()) activeSub.activeTier else SubscriptionPlanTier.FREE
+    val tierAllowedAds = adConfig.allowedAdsFor(effectiveAdTier)
+    val tierHasAnyAdsAllowed = adConfig.masterAdsEnabled && tierAllowedAds.isNotEmpty()
+    val isRewardedReady by AdMobRuntimeManager.isRewardedReady.collectAsStateWithLifecycle()
+    var sessionElapsedSeconds by remember { mutableStateOf(0) }
+    var lastFullScreenClosedAtSec by remember { mutableStateOf<Int?>(null) }
+    var rewardAdFreeUntilMillis by rememberSaveable { mutableStateOf(0L) }
+    var nowEpochMillis by remember { mutableStateOf(System.currentTimeMillis()) }
+    var showTimedFullScreenAd by remember { mutableStateOf(false) }
+
+    val rewardAdFreeRemainingSeconds = remember(rewardAdFreeUntilMillis, nowEpochMillis) {
+        ((rewardAdFreeUntilMillis - nowEpochMillis) / 1000L).toInt().coerceAtLeast(0)
+    }
+
+    LaunchedEffect(tierHasAnyAdsAllowed) {
+        if (!tierHasAnyAdsAllowed) return@LaunchedEffect
+        while (true) {
+            kotlinx.coroutines.delay(1000L)
+            sessionElapsedSeconds += 1
+            nowEpochMillis = System.currentTimeMillis()
+        }
+    }
+
+    // Initialize & preload AdMob ONLY for ad-eligible tiers (Paid Ad-Free tiers send zero requests)
+    LaunchedEffect(
+        tierHasAnyAdsAllowed,
+        adConfig.adMobTestMode,
+        adConfig.fullScreenUnitId,
+        adConfig.rewardedUnitId,
+        tierAllowedAds,
+        currentRoute
+    ) {
+        if (!tierHasAnyAdsAllowed || currentRoute == ROUTE_ADMIN) return@LaunchedEffect
+        AdMobRuntimeManager.initialize(context)
+        if (com.example.model.AdPlacementType.INTERSTITIAL_NOTICE in tierAllowedAds) {
+            AdMobRuntimeManager.preloadInterstitial(context, adConfig.effectiveInterstitialUnitId())
+        } else {
+            AdMobRuntimeManager.clearInterstitial()
+        }
+        if (com.example.model.AdPlacementType.REWARDED_CARD in tierAllowedAds) {
+            AdMobRuntimeManager.preloadRewarded(context, adConfig.effectiveRewardedUnitId())
+        } else {
+            AdMobRuntimeManager.clearRewarded()
+        }
+    }
+
+    val adRuntimeDecision = remember(
+        adConfig,
+        effectiveAdTier,
+        sessionElapsedSeconds,
+        lastFullScreenClosedAtSec,
+        rewardAdFreeRemainingSeconds
+    ) {
+        com.example.model.evaluateAdRuntimeState(
+            config = adConfig,
+            userTier = effectiveAdTier,
+            sessionElapsedSeconds = sessionElapsedSeconds,
+            lastFullScreenClosedAtSec = lastFullScreenClosedAtSec,
+            rewardAdFreeRemainingSeconds = rewardAdFreeRemainingSeconds
+        )
+    }
+
+    LaunchedEffect(adRuntimeDecision.shouldShowFullScreenBreak, currentRoute) {
+        if (adRuntimeDecision.shouldShowFullScreenBreak && currentRoute != ROUTE_ADMIN && !showTimedFullScreenAd) {
+            val hostActivity = AdMobRuntimeManager.findActivity(context)
+            AdMobRuntimeManager.showInterstitialIfReady(
+                activity = hostActivity,
+                onDismissed = {
+                    lastFullScreenClosedAtSec = sessionElapsedSeconds
+                    if (com.example.model.AdPlacementType.INTERSTITIAL_NOTICE in tierAllowedAds) {
+                        AdMobRuntimeManager.preloadInterstitial(context, adConfig.effectiveInterstitialUnitId())
+                    }
+                },
+                onNotReady = {
+                    showTimedFullScreenAd = true
+                }
+            )
+        }
+    }
+
+    val showBannerAd = adRuntimeDecision.shouldShowBanner && currentRoute != ROUTE_ADMIN
+    val activeBannerPlacement = adRuntimeDecision.activePlacementToShow
+        ?.takeIf { it != com.example.model.AdPlacementType.INTERSTITIAL_NOTICE }
+        ?: com.example.model.AdPlacementType.BANNER
     val effectiveUpiId = globalConfig.merchantUpiId.ifBlank { state.preferences.upiId }
     val resolvedTopEmail = state.userAccount?.email?.ifBlank { accountEmail } ?: accountEmail
     val isAdminVerified = isSignedIn && AdminAccessPolicy.isVerifiedAdmin(resolvedTopEmail, isEmailVerified)
-    val effectivePricingRegion = state.selectedPricingRegion ?: remember(context, state.selectedLanguage) {
+    val deviceDetectedRegion = remember(context, state.selectedLanguage) {
         detectDevicePricingRegion(context, state.selectedLanguage)
     }
+    val effectivePricingRegion = globalConfig.resolveEffectivePricingRegion(
+        deviceDetected = deviceDetectedRegion,
+        adminPreviewOverride = state.selectedPricingRegion,
+        isAdminVerified = isAdminVerified
+    )
     var hasPlayedLaunchChime by remember { mutableStateOf(false) }
     var showAccountDialog by remember { mutableStateOf(false) }
     var showLoginCelebrationDialog by remember { mutableStateOf(false) }
@@ -653,12 +750,14 @@ fun UtsavBhashaApp(
             bottomBar = {
                 if (!isWideScreen) {
                     Column {
-                        // Strict Ad Rule: non-intrusive Banner Ad in Free Mode and Starter Plan, zero interstitials/pop-ups
+                        // Strict Ad Rule: Banner in Free & Starter only; live AdMob Adaptive Banner with house-ad fallback
                         if (showBannerAd) {
-                            StudioBannerAd(
-                                onOpenPro = { viewModel.setProUnlockSheetVisible(true) },
+                            AdMobAdaptiveBannerSlot(
+                                adConfig = adConfig,
                                 isStarterPlan = isStarterBannerMode,
-                                pricingRegion = effectivePricingRegion
+                                pricingRegion = effectivePricingRegion,
+                                activePlacement = activeBannerPlacement,
+                                onOpenPro = { viewModel.setProUnlockSheetVisible(true) }
                             )
                         }
                         NavigationBar(
@@ -796,6 +895,67 @@ fun UtsavBhashaApp(
                                         } else {
                                             enableRemindersWithPermission()
                                         }
+                                    },
+                                    inlineAdSlot = if (
+                                        !isStarterBannerMode &&
+                                        currentRoute != ROUTE_ADMIN &&
+                                        (adRuntimeDecision.shouldShowRewardedOption || adRuntimeDecision.isRewardPassActive || adRuntimeDecision.shouldShowNativeCard)
+                                    ) {
+                                        {
+                                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                if (adRuntimeDecision.shouldShowRewardedOption || adRuntimeDecision.isRewardPassActive) {
+                                                    RewardedAdFreePassCard(
+                                                        rewardMinutes = adConfig.rewardAdFreeMinutes,
+                                                        isPassActive = adRuntimeDecision.isRewardPassActive,
+                                                        remainingPassSeconds = rewardAdFreeRemainingSeconds,
+                                                        isRewardedReady = isRewardedReady,
+                                                        pricingRegion = effectivePricingRegion,
+                                                        onWatchRewardedAd = {
+                                                            val hostActivity = AdMobRuntimeManager.findActivity(context)
+                                                            AdMobRuntimeManager.showRewardedIfReady(
+                                                                activity = hostActivity,
+                                                                onRewardEarned = {
+                                                                    val nowMs = System.currentTimeMillis()
+                                                                    rewardAdFreeUntilMillis = nowMs + adConfig.rewardAdFreeMinutes * 60_000L
+                                                                    nowEpochMillis = nowMs
+                                                                    lastFullScreenClosedAtSec = sessionElapsedSeconds
+                                                                    viewModel.showMessage(
+                                                                        if (effectivePricingRegion == com.example.model.PricingRegion.GLOBAL_USD) {
+                                                                            "Unlocked ${adConfig.rewardAdFreeMinutes} min Ad-Free screen!"
+                                                                        } else {
+                                                                            "${adConfig.rewardAdFreeMinutes} मिनट की Ad-Free स्क्रीन चालू हो गई!"
+                                                                        }
+                                                                    )
+                                                                    AdMobRuntimeManager.preloadRewarded(context, adConfig.effectiveRewardedUnitId())
+                                                                },
+                                                                onDismissed = {
+                                                                    AdMobRuntimeManager.preloadRewarded(context, adConfig.effectiveRewardedUnitId())
+                                                                },
+                                                                onNotReady = {
+                                                                    AdMobRuntimeManager.preloadRewarded(context, adConfig.effectiveRewardedUnitId())
+                                                                    viewModel.showMessage(
+                                                                        if (effectivePricingRegion == com.example.model.PricingRegion.GLOBAL_USD) {
+                                                                            "Bonus video is loading — try again in a few seconds."
+                                                                        } else {
+                                                                            "बोनस वीडियो लोड हो रहा है — कुछ सेकंड बाद फिर प्रयास करें।"
+                                                                        }
+                                                                    )
+                                                                }
+                                                            )
+                                                        }
+                                                    )
+                                                }
+                                                if (adRuntimeDecision.shouldShowNativeCard) {
+                                                    AdMobNativeAdCard(
+                                                        adConfig = adConfig,
+                                                        pricingRegion = effectivePricingRegion,
+                                                        onOpenPro = { viewModel.setProUnlockSheetVisible(true) }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        null
                                     }
                                 )
                             }
@@ -920,7 +1080,7 @@ fun UtsavBhashaApp(
                                     upiId = effectiveUpiId,
                                     activeSubscription = state.preferences.activeSubscription,
                                     selectedBillingCycle = state.selectedBillingCycle,
-                                    selectedPricingRegion = state.selectedPricingRegion,
+                                    selectedPricingRegion = if (isAdminVerified) state.selectedPricingRegion else null,
                                     activeComplianceDoc = state.activeComplianceDoc,
                                     welcomeSoundEnabled = state.preferences.welcomeSoundEnabled,
                                     occasionRemindersEnabled = state.preferences.occasionRemindersEnabled,
@@ -934,6 +1094,8 @@ fun UtsavBhashaApp(
                                     isEmailPasswordUser = isEmailPasswordUser,
                                     isAdminVerified = isAdminVerified,
                                     freeTrialEnabled = globalConfig.freeTrialEnabled,
+                                    globalMarketMode = globalConfig.resolvedMarketMode(),
+                                    pricingOverrides = pricingOverrides,
                                     cloudSyncError = state.cloudSyncError,
                                     onSaveCloudProfile = viewModel::updateCloudAccountProfile,
                                     onSignInClick = onSignInClick,
@@ -945,7 +1107,12 @@ fun UtsavBhashaApp(
                                         viewModel.requestPlanActivation(tier, cycle, region)
                                     },
                                     onDemoSwitchPlan = { tier, cycle ->
-                                        viewModel.activateSubscriptionPlan(tier, cycle, isDemoSwitch = true)
+                                        viewModel.activateSubscriptionPlan(
+                                            tier = tier,
+                                            cycle = cycle,
+                                            isDemoSwitch = true,
+                                            regionOverride = effectivePricingRegion
+                                        )
                                     },
                                     onToggleWelcomeSound = { enabled ->
                                         viewModel.setWelcomeSoundEnabled(enabled)
@@ -1001,6 +1168,23 @@ fun UtsavBhashaApp(
                                     globalConfig = state.globalAppConfig,
                                     liveAnalytics = state.adminLiveAnalytics,
                                     isSavingConfig = state.isSavingAdminConfig,
+                                    activeSubscription = state.preferences.activeSubscription,
+                                    previewRegionOverride = state.selectedPricingRegion,
+                                    selectedBillingCycle = state.selectedBillingCycle,
+                                    onSelectPreviewRegion = viewModel::selectPricingRegion,
+                                    onOpenPaywallPreview = { region ->
+                                        viewModel.selectPricingRegion(region)
+                                        viewModel.setProUnlockSheetVisible(true)
+                                    },
+                                    onSimulateTier = { tier, cycle, region ->
+                                        viewModel.selectPricingRegion(region)
+                                        viewModel.activateSubscriptionPlan(
+                                            tier = tier,
+                                            cycle = cycle,
+                                            isDemoSwitch = true,
+                                            regionOverride = region
+                                        )
+                                    },
                                     onRefreshAnalytics = viewModel::refreshAdminAnalytics,
                                     onSaveGlobalConfig = viewModel::saveGlobalAppConfig,
                                     onSignOutForAdminLogin = onSignOut,
@@ -1015,15 +1199,29 @@ fun UtsavBhashaApp(
                     }
 
                     if (isWideScreen && showBannerAd) {
-                        StudioBannerAd(
-                            onOpenPro = { viewModel.setProUnlockSheetVisible(true) },
+                        AdMobAdaptiveBannerSlot(
+                            adConfig = adConfig,
                             isStarterPlan = isStarterBannerMode,
-                            pricingRegion = effectivePricingRegion
+                            pricingRegion = effectivePricingRegion,
+                            activePlacement = activeBannerPlacement,
+                            onOpenPro = { viewModel.setProUnlockSheetVisible(true) }
                         )
                     }
                 }
             }
         }
+    }
+
+    if (showTimedFullScreenAd && currentRoute != ROUTE_ADMIN) {
+        com.example.ui.components.TimedFullScreenBreakAdDialog(
+            adConfig = adConfig,
+            pricingRegion = effectivePricingRegion,
+            onOpenPro = { viewModel.setProUnlockSheetVisible(true) },
+            onDismiss = {
+                showTimedFullScreenAd = false
+                lastFullScreenClosedAtSec = sessionElapsedSeconds
+            }
+        )
     }
 
     if (state.showLanguageSheet) {
@@ -1081,8 +1279,10 @@ fun UtsavBhashaApp(
             upiId = effectiveUpiId,
             activeSubscription = state.preferences.activeSubscription,
             selectedBillingCycle = state.selectedBillingCycle,
-            selectedPricingRegion = state.selectedPricingRegion,
+            selectedPricingRegion = if (isAdminVerified) state.selectedPricingRegion else null,
             freeTrialEnabled = globalConfig.freeTrialEnabled,
+            globalMarketMode = globalConfig.resolvedMarketMode(),
+            pricingOverrides = pricingOverrides,
             isAdminVerified = isAdminVerified,
             onSelectBillingCycle = viewModel::selectBillingCycle,
             onSelectPricingRegion = viewModel::selectPricingRegion,
@@ -1090,7 +1290,12 @@ fun UtsavBhashaApp(
                 viewModel.requestPlanActivation(tier, cycle, region)
             },
             onDemoSwitchPlan = { tier, cycle ->
-                viewModel.activateSubscriptionPlan(tier, cycle, isDemoSwitch = true)
+                viewModel.activateSubscriptionPlan(
+                    tier = tier,
+                    cycle = cycle,
+                    isDemoSwitch = true,
+                    regionOverride = effectivePricingRegion
+                )
             },
             onShowMessage = viewModel::showMessage,
             onDismiss = { viewModel.setProUnlockSheetVisible(false) }
@@ -1099,17 +1304,32 @@ fun UtsavBhashaApp(
 
     state.pendingPlanMandate?.let { pending ->
         val customerName = state.userAccount?.displayName?.ifBlank { fallbackDisplayName } ?: fallbackDisplayName
+        val regionPaymentId = if (pending.region == com.example.model.PricingRegion.GLOBAL_USD) {
+            globalConfig.dodoUsdPaymentId.ifBlank { globalConfig.merchantUpiId }
+        } else {
+            globalConfig.merchantUpiId
+        }
+        val customerUid = state.userAccount?.userId?.ifBlank {
+            com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
+        } ?: com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
         PlanUpiPaymentDialog(
             tier = pending.tier,
             cycle = pending.cycle,
             pricingRegion = pending.region,
-            configuredPaymentId = globalConfig.merchantUpiId,
+            pricingOverrides = pricingOverrides,
+            configuredPaymentId = regionPaymentId,
             customerName = customerName,
             customerEmail = resolvedTopEmail,
+            customerUid = customerUid,
             isAdminVerified = isAdminVerified,
             onPaymentVerified = { tier, cycle ->
                 viewModel.dismissPendingPlanMandate()
-                viewModel.activateSubscriptionPlan(tier, cycle, isDemoSwitch = true)
+                viewModel.activateSubscriptionPlan(
+                    tier = tier,
+                    cycle = cycle,
+                    isDemoSwitch = true,
+                    regionOverride = pending.region
+                )
             },
             onShowMessage = viewModel::showMessage,
             onDismiss = viewModel::dismissPendingPlanMandate
@@ -1117,11 +1337,10 @@ fun UtsavBhashaApp(
     }
 
     state.planActivatedNotice?.let { activated ->
-        val activeRegion = state.selectedPricingRegion
-            ?: detectDevicePricingRegion(context, state.selectedLanguage)
         PlanActivatedNoticeDialog(
             activeSubscription = activated,
-            pricingRegion = activeRegion,
+            pricingRegion = effectivePricingRegion,
+            pricingOverrides = pricingOverrides,
             onDismiss = viewModel::dismissPlanActivatedNotice
         )
     }

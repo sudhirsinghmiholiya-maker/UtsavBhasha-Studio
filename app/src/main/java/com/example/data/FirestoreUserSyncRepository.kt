@@ -8,6 +8,7 @@ import com.example.model.ActiveSubscriptionState
 import com.example.model.AdminAccessPolicy
 import com.example.model.AdminGlobalConfigState
 import com.example.model.AdminLiveAnalyticsState
+import com.example.model.GlobalMarketMode
 import com.example.model.BillingCycle
 import com.example.model.BrandKitProfile
 import com.example.model.BrandLogoPlaceholderIcon
@@ -238,6 +239,10 @@ data class GlobalAppConfigDoc(
     val maintenanceBannerEnabled: Boolean = false,
     val announcementBannerText: String = "",
     val merchantUpiId: String = "",
+    val dodoUsdPaymentId: String = "",
+    val planPricingJson: String = "",
+    val marketMode: String = GlobalMarketMode.AUTO.id,
+    val extraFlagsJson: String = "",
     val updatedByEmail: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -249,6 +254,10 @@ data class GlobalAppConfigDoc(
         maintenanceBannerEnabled = maintenanceBannerEnabled,
         announcementBannerText = announcementBannerText,
         merchantUpiId = merchantUpiId,
+        dodoUsdPaymentId = dodoUsdPaymentId,
+        planPricingJson = planPricingJson,
+        marketMode = GlobalMarketMode.fromId(marketMode).id,
+        extraFlagsJson = extraFlagsJson,
         updatedByEmail = updatedByEmail,
         updatedAtMillis = (updatedAt ?: createdAt)?.toDate()?.time ?: 0L,
         hasRemoteDoc = true
@@ -458,17 +467,60 @@ class FirestoreUserSyncRepository(
         }
     }
 
-    suspend fun syncSubscriptionState(state: ActiveSubscriptionState): Result<Unit> {
+    fun currentUserId(): String? = auth.currentUser?.uid
+
+    suspend fun getCurrentIdToken(): String? {
+        return try {
+            auth.currentUser?.getIdToken(false)?.await()?.token
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun refreshUserAccountOnce(userId: String): Result<UserAccountDoc?> {
         var docPath = "users/unauthenticated"
         return try {
             val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch for account refresh." }
+            val docRef = db.collection("users").document(uid)
+            docPath = docRef.path
+            val snapshot = docRef.get(com.google.firebase.firestore.Source.SERVER).await()
+            val doc = if (snapshot.exists()) {
+                snapshot.toObject(
+                    UserAccountDoc::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                )
+            } else {
+                null
+            }
+            Result.success(doc)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun syncSubscriptionState(state: ActiveSubscriptionState): Result<Unit> {
+        var docPath = "users/unauthenticated"
+        return try {
+            val user = auth.currentUser
+                ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
+            // Paid subscription entitlements are server-authoritative (written by Dodo Webhook Admin SDK).
+            // Only verified Admin may write entitlement fields directly for support/testing.
+            if (!AdminAccessPolicy.isVerifiedAdmin(user.email, user.isEmailVerified)) {
+                return Result.success(Unit)
+            }
+            val uid = user.uid
             val docRef = db.collection("users").document(uid)
             docPath = docRef.path
             val snap = docRef.get().await()
             val validPeriodEnd = state.currentPeriodEndMillis.coerceAtLeast(0L)
             val validRenewalAmt = state.renewalAmountInr.coerceIn(0, 50000).toLong()
             if (!snap.exists()) {
-                val user = auth.currentUser
                 docRef.set(
                     mapOf(
                         "userId" to uid,
@@ -708,7 +760,11 @@ class FirestoreUserSyncRepository(
             val docRef = db.collection("app_config").document("global")
             val existing = docRef.get().await()
             val safeAnnouncement = config.announcementBannerText.trim().take(240)
-            val safeUpi = config.merchantUpiId.trim().take(120)
+            val safeUpi = config.merchantUpiId.trim().take(300)
+            val safeUsdDodo = config.dodoUsdPaymentId.trim().take(300)
+            val safePricingJson = config.planPricingJson.trim().take(2000)
+            val safeMarketMode = GlobalMarketMode.fromId(config.marketMode).id
+            val safeExtraFlagsJson = config.extraFlagsJson.trim().take(2000)
             val safeUpdatedBy = email.take(120)
             if (!existing.exists()) {
                 docRef.set(
@@ -719,6 +775,10 @@ class FirestoreUserSyncRepository(
                         "maintenanceBannerEnabled" to config.maintenanceBannerEnabled,
                         "announcementBannerText" to safeAnnouncement,
                         "merchantUpiId" to safeUpi,
+                        "dodoUsdPaymentId" to safeUsdDodo,
+                        "planPricingJson" to safePricingJson,
+                        "marketMode" to safeMarketMode,
+                        "extraFlagsJson" to safeExtraFlagsJson,
                         "updatedByEmail" to safeUpdatedBy,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
@@ -733,6 +793,10 @@ class FirestoreUserSyncRepository(
                         "maintenanceBannerEnabled" to config.maintenanceBannerEnabled,
                         "announcementBannerText" to safeAnnouncement,
                         "merchantUpiId" to safeUpi,
+                        "dodoUsdPaymentId" to safeUsdDodo,
+                        "planPricingJson" to safePricingJson,
+                        "marketMode" to safeMarketMode,
+                        "extraFlagsJson" to safeExtraFlagsJson,
                         "updatedByEmail" to safeUpdatedBy,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )

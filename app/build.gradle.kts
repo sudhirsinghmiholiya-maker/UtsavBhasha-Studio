@@ -20,6 +20,25 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    val envAdMobAppId = run {
+      val envVar = System.getenv("ADMOB_APP_ID")?.trim().orEmpty()
+      if (envVar.isNotBlank()) {
+        envVar
+      } else {
+        val envFile = rootProject.file(".env")
+        val fromFile = if (envFile.exists()) {
+          envFile.readLines()
+            .firstOrNull { it.trim().startsWith("ADMOB_APP_ID=") }
+            ?.substringAfter("ADMOB_APP_ID=")
+            ?.trim()
+            ?.trim('"')
+            .orEmpty()
+        } else ""
+        fromFile.ifBlank { "ca-app-pub-3940256099942544~3347511713" }
+      }
+    }
+    manifestPlaceholders["admobAppId"] = envAdMobAppId
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -108,6 +127,7 @@ dependencies {
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.mlkit.subject.segmentation)
+  implementation(libs.play.services.ads)
   implementation(libs.zxing.core)
 
   // Unused template dependencies kept commented out for APK size & build speed

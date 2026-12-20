@@ -43,6 +43,14 @@ service cloud.firestore {
       return cycle in ['1m', '3m', '1y'];
     }
 
+    function isFreeInitialEntitlement(data) {
+      return data.activeTierId == 'free' &&
+             data.periodEndMillis == 0 &&
+             data.mandateActive == false &&
+             data.renewalAmountInr == 0 &&
+             data.mandateReference == '';
+    }
+
     function isValidUserAccount(data, userId) {
       return data.userId is string &&
              data.userId == userId &&
@@ -112,7 +120,11 @@ service cloud.firestore {
              data.freeTrialEnabled is bool &&
              data.maintenanceBannerEnabled is bool &&
              data.announcementBannerText is string && data.announcementBannerText.size() <= 240 &&
-             data.merchantUpiId is string && data.merchantUpiId.size() <= 120 &&
+             data.merchantUpiId is string && data.merchantUpiId.size() <= 300 &&
+             (!('dodoUsdPaymentId' in data) || (data.dodoUsdPaymentId is string && data.dodoUsdPaymentId.size() <= 300)) &&
+             (!('planPricingJson' in data) || (data.planPricingJson is string && data.planPricingJson.size() <= 2000)) &&
+             (!('marketMode' in data) || (data.marketMode is string && data.marketMode in ['auto', 'inr_only', 'usd_only'])) &&
+             (!('extraFlagsJson' in data) || (data.extraFlagsJson is string && data.extraFlagsJson.size() <= 2000)) &&
              data.updatedByEmail is string && data.updatedByEmail == request.auth.token.email && data.updatedByEmail.size() <= 120 &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
@@ -138,22 +150,41 @@ service cloud.firestore {
                          'renewalTierId', 'renewalAmountInr', 'mandateActive', 'mandateReference',
                          'createdAt', 'updatedAt'
                        ]) &&
-                       isValidUserAccount(incoming(), userId);
+                       isValidUserAccount(incoming(), userId) &&
+                       (isFreeInitialEntitlement(incoming()) || isAdmin());
 
+      // Regular users may ONLY update profile/contact fields.
+      // Subscription entitlement fields are server-authoritative (Dodo Webhook Admin SDK) or verified Admin only.
       allow update: if isSignedIn() &&
                        isValidId(userId) &&
-                       isOwner(userId) &&
                        isValidUserAccount(incoming(), userId) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly([
-                         'displayName', 'email', 'phoneNumber', 'shopName', 'address',
-                         'preferredLanguage', 'activeTierId', 'billingCycleId', 'periodEndMillis',
-                         'renewalTierId', 'renewalAmountInr', 'mandateActive', 'mandateReference',
-                         'updatedAt'
-                       ]);
+                       (
+                         (isOwner(userId) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'displayName', 'email', 'phoneNumber', 'shopName', 'address',
+                             'preferredLanguage', 'updatedAt'
+                           ])
+                         ) ||
+                         (isAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'displayName', 'email', 'phoneNumber', 'shopName', 'address',
+                             'preferredLanguage', 'activeTierId', 'billingCycleId', 'periodEndMillis',
+                             'renewalTierId', 'renewalAmountInr', 'mandateActive', 'mandateReference',
+                             'updatedAt'
+                           ])
+                         )
+                       );
 
       allow delete: if isSignedIn() && isValidId(userId) && isOwner(userId);
+
+      // 1b. Server-Verified Payment Records (Written exclusively by Dodo Payments Webhook Admin SDK)
+      match /verifiedPayments/{paymentId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(paymentId) && (isOwner(userId) || isAdmin());
+        allow list: if (isSignedIn() && isOwner(userId)) || isAdmin();
+        allow create, update, delete: if false;
+      }
 
       // 2. User-scoped Brand Kit Profiles
       match /brandProfiles/{profileId} {
@@ -255,6 +286,7 @@ service cloud.firestore {
                        incoming().keys().hasOnly([
                          'bannerAdsEnabled', 'aiGeneratorEnabled', 'freeTrialEnabled',
                          'maintenanceBannerEnabled', 'announcementBannerText', 'merchantUpiId',
+                         'dodoUsdPaymentId', 'planPricingJson', 'marketMode', 'extraFlagsJson',
                          'updatedByEmail', 'createdAt', 'updatedAt'
                        ]) &&
                        isValidGlobalAppConfig(incoming());
@@ -267,6 +299,7 @@ service cloud.firestore {
                        incoming().diff(existing()).affectedKeys().hasOnly([
                          'bannerAdsEnabled', 'aiGeneratorEnabled', 'freeTrialEnabled',
                          'maintenanceBannerEnabled', 'announcementBannerText', 'merchantUpiId',
+                         'dodoUsdPaymentId', 'planPricingJson', 'marketMode', 'extraFlagsJson',
                          'updatedByEmail', 'updatedAt'
                        ]);
 

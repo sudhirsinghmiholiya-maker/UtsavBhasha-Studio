@@ -53,6 +53,9 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import android.net.Uri
+import androidx.compose.material3.AlertDialog
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,6 +64,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.delay
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -414,9 +418,23 @@ fun StudioBannerAd(
     onOpenPro: () -> Unit,
     isStarterPlan: Boolean = false,
     pricingRegion: PricingRegion = PricingRegion.INDIA_INR,
+    adConfig: com.example.model.AdControlConfig = com.example.model.AdControlConfig.DEFAULT,
+    activePlacement: com.example.model.AdPlacementType = com.example.model.AdPlacementType.BANNER,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val isGlobalUsd = pricingRegion == PricingRegion.GLOBAL_USD
+    val hasCustomCreative = adConfig.customAdHeadline.isNotBlank()
+    val customUrl = adConfig.customAdTargetUrl.takeIf {
+        it.isNotBlank() && com.example.model.AdControlConfig.isValidHttpsAdUrl(it)
+    }
+
+    val badgeLabel = when (activePlacement) {
+        com.example.model.AdPlacementType.PROMO_STRIP -> if (isGlobalUsd) "Sponsor" else "प्रोमो"
+        com.example.model.AdPlacementType.REWARDED_CARD -> if (isGlobalUsd) "Bonus" else "बोनस"
+        else -> "Ad"
+    }
+
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.96f),
         tonalElevation = 1.dp,
@@ -439,7 +457,7 @@ fun StudioBannerAd(
                     shape = RoundedCornerShape(4.dp)
                 ) {
                     Text(
-                        text = "Ad",
+                        text = badgeLabel,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -457,6 +475,7 @@ fun StudioBannerAd(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = when {
+                            hasCustomCreative -> adConfig.customAdHeadline
                             isStarterPlan && isGlobalUsd -> "Starter Plan • Watermark-Free Active ✓"
                             isStarterPlan -> "Starter Plan • वॉटरमार्क-फ्री चालू ✓"
                             isGlobalUsd -> "Free Mode • 83 Templates & 27 Languages Free"
@@ -469,10 +488,11 @@ fun StudioBannerAd(
                     )
                     Text(
                         text = when {
+                            hasCustomCreative && adConfig.customAdSubtitle.isNotBlank() -> adConfig.customAdSubtitle
                             isStarterPlan && isGlobalUsd -> "Go 100% Ad-Free + 4-Brand Kit with Standard ($5.99+)"
                             isStarterPlan -> "100% Ad-Free व 4-Shop Kit के लिए Standard (₹159+) लें"
                             isGlobalUsd -> "No Pop-ups • Remove watermark with $2.99 Trial or Starter"
-                            else -> "कोई पॉप-अप नहीं • वॉटरमार्क हटाने के लिए ₹99 Trial या Starter देखें"
+                            else -> "ऐड और वॉटरमार्क हटाने के लिए ₹99 Trial या Starter देखें"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -482,11 +502,23 @@ fun StudioBannerAd(
                 }
 
                 TextButton(
-                    onClick = onOpenPro,
+                    onClick = {
+                        if (customUrl != null) {
+                            runCatching {
+                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(customUrl)).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                context.startActivity(intent)
+                            }.onFailure { onOpenPro() }
+                        } else {
+                            onOpenPro()
+                        }
+                    },
                     modifier = Modifier.testTag("banner_remove_ads_button")
                 ) {
                     Text(
                         text = when {
+                            hasCustomCreative && adConfig.customAdCtaLabel.isNotBlank() -> adConfig.customAdCtaLabel
                             isStarterPlan -> "Ad-Free"
                             isGlobalUsd -> "Plans"
                             else -> "प्लान देखें"
@@ -498,4 +530,112 @@ fun StudioBannerAd(
             }
         }
     }
+}
+
+@Composable
+fun TimedFullScreenBreakAdDialog(
+    adConfig: com.example.model.AdControlConfig,
+    pricingRegion: PricingRegion,
+    onOpenPro: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val isGlobalUsd = pricingRegion == PricingRegion.GLOBAL_USD
+    var secondsLeft by remember(adConfig.fullScreenCloseDelaySeconds) {
+        mutableStateOf(adConfig.fullScreenCloseDelaySeconds.coerceIn(0, 20))
+    }
+    LaunchedEffect(secondsLeft) {
+        if (secondsLeft > 0) {
+            delay(1000L)
+            secondsLeft -= 1
+        }
+    }
+    val customUrl = adConfig.customAdTargetUrl.takeIf {
+        it.isNotBlank() && com.example.model.AdControlConfig.isValidHttpsAdUrl(it)
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (secondsLeft <= 0) onDismiss() },
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shape = RoundedCornerShape(4.dp)
+                ) {
+                    Text(
+                        text = if (isGlobalUsd) "Sponsored" else "विज्ञापन",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+                Text(
+                    text = adConfig.customAdHeadline.ifBlank {
+                        if (isGlobalUsd) "Enjoy Ad-Free UtsavBhasha Studio" else "बिना ऐड के HD पोस्टर बनाएँ"
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = adConfig.customAdSubtitle.ifBlank {
+                        if (isGlobalUsd) {
+                            "Closing starts your next ad-free screen (${com.example.model.AdControlConfig.formatDurationCompact(adConfig.adCooldownFreeScreenSeconds)})."
+                        } else {
+                            "बंद करने के बाद आपको ${com.example.model.AdControlConfig.formatDurationCompact(adConfig.adCooldownFreeScreenSeconds)} तक पूरी तरह Free Screen मिलेगी।"
+                        }
+                    },
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Button(
+                    onClick = {
+                        if (customUrl != null) {
+                            runCatching {
+                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(customUrl)).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                context.startActivity(intent)
+                            }
+                        } else {
+                            onOpenPro()
+                        }
+                        onDismiss()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("fullscreen_ad_cta_button")
+                ) {
+                    Text(
+                        text = adConfig.customAdCtaLabel.ifBlank {
+                            if (isGlobalUsd) "Go Ad-Free" else "Ad-Free प्लान देखें"
+                        },
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = secondsLeft <= 0,
+                modifier = Modifier.testTag("fullscreen_ad_close_button")
+            ) {
+                Text(
+                    text = if (secondsLeft > 0) {
+                        if (isGlobalUsd) "Close (${secondsLeft}s)" else "बंद करें (${secondsLeft}s)"
+                    } else {
+                        if (isGlobalUsd) "Close & Continue" else "बंद करें और जारी रखें"
+                    }
+                )
+            }
+        }
+    )
 }

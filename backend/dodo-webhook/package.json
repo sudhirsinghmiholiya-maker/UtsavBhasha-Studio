@@ -1,0 +1,17 @@
+{
+  "name": "utsavbhasha-dodo-webhook",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Server-side Dodo Payments Webhook & payment verification service for UtsavBhasha Studio.",
+  "main": "index.js",
+  "engines": {
+    "node": "22"
+  },
+  "scripts": {
+    "test": "node --test webhook.test.js"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0",
+    "firebase-functions": "^6.0.0"
+  }
+}

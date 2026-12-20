@@ -145,7 +145,15 @@
         "freeTrialEnabled": { "type": "boolean", "description": "Global switch to show or hide the 5-day trial offer." },
         "maintenanceBannerEnabled": { "type": "boolean", "description": "Whether the top announcement banner is visible on home screen." },
         "announcementBannerText": { "type": "string", "description": "Short announcement or festival notice displayed to signed-in users." },
-        "merchantUpiId": { "type": "string", "description": "Optional merchant UPI/gateway label override." },
+        "merchantUpiId": { "type": "string", "description": "Optional merchant UPI or INR Dodo payment ID override (max 300 chars)." },
+        "dodoUsdPaymentId": { "type": "string", "description": "Optional USD Dodo payment product/collection ID override (max 300 chars)." },
+        "planPricingJson": { "type": "string", "description": "Optional compact per-region price and hide/skip overrides (max 2000 chars)." },
+        "marketMode": {
+          "type": "string",
+          "enum": ["auto", "inr_only", "usd_only"],
+          "description": "Global server-controlled market pricing mode: auto, inr_only, or usd_only."
+        },
+        "extraFlagsJson": { "type": "string", "description": "Future-proof compact JSON map of extra admin flags (max 2000 chars)." },
         "updatedByEmail": { "type": "string", "description": "Verified admin email that last updated the global configuration." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
@@ -179,6 +187,9 @@
     "/app_config/{configId}": {
       "schema": { "$ref": "#/entities/GlobalAppConfig" },
       "description": "Remote app configuration (global document) readable by signed-in users and writable only by verified admin Gmail."
+    },
+    "/users/{userId}/verifiedPayments/{paymentId}": {
+      "description": "Immutable server-verified Dodo Payments audit records written exclusively by the webhook Admin SDK."
     }
   }
 }

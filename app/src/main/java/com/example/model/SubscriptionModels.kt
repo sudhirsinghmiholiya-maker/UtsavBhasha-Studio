@@ -223,6 +223,172 @@ data class ActiveSubscriptionState(
             activeTier == SubscriptionPlanTier.TRIAL_297) && isProAccessActive(nowMillis)
 }
 
+data class PlanFeatureAuditItem(
+    val label: String,
+    val detail: String,
+    val isUnlocked: Boolean
+)
+
+data class AdminPricingOverrides(
+    val hiddenTierKeys: Set<String> = emptySet(),
+    val inrPriceOverrides: Map<String, Int> = emptyMap(),
+    val usdCentsOverrides: Map<String, Int> = emptyMap()
+) {
+    fun isTierHidden(tier: SubscriptionPlanTier, region: PricingRegion): Boolean {
+        val scopedKey = "${regionScope(region)}:${tier.id}"
+        return scopedKey in hiddenTierKeys || tier.id in hiddenTierKeys
+    }
+
+    fun isTierVisible(
+        tier: SubscriptionPlanTier,
+        region: PricingRegion,
+        freeTrialEnabled: Boolean = true
+    ): Boolean {
+        if (tier == SubscriptionPlanTier.FREE) return true
+        if (tier == SubscriptionPlanTier.TRIAL_297 && !freeTrialEnabled) return false
+        return !isTierHidden(tier, region)
+    }
+
+    fun withTierHidden(
+        tier: SubscriptionPlanTier,
+        region: PricingRegion,
+        hidden: Boolean
+    ): AdminPricingOverrides {
+        val scopedKey = "${regionScope(region)}:${tier.id}"
+        val next = hiddenTierKeys.toMutableSet()
+        next.remove(tier.id)
+        if (hidden) next.add(scopedKey) else next.remove(scopedKey)
+        return copy(hiddenTierKeys = next)
+    }
+
+    fun priceOverrideInr(tier: SubscriptionPlanTier, cycle: BillingCycle): Int? =
+        inrPriceOverrides[priceKey(tier, cycle)]
+
+    fun trialDueTodayOverrideInr(): Int? =
+        inrPriceOverrides[TRIAL_TODAY_KEY]
+
+    fun priceOverrideUsdCents(tier: SubscriptionPlanTier, cycle: BillingCycle): Int? =
+        usdCentsOverrides[priceKey(tier, cycle)]
+
+    fun trialDueTodayOverrideUsdCents(): Int? =
+        usdCentsOverrides[TRIAL_TODAY_KEY]
+
+    fun withInrPrice(tier: SubscriptionPlanTier, cycle: BillingCycle, amountInr: Int?): AdminPricingOverrides {
+        val key = priceKey(tier, cycle)
+        val next = inrPriceOverrides.toMutableMap()
+        if (amountInr == null || amountInr <= 0 || amountInr == SubscriptionCatalog.defaultTotalInr(tier, cycle)) {
+            next.remove(key)
+        } else {
+            next[key] = amountInr.coerceIn(1, 999_999)
+        }
+        return copy(inrPriceOverrides = next)
+    }
+
+    fun withInrTrialToday(amountInr: Int?): AdminPricingOverrides {
+        val next = inrPriceOverrides.toMutableMap()
+        if (amountInr == null || amountInr <= 0 || amountInr == SubscriptionCatalog.defaultDueTodayInr(SubscriptionPlanTier.TRIAL_297, BillingCycle.THREE_MONTHS)) {
+            next.remove(TRIAL_TODAY_KEY)
+        } else {
+            next[TRIAL_TODAY_KEY] = amountInr.coerceIn(1, 99_999)
+        }
+        return copy(inrPriceOverrides = next)
+    }
+
+    fun withUsdCentsPrice(tier: SubscriptionPlanTier, cycle: BillingCycle, cents: Int?): AdminPricingOverrides {
+        val key = priceKey(tier, cycle)
+        val next = usdCentsOverrides.toMutableMap()
+        if (cents == null || cents <= 0 || cents == SubscriptionCatalog.defaultTotalUsdCents(tier, cycle)) {
+            next.remove(key)
+        } else {
+            next[key] = cents.coerceIn(50, 999_900)
+        }
+        return copy(usdCentsOverrides = next)
+    }
+
+    fun withUsdTrialTodayCents(cents: Int?): AdminPricingOverrides {
+        val next = usdCentsOverrides.toMutableMap()
+        if (cents == null || cents <= 0 || cents == SubscriptionCatalog.defaultDueTodayUsdCents(SubscriptionPlanTier.TRIAL_297, BillingCycle.THREE_MONTHS)) {
+            next.remove(TRIAL_TODAY_KEY)
+        } else {
+            next[TRIAL_TODAY_KEY] = cents.coerceIn(50, 99_900)
+        }
+        return copy(usdCentsOverrides = next)
+    }
+
+    fun resetRegion(region: PricingRegion): AdminPricingOverrides {
+        val prefix = "${regionScope(region)}:"
+        val nextHidden = hiddenTierKeys.filterNot { it.startsWith(prefix) || !it.contains(':') }.toSet()
+        return if (region == PricingRegion.INDIA_INR) {
+            copy(hiddenTierKeys = nextHidden, inrPriceOverrides = emptyMap())
+        } else {
+            copy(hiddenTierKeys = nextHidden, usdCentsOverrides = emptyMap())
+        }
+    }
+
+    fun encodeCompact(): String {
+        val parts = mutableListOf<String>()
+        if (hiddenTierKeys.isNotEmpty()) {
+            parts.add("h=${hiddenTierKeys.sorted().joinToString(",")}")
+        }
+        if (inrPriceOverrides.isNotEmpty()) {
+            parts.add("i=${inrPriceOverrides.toSortedMap().entries.joinToString(",") { "${it.key}:${it.value}" }}")
+        }
+        if (usdCentsOverrides.isNotEmpty()) {
+            parts.add("u=${usdCentsOverrides.toSortedMap().entries.joinToString(",") { "${it.key}:${it.value}" }}")
+        }
+        return parts.joinToString("|")
+    }
+
+    companion object {
+        val DEFAULT = AdminPricingOverrides()
+        const val TRIAL_TODAY_KEY = "trial_today"
+
+        fun regionScope(region: PricingRegion): String =
+            if (region == PricingRegion.GLOBAL_USD) "usd" else "inr"
+
+        fun priceKey(tier: SubscriptionPlanTier, cycle: BillingCycle): String =
+            "${tier.id}_${if (tier == SubscriptionPlanTier.TRIAL_297) BillingCycle.THREE_MONTHS.id else cycle.id}"
+
+        fun decodeCompact(raw: String?): AdminPricingOverrides {
+            if (raw.isNullOrBlank()) return DEFAULT
+            val hidden = mutableSetOf<String>()
+            val inr = mutableMapOf<String, Int>()
+            val usd = mutableMapOf<String, Int>()
+            raw.split('|').forEach { segment ->
+                val eq = segment.indexOf('=')
+                if (eq <= 0) return@forEach
+                val section = segment.substring(0, eq).trim()
+                val body = segment.substring(eq + 1).trim()
+                if (body.isBlank()) return@forEach
+                when (section) {
+                    "h" -> body.split(',').map { it.trim() }.filter { it.isNotBlank() }.forEach { hidden.add(it) }
+                    "i" -> body.split(',').forEach { pair ->
+                        val col = pair.indexOf(':')
+                        if (col > 0) {
+                            val k = pair.substring(0, col).trim()
+                            val v = pair.substring(col + 1).trim().toIntOrNull()
+                            if (k.isNotBlank() && v != null && v > 0) inr[k] = v
+                        }
+                    }
+                    "u" -> body.split(',').forEach { pair ->
+                        val col = pair.indexOf(':')
+                        if (col > 0) {
+                            val k = pair.substring(0, col).trim()
+                            val v = pair.substring(col + 1).trim().toIntOrNull()
+                            if (k.isNotBlank() && v != null && v > 0) usd[k] = v
+                        }
+                    }
+                }
+            }
+            return AdminPricingOverrides(
+                hiddenTierKeys = hidden,
+                inrPriceOverrides = inr,
+                usdCentsOverrides = usd
+            )
+        }
+    }
+}
+
 object SubscriptionCatalog {
 
     private const val DAY_MILLIS = 24L * 60L * 60L * 1000L
@@ -253,40 +419,188 @@ object SubscriptionCatalog {
         else -> 0
     }
 
+    fun defaultTotalInr(tier: SubscriptionPlanTier, cycle: BillingCycle): Int = when (tier) {
+        SubscriptionPlanTier.FREE -> 0
+        SubscriptionPlanTier.TRIAL_297 -> 407
+        SubscriptionPlanTier.STARTER -> when (cycle) {
+            BillingCycle.ONE_MONTH -> 129
+            BillingCycle.THREE_MONTHS -> 269
+            BillingCycle.ONE_YEAR -> 899
+        }
+        SubscriptionPlanTier.STANDARD -> when (cycle) {
+            BillingCycle.ONE_MONTH -> 159
+            BillingCycle.THREE_MONTHS -> 328
+            BillingCycle.ONE_YEAR -> 1099
+        }
+        SubscriptionPlanTier.PRO_BUNDLE -> when (cycle) {
+            BillingCycle.ONE_MONTH -> 199
+            BillingCycle.THREE_MONTHS -> 407
+            BillingCycle.ONE_YEAR -> 1399
+        }
+    }
+
+    fun defaultDueTodayInr(tier: SubscriptionPlanTier, cycle: BillingCycle): Int =
+        if (tier == SubscriptionPlanTier.TRIAL_297) 99 else defaultTotalInr(tier, cycle)
+
+    fun defaultTotalUsdCents(tier: SubscriptionPlanTier, cycle: BillingCycle): Int = when (tier) {
+        SubscriptionPlanTier.FREE -> 0
+        SubscriptionPlanTier.TRIAL_297 -> 1799
+        SubscriptionPlanTier.STARTER -> when (cycle) {
+            BillingCycle.ONE_MONTH -> 399
+            BillingCycle.THREE_MONTHS -> 899
+            BillingCycle.ONE_YEAR -> 2499
+        }
+        SubscriptionPlanTier.STANDARD -> when (cycle) {
+            BillingCycle.ONE_MONTH -> 599
+            BillingCycle.THREE_MONTHS -> 1299
+            BillingCycle.ONE_YEAR -> 3999
+        }
+        SubscriptionPlanTier.PRO_BUNDLE -> when (cycle) {
+            BillingCycle.ONE_MONTH -> 799
+            BillingCycle.THREE_MONTHS -> 1799
+            BillingCycle.ONE_YEAR -> 5999
+        }
+    }
+
+    fun defaultDueTodayUsdCents(tier: SubscriptionPlanTier, cycle: BillingCycle): Int =
+        if (tier == SubscriptionPlanTier.TRIAL_297) 299 else defaultTotalUsdCents(tier, cycle)
+
+    fun auditChecklistFor(tier: SubscriptionPlanTier): List<PlanFeatureAuditItem> {
+        val now = 1_800_000_000_000L
+        val sampleState = if (tier == SubscriptionPlanTier.FREE) {
+            ActiveSubscriptionState()
+        } else {
+            ActiveSubscriptionState(
+                activeTier = tier,
+                billingCycle = if (tier == SubscriptionPlanTier.TRIAL_297) BillingCycle.THREE_MONTHS else BillingCycle.ONE_MONTH,
+                activatedAtMillis = now,
+                currentPeriodEndMillis = now + 30L * DAY_MILLIS
+            )
+        }
+        val draftsLimit = sampleState.maxSavedDraftsAllowed(now)
+        val draftsText = if (draftsLimit == Int.MAX_VALUE) "Unlimited" else "$draftsLimit Drafts"
+        return listOf(
+            PlanFeatureAuditItem("83 Templates + 27 Languages (RTL)", "Free & All Tiers", true),
+            PlanFeatureAuditItem("BG Remover + Multi-Product Rate Card + UPI QR", "Free & All Tiers", true),
+            PlanFeatureAuditItem(
+                "Watermark-Free HD Export",
+                if (sampleState.isProAccessActive(now)) "Unlocked ✓" else "Watermark shown",
+                sampleState.isProAccessActive(now)
+            ),
+            PlanFeatureAuditItem(
+                "100% Ad-Free Studio",
+                if (sampleState.isAdFreeActive(now)) "No Banner Ads ✓" else "Banner Ad active",
+                sampleState.isAdFreeActive(now)
+            ),
+            PlanFeatureAuditItem(
+                "Multi-Shop Brand Kit Switcher",
+                "${sampleState.maxBrandProfilesAllowed(now)} Profile(s)",
+                sampleState.hasMultiBrandSwitcherAccess(now)
+            ),
+            PlanFeatureAuditItem(
+                "Saved Poster Drafts Limit",
+                draftsText,
+                draftsLimit >= 10
+            ),
+            PlanFeatureAuditItem(
+                "Bulk Create & Weekly 5-Poster Pack",
+                if (sampleState.hasBulkCreateAccess(now)) "Unlocked ✓" else "Pro / Trial Only",
+                sampleState.hasBulkCreateAccess(now)
+            ),
+            PlanFeatureAuditItem(
+                "Custom 2160px Print HD Export",
+                if (sampleState.hasCustomUltraHdAccess(now)) "Unlocked ✓" else "Pro / Trial Only",
+                sampleState.hasCustomUltraHdAccess(now)
+            )
+        )
+    }
+
     fun quoteFor(
         tier: SubscriptionPlanTier,
         selectedCycle: BillingCycle,
-        region: PricingRegion = PricingRegion.INDIA_INR
+        region: PricingRegion = PricingRegion.INDIA_INR,
+        overrides: AdminPricingOverrides = AdminPricingOverrides.DEFAULT
     ): PlanPricingQuote {
-        val usdTotalCents = when (tier) {
-            SubscriptionPlanTier.FREE -> 0
-            SubscriptionPlanTier.TRIAL_297 -> 1799
-            SubscriptionPlanTier.STARTER -> when (selectedCycle) {
-                BillingCycle.ONE_MONTH -> 399
-                BillingCycle.THREE_MONTHS -> 899
-                BillingCycle.ONE_YEAR -> 2499
-            }
-            SubscriptionPlanTier.STANDARD -> when (selectedCycle) {
-                BillingCycle.ONE_MONTH -> 599
-                BillingCycle.THREE_MONTHS -> 1299
-                BillingCycle.ONE_YEAR -> 3999
-            }
-            SubscriptionPlanTier.PRO_BUNDLE -> when (selectedCycle) {
-                BillingCycle.ONE_MONTH -> 799
-                BillingCycle.THREE_MONTHS -> 1799
-                BillingCycle.ONE_YEAR -> 5999
-            }
+        val defaultUsdTotal = defaultTotalUsdCents(tier, selectedCycle)
+        val usdTotalCents = overrides.priceOverrideUsdCents(tier, selectedCycle) ?: defaultUsdTotal
+        val usdDueTodayCents = if (tier == SubscriptionPlanTier.TRIAL_297) {
+            overrides.trialDueTodayOverrideUsdCents() ?: 299
+        } else {
+            usdTotalCents
         }
-        val usdDueTodayCents = if (tier == SubscriptionPlanTier.TRIAL_297) 299 else usdTotalCents
+        val usdMonthlyBase = overrides.priceOverrideUsdCents(tier, BillingCycle.ONE_MONTH)
+            ?: defaultTotalUsdCents(tier, BillingCycle.ONE_MONTH)
 
         if (region == PricingRegion.GLOBAL_USD) {
             return globalUsdQuoteFor(
                 tier = tier,
                 selectedCycle = selectedCycle,
                 totalUsdCents = usdTotalCents,
-                dueTodayUsdCents = usdDueTodayCents
+                dueTodayUsdCents = usdDueTodayCents,
+                baseMonthlyUsdCents = usdMonthlyBase,
+                isCustomOverride = usdTotalCents != defaultUsdTotal ||
+                    (tier == SubscriptionPlanTier.TRIAL_297 && usdDueTodayCents != 299)
             )
         }
+
+        val inrQuote = buildDefaultInrQuote(tier, selectedCycle, usdTotalCents, usdDueTodayCents)
+        if (tier == SubscriptionPlanTier.FREE) return inrQuote
+
+        val defaultInrTotal = defaultTotalInr(tier, selectedCycle)
+        val inrTotal = overrides.priceOverrideInr(tier, selectedCycle) ?: defaultInrTotal
+        val inrDueToday = if (tier == SubscriptionPlanTier.TRIAL_297) {
+            overrides.trialDueTodayOverrideInr() ?: 99
+        } else {
+            inrTotal
+        }
+        val hasCustomInr = inrTotal != defaultInrTotal ||
+            (tier == SubscriptionPlanTier.TRIAL_297 && inrDueToday != 99)
+        if (!hasCustomInr) return inrQuote
+
+        val effCycle = inrQuote.effectiveCycle
+        val effMo = Math.round(inrTotal.toFloat() / effCycle.months)
+        val monthlyBase = overrides.priceOverrideInr(tier, BillingCycle.ONE_MONTH)
+            ?: defaultTotalInr(tier, BillingCycle.ONE_MONTH)
+        val savings = ((monthlyBase * effCycle.months) - inrTotal).coerceAtLeast(0)
+        val pct = if (monthlyBase * effCycle.months > 0) {
+            Math.round(savings.toFloat() * 100f / (monthlyBase * effCycle.months))
+        } else 0
+        return if (tier == SubscriptionPlanTier.TRIAL_297) {
+            inrQuote.copy(
+                totalPayableInr = inrTotal,
+                dueTodayInr = inrDueToday,
+                effectiveMonthlyInr = effMo,
+                effectiveMonthlyLabel = "आज ${formatInr(inrDueToday)} • फिर ${formatInr(effMo)}/माह",
+                discountBadge = "5-Day Ultimate Trial • आज ${formatInr(inrDueToday)}",
+                autoPayTypeLabel = "5 दिन बाद 3 महीने Pro Ultimate (${formatInr(inrTotal)})",
+                trialFeeLabel = "${formatInr(inrDueToday)} (5 दिन ट्रायल)",
+                postTrialBreakdownLabel = "5 दिन बाद 3 महीने Pro Ultimate (${formatInr(inrTotal)})",
+                displayPrimaryPrice = "${formatInr(inrDueToday)} आज",
+                displayButtonPrice = "${formatInr(inrDueToday)} आज"
+            )
+        } else {
+            inrQuote.copy(
+                totalPayableInr = inrTotal,
+                dueTodayInr = inrDueToday,
+                effectiveMonthlyInr = effMo,
+                effectiveMonthlyLabel = "${formatInr(effMo)}/माह",
+                discountBadge = if (savings > 0) {
+                    "${effCycle.label} • ${formatInr(savings)} बचत ($pct% छूट)"
+                } else {
+                    "${effCycle.label} • Custom Admin Price"
+                },
+                displayPrimaryPrice = formatInr(inrTotal),
+                displayButtonPrice = formatInr(inrTotal)
+            )
+        }
+    }
+
+    private fun buildDefaultInrQuote(
+        tier: SubscriptionPlanTier,
+        selectedCycle: BillingCycle,
+        usdTotalCents: Int,
+        usdDueTodayCents: Int
+    ): PlanPricingQuote {
 
         return when (tier) {
             SubscriptionPlanTier.FREE -> PlanPricingQuote(
@@ -490,9 +804,11 @@ object SubscriptionCatalog {
         tier: SubscriptionPlanTier,
         selectedCycle: BillingCycle,
         totalUsdCents: Int,
-        dueTodayUsdCents: Int
+        dueTodayUsdCents: Int,
+        baseMonthlyUsdCents: Int = defaultTotalUsdCents(tier, BillingCycle.ONE_MONTH),
+        isCustomOverride: Boolean = false
     ): PlanPricingQuote {
-        return when (tier) {
+        val baseQuote = when (tier) {
             SubscriptionPlanTier.FREE -> PlanPricingQuote(
                 tier = tier,
                 effectiveCycle = BillingCycle.ONE_MONTH,
@@ -706,6 +1022,37 @@ object SubscriptionCatalog {
                 )
             }
         }
+        if (!isCustomOverride || tier == SubscriptionPlanTier.FREE) return baseQuote
+        val effCycle = baseQuote.effectiveCycle
+        val effMoCents = Math.round(totalUsdCents.toFloat() / effCycle.months)
+        val savingsCents = ((baseMonthlyUsdCents * effCycle.months) - totalUsdCents).coerceAtLeast(0)
+        val pct = if (baseMonthlyUsdCents * effCycle.months > 0) {
+            Math.round(savingsCents.toFloat() * 100f / (baseMonthlyUsdCents * effCycle.months))
+        } else 0
+        return if (tier == SubscriptionPlanTier.TRIAL_297) {
+            baseQuote.copy(
+                effectiveMonthlyUsdCents = effMoCents,
+                effectiveMonthlyLabel = "${formatUsdCents(dueTodayUsdCents)} today • then ${formatUsdCents(effMoCents)}/mo",
+                discountBadge = "5-Day Ultimate Trial • ${formatUsdCents(dueTodayUsdCents)}",
+                autoPayTypeLabel = "Renews at ${formatUsdCents(totalUsdCents)} / 3 Months",
+                trialFeeLabel = "${formatUsdCents(dueTodayUsdCents)} (5-Day Trial)",
+                postTrialBreakdownLabel = "After 5 days: 3 Months Pro Ultimate (${formatUsdCents(totalUsdCents)})",
+                displayPrimaryPrice = "${formatUsdCents(dueTodayUsdCents)} today",
+                displayButtonPrice = "${formatUsdCents(dueTodayUsdCents)} today"
+            )
+        } else {
+            baseQuote.copy(
+                effectiveMonthlyUsdCents = effMoCents,
+                effectiveMonthlyLabel = "${formatUsdCents(effMoCents)}/mo",
+                discountBadge = if (savingsCents > 0) {
+                    "${effCycle.englishLabel} • Save $pct% (${formatUsdCents(effMoCents)}/mo)"
+                } else {
+                    "${effCycle.englishLabel} • Custom Admin Price"
+                },
+                displayPrimaryPrice = formatUsdCents(totalUsdCents),
+                displayButtonPrice = formatUsdCents(totalUsdCents)
+            )
+        }
     }
 
     fun formatUsdCents(cents: Int): String {
@@ -872,12 +1219,28 @@ object MerchantUpiConfig {
         }
     }
 
+    fun hasConfiguredTarget(configuredValue: String, tier: SubscriptionPlanTier): Boolean {
+        val raw = configuredValue.trim()
+        if (raw.isBlank() ||
+            raw.equals(PAYMENT_PROVIDER, ignoreCase = true) ||
+            raw.contains("@upi", ignoreCase = true)
+        ) {
+            return false
+        }
+        val selectedTarget = extractTierTarget(raw, tier) ?: return false
+        return selectedTarget.startsWith("https://", ignoreCase = true) ||
+            selectedTarget.startsWith("pdt_", ignoreCase = true) ||
+            selectedTarget.startsWith("pdc_", ignoreCase = true)
+    }
+
     fun resolveDodoCheckoutUrl(
         configuredValue: String,
         tier: SubscriptionPlanTier,
         cycle: BillingCycle,
         customerName: String = "",
         customerEmail: String = "",
+        customerUid: String = "",
+        pricingRegion: PricingRegion = PricingRegion.INDIA_INR,
         returnUrl: String = "utsavbhasha://checkout/return"
     ): String? {
         val raw = configuredValue.trim()
@@ -890,8 +1253,7 @@ object MerchantUpiConfig {
 
         val selectedTarget = extractTierTarget(raw, tier) ?: return null
         val baseUrl = when {
-            selectedTarget.startsWith("https://", ignoreCase = true) ||
-                selectedTarget.startsWith("http://", ignoreCase = true) -> selectedTarget
+            selectedTarget.startsWith("https://", ignoreCase = true) -> selectedTarget
             selectedTarget.startsWith("pdt_", ignoreCase = true) ||
                 selectedTarget.startsWith("pdc_", ignoreCase = true) ->
                 "https://checkout.dodopayments.com/buy/$selectedTarget"
@@ -910,6 +1272,12 @@ object MerchantUpiConfig {
             if (returnUrl.isNotBlank()) {
                 add("redirect_url=${java.net.URLEncoder.encode(returnUrl, "UTF-8")}")
             }
+            if (customerUid.isNotBlank()) {
+                add("metadata_firebase_uid=${java.net.URLEncoder.encode(customerUid.trim(), "UTF-8")}")
+            }
+            add("metadata_tier=${java.net.URLEncoder.encode(tier.id, "UTF-8")}")
+            add("metadata_cycle=${java.net.URLEncoder.encode(cycle.id, "UTF-8")}")
+            add("metadata_region=${java.net.URLEncoder.encode(pricingRegion.currencyCode, "UTF-8")}")
             add("metadata_plan=${java.net.URLEncoder.encode("${tier.id}_${cycle.id}", "UTF-8")}")
         }
         return "$baseUrl$sep${params.joinToString("&")}"

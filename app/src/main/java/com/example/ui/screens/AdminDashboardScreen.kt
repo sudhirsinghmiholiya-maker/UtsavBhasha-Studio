@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.AdUnits
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Campaign
@@ -57,13 +58,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.filled.Payments
 import com.example.data.TemplateCatalog
+import com.example.model.ActiveSubscriptionState
 import com.example.model.AdminAccessPolicy
 import com.example.model.AdminGlobalConfigState
 import com.example.model.AdminLiveAnalyticsState
+import com.example.model.BillingCycle
 import com.example.model.CompetitorSuperiorityCatalog
+import com.example.model.PricingRegion
 import com.example.model.SubscriptionCatalog
 import com.example.model.SubscriptionPlanTier
+import com.example.ui.components.AdminAdControlPanel
+import com.example.ui.components.AdminDualMarketPlansPanel
 import com.example.ui.components.CompetitorFeatureMatrixCard
 import com.example.ui.components.OverallSuperiorityCard
 import com.example.ui.components.TwelveLanguageComparativeSection
@@ -76,6 +83,12 @@ fun AdminDashboardScreen(
     globalConfig: AdminGlobalConfigState,
     liveAnalytics: AdminLiveAnalyticsState,
     isSavingConfig: Boolean,
+    activeSubscription: ActiveSubscriptionState = ActiveSubscriptionState(),
+    previewRegionOverride: PricingRegion? = null,
+    selectedBillingCycle: BillingCycle = BillingCycle.THREE_MONTHS,
+    onSelectPreviewRegion: (PricingRegion?) -> Unit = {},
+    onOpenPaywallPreview: (PricingRegion) -> Unit = {},
+    onSimulateTier: (SubscriptionPlanTier, BillingCycle, PricingRegion) -> Unit = { _, _, _ -> },
     onRefreshAnalytics: () -> Unit,
     onSaveGlobalConfig: (AdminGlobalConfigState) -> Unit,
     onSignOutForAdminLogin: () -> Unit,
@@ -198,48 +211,86 @@ fun AdminDashboardScreen(
             Tab(
                 selected = selectedTab == 0,
                 onClick = { selectedTab = 0 },
-                text = { Text("12-Lang Analytics") },
+                text = { Text("Analytics", maxLines = 1) },
                 icon = { Icon(Icons.Default.Analytics, contentDescription = null) },
                 modifier = Modifier.testTag("admin_tab_analytics")
             )
             Tab(
                 selected = selectedTab == 1,
                 onClick = { selectedTab = 1 },
-                text = { Text("App Controls") },
+                text = { Text("Plans", maxLines = 1) },
+                icon = { Icon(Icons.Default.Payments, contentDescription = null) },
+                modifier = Modifier.testTag("admin_tab_plans")
+            )
+            Tab(
+                selected = selectedTab == 2,
+                onClick = { selectedTab = 2 },
+                text = { Text("Ads", maxLines = 1) },
+                icon = { Icon(Icons.Default.AdUnits, contentDescription = null) },
+                modifier = Modifier.testTag("admin_tab_ads")
+            )
+            Tab(
+                selected = selectedTab == 3,
+                onClick = { selectedTab = 3 },
+                text = { Text("Controls", maxLines = 1) },
                 icon = { Icon(Icons.Default.SettingsRemote, contentDescription = null) },
                 modifier = Modifier.testTag("admin_tab_controls")
             )
         }
 
-        if (selectedTab == 0) {
-            LiveCloudAnalyticsCard(
-                liveAnalytics = liveAnalytics,
-                onRefresh = onRefreshAnalytics
-            )
+        when (selectedTab) {
+            0 -> {
+                LiveCloudAnalyticsCard(
+                    liveAnalytics = liveAnalytics,
+                    onRefresh = onRefreshAnalytics
+                )
 
-            val languageMetrics = remember {
-                CompetitorSuperiorityCatalog.twelveLanguageMetrics(
-                    totalTemplates = TemplateCatalog.allTemplates.size
+                val languageMetrics = remember {
+                    CompetitorSuperiorityCatalog.twelveLanguageMetrics(
+                        totalTemplates = TemplateCatalog.allTemplates.size
+                    )
+                }
+                val summary = remember(languageMetrics) {
+                    CompetitorSuperiorityCatalog.summarize(languageMetrics)
+                }
+
+                OverallSuperiorityCard(summary = summary)
+
+                TwelveLanguageComparativeSection(
+                    metrics = languageMetrics,
+                    liveAnalytics = liveAnalytics
+                )
+
+                CompetitorFeatureMatrixCard()
+            }
+            1 -> {
+                AdminDualMarketPlansPanel(
+                    globalConfig = globalConfig,
+                    activeSubscription = activeSubscription,
+                    previewRegionOverride = previewRegionOverride,
+                    selectedBillingCycle = selectedBillingCycle,
+                    isSaving = isSavingConfig,
+                    onSelectPreviewRegion = onSelectPreviewRegion,
+                    onOpenPaywallPreview = onOpenPaywallPreview,
+                    onSimulateTier = onSimulateTier,
+                    onSaveGlobalConfig = onSaveGlobalConfig
                 )
             }
-            val summary = remember(languageMetrics) {
-                CompetitorSuperiorityCatalog.summarize(languageMetrics)
+            2 -> {
+                AdminAdControlPanel(
+                    globalConfig = globalConfig,
+                    isSaving = isSavingConfig,
+                    previewRegion = previewRegionOverride ?: PricingRegion.INDIA_INR,
+                    onSaveGlobalConfig = onSaveGlobalConfig
+                )
             }
-
-            OverallSuperiorityCard(summary = summary)
-
-            TwelveLanguageComparativeSection(
-                metrics = languageMetrics,
-                liveAnalytics = liveAnalytics
-            )
-
-            CompetitorFeatureMatrixCard()
-        } else {
-            AdminRemoteControlsPanel(
-                globalConfig = globalConfig,
-                isSaving = isSavingConfig,
-                onSave = onSaveGlobalConfig
-            )
+            else -> {
+                AdminRemoteControlsPanel(
+                    globalConfig = globalConfig,
+                    isSaving = isSavingConfig,
+                    onSave = onSaveGlobalConfig
+                )
+            }
         }
     }
 }
@@ -528,11 +579,11 @@ private fun AdminRemoteControlsPanel(
 
             OutlinedTextField(
                 value = merchantUpiId,
-                onValueChange = { merchantUpiId = it.take(120) },
-                label = { Text("Dodo Payments Product ID / Checkout Link") },
+                onValueChange = { merchantUpiId = it.take(300) },
+                label = { Text("INR Dodo Payments Product ID / Checkout Link") },
                 placeholder = { Text("pdt_xxx या pdc_xxx या https://checkout.dodopayments.com/buy/...") },
                 supportingText = {
-                    Text("Single link (pdc_...) या अलग-अलग: trial:pdt_1;starter:pdt_2;standard:pdt_3;pro:pdt_4")
+                    Text("${merchantUpiId.length}/300 • Single (pdc_...) या अलग-अलग: trial:pdt_1;starter:pdt_2;standard:pdt_3;pro:pdt_4")
                 },
                 leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null) },
                 singleLine = true,

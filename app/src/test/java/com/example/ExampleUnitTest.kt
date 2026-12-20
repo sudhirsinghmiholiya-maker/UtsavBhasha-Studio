@@ -1283,5 +1283,370 @@ class ExampleUnitTest {
             com.example.export.QrCodeGenerator.buildGoogleMapsQrUrl("https://maps.app.goo.gl/xyz123")
         )
     }
-}
 
+    @Test
+    fun `admin dual-market pricing overrides, skip toggles, and feature audit match live entitlements`() {
+        val base = com.example.model.AdminPricingOverrides.DEFAULT
+        assertEquals("", base.encodeCompact())
+        assertEquals(base, com.example.model.AdminPricingOverrides.decodeCompact(""))
+
+        val modified = base
+            .withTierHidden(SubscriptionPlanTier.STARTER, PricingRegion.GLOBAL_USD, hidden = true)
+            .withInrTrialToday(49)
+            .withInrPrice(SubscriptionPlanTier.TRIAL_297, BillingCycle.THREE_MONTHS, 389)
+            .withInrPrice(SubscriptionPlanTier.STANDARD, BillingCycle.ONE_YEAR, 999)
+            .withUsdTrialTodayCents(199)
+            .withUsdCentsPrice(SubscriptionPlanTier.PRO_BUNDLE, BillingCycle.ONE_YEAR, 4999)
+
+        val encoded = modified.encodeCompact()
+        val decoded = com.example.model.AdminPricingOverrides.decodeCompact(encoded)
+        assertEquals(modified, decoded)
+
+        // Skipped USD Starter does NOT hide INR Starter
+        assertFalse(decoded.isTierVisible(SubscriptionPlanTier.STARTER, PricingRegion.GLOBAL_USD, freeTrialEnabled = true))
+        assertTrue(decoded.isTierVisible(SubscriptionPlanTier.STARTER, PricingRegion.INDIA_INR, freeTrialEnabled = true))
+
+        // Dynamic INR & USD quote overrides
+        val inrTrialQuote = SubscriptionCatalog.quoteFor(
+            SubscriptionPlanTier.TRIAL_297,
+            BillingCycle.THREE_MONTHS,
+            PricingRegion.INDIA_INR,
+            decoded
+        )
+        assertEquals(49, inrTrialQuote.dueTodayInr)
+        assertEquals(389, inrTrialQuote.totalPayableInr)
+        assertEquals("₹49 आज", inrTrialQuote.displayPrimaryPrice)
+
+        val inrStdYear = SubscriptionCatalog.quoteFor(
+            SubscriptionPlanTier.STANDARD,
+            BillingCycle.ONE_YEAR,
+            PricingRegion.INDIA_INR,
+            decoded
+        )
+        assertEquals(999, inrStdYear.totalPayableInr)
+        assertEquals("₹999", inrStdYear.displayPrimaryPrice)
+
+        val usdTrial = SubscriptionCatalog.quoteFor(
+            SubscriptionPlanTier.TRIAL_297,
+            BillingCycle.THREE_MONTHS,
+            PricingRegion.GLOBAL_USD,
+            decoded
+        )
+        assertEquals(199, usdTrial.dueTodayUsdCents)
+        assertEquals("$1.99 today", usdTrial.displayPrimaryPrice)
+
+        val usdProYear = SubscriptionCatalog.quoteFor(
+            SubscriptionPlanTier.PRO_BUNDLE,
+            BillingCycle.ONE_YEAR,
+            PricingRegion.GLOBAL_USD,
+            decoded
+        )
+        assertEquals(4999, usdProYear.totalPayableUsdCents)
+        assertEquals("$49.99", usdProYear.displayPrimaryPrice)
+
+        // Resetting only USD preserves INR overrides
+        val resetUsdOnly = decoded.resetRegion(PricingRegion.GLOBAL_USD)
+        assertTrue(resetUsdOnly.isTierVisible(SubscriptionPlanTier.STARTER, PricingRegion.GLOBAL_USD, freeTrialEnabled = true))
+        assertEquals(999, SubscriptionCatalog.quoteFor(SubscriptionPlanTier.STANDARD, BillingCycle.ONE_YEAR, PricingRegion.INDIA_INR, resetUsdOnly).totalPayableInr)
+        assertEquals(5999, SubscriptionCatalog.quoteFor(SubscriptionPlanTier.PRO_BUNDLE, BillingCycle.ONE_YEAR, PricingRegion.GLOBAL_USD, resetUsdOnly).totalPayableUsdCents)
+
+        // Feature Audit Checklist matches ActiveSubscriptionState entitlements for every tier
+        val freeAudit = SubscriptionCatalog.auditChecklistFor(SubscriptionPlanTier.FREE).associateBy { it.label }
+        assertFalse(freeAudit["Watermark-Free HD Export"]!!.isUnlocked)
+        assertFalse(freeAudit["100% Ad-Free Studio"]!!.isUnlocked)
+        assertFalse(freeAudit["Bulk Create & Weekly 5-Poster Pack"]!!.isUnlocked)
+
+        val starterAudit = SubscriptionCatalog.auditChecklistFor(SubscriptionPlanTier.STARTER).associateBy { it.label }
+        assertTrue(starterAudit["Watermark-Free HD Export"]!!.isUnlocked)
+        assertFalse(starterAudit["100% Ad-Free Studio"]!!.isUnlocked)
+        assertEquals("10 Drafts", starterAudit["Saved Poster Drafts Limit"]!!.detail)
+
+        val standardAudit = SubscriptionCatalog.auditChecklistFor(SubscriptionPlanTier.STANDARD).associateBy { it.label }
+        assertTrue(standardAudit["100% Ad-Free Studio"]!!.isUnlocked)
+        assertTrue(standardAudit["Multi-Shop Brand Kit Switcher"]!!.isUnlocked)
+        assertEquals("Unlimited", standardAudit["Saved Poster Drafts Limit"]!!.detail)
+        assertFalse(standardAudit["Bulk Create & Weekly 5-Poster Pack"]!!.isUnlocked)
+
+        val proAudit = SubscriptionCatalog.auditChecklistFor(SubscriptionPlanTier.PRO_BUNDLE).associateBy { it.label }
+        assertTrue(proAudit["Bulk Create & Weekly 5-Poster Pack"]!!.isUnlocked)
+        assertTrue(proAudit["Custom 2160px Print HD Export"]!!.isUnlocked)
+
+        val trialAudit = SubscriptionCatalog.auditChecklistFor(SubscriptionPlanTier.TRIAL_297).associateBy { it.label }
+        assertTrue(trialAudit["Bulk Create & Weekly 5-Poster Pack"]!!.isUnlocked)
+        assertTrue(trialAudit["100% Ad-Free Studio"]!!.isUnlocked)
+    }
+
+    @Test
+    fun `GlobalMarketMode enforces server-controlled region for users while preserving Admin preview`() {
+        assertEquals(com.example.model.GlobalMarketMode.AUTO, com.example.model.GlobalMarketMode.fromId("auto"))
+        assertEquals(com.example.model.GlobalMarketMode.INR_ONLY, com.example.model.GlobalMarketMode.fromId("INR_ONLY"))
+        assertEquals(com.example.model.GlobalMarketMode.USD_ONLY, com.example.model.GlobalMarketMode.fromId("usd_only"))
+        assertEquals(com.example.model.GlobalMarketMode.AUTO, com.example.model.GlobalMarketMode.fromId("unknown_mode"))
+
+        val autoConfig = com.example.model.AdminGlobalConfigState(marketMode = "auto")
+        assertEquals(
+            PricingRegion.INDIA_INR,
+            autoConfig.resolveEffectivePricingRegion(
+                deviceDetected = PricingRegion.INDIA_INR,
+                adminPreviewOverride = PricingRegion.GLOBAL_USD,
+                isAdminVerified = false
+            )
+        )
+        assertEquals(
+            PricingRegion.GLOBAL_USD,
+            autoConfig.resolveEffectivePricingRegion(
+                deviceDetected = PricingRegion.GLOBAL_USD,
+                adminPreviewOverride = null,
+                isAdminVerified = false
+            )
+        )
+
+        val inrLocked = com.example.model.AdminGlobalConfigState(marketMode = "inr_only")
+        assertEquals(
+            PricingRegion.INDIA_INR,
+            inrLocked.resolveEffectivePricingRegion(
+                deviceDetected = PricingRegion.GLOBAL_USD,
+                adminPreviewOverride = PricingRegion.GLOBAL_USD,
+                isAdminVerified = false
+            )
+        )
+        // Verified Admin can still preview USD locally even when server mode is INR_ONLY
+        assertEquals(
+            PricingRegion.GLOBAL_USD,
+            inrLocked.resolveEffectivePricingRegion(
+                deviceDetected = PricingRegion.INDIA_INR,
+                adminPreviewOverride = PricingRegion.GLOBAL_USD,
+                isAdminVerified = true
+            )
+        )
+
+        val usdLocked = com.example.model.AdminGlobalConfigState(marketMode = "usd_only")
+        assertEquals(
+            PricingRegion.GLOBAL_USD,
+            usdLocked.resolveEffectivePricingRegion(
+                deviceDetected = PricingRegion.INDIA_INR,
+                adminPreviewOverride = null,
+                isAdminVerified = false
+            )
+        )
+        assertEquals(
+            PricingRegion.INDIA_INR,
+            usdLocked.resolveEffectivePricingRegion(
+                deviceDetected = PricingRegion.GLOBAL_USD,
+                adminPreviewOverride = PricingRegion.INDIA_INR,
+                isAdminVerified = true
+            )
+        )
+    }
+
+    @Test
+    fun `Dodo checkout attaches Firebase UID metadata and verifyUrl strictly requires safe HTTPS`() {
+        val url = com.example.model.MerchantUpiConfig.resolveDodoCheckoutUrl(
+            configuredValue = "trial:pdt_trl_1;starter:pdt_str_2;standard:pdt_std_3;pro:pdt_pro_4",
+            tier = SubscriptionPlanTier.PRO_BUNDLE,
+            cycle = BillingCycle.ONE_YEAR,
+            customerName = "Sudhir",
+            customerEmail = "sudhir@example.com",
+            customerUid = "uid_abc_123",
+            pricingRegion = PricingRegion.GLOBAL_USD
+        )!!
+        assertTrue(url.startsWith("https://checkout.dodopayments.com/buy/pdt_pro_4"))
+        assertTrue(url.contains("metadata_firebase_uid=uid_abc_123"))
+        assertTrue(url.contains("metadata_tier=pro_bundle"))
+        assertTrue(url.contains("metadata_cycle=1y"))
+        assertTrue(url.contains("metadata_region=USD"))
+
+        // Reject insecure http:// target links
+        assertEquals(
+            null,
+            com.example.model.MerchantUpiConfig.resolveDodoCheckoutUrl(
+                configuredValue = "http://insecure.example.com/pay",
+                tier = SubscriptionPlanTier.STARTER,
+                cycle = BillingCycle.ONE_MONTH
+            )
+        )
+
+        assertTrue(
+            com.example.model.MerchantUpiConfig.hasConfiguredTarget(
+                "pdt_12345",
+                SubscriptionPlanTier.STARTER
+            )
+        )
+        assertFalse(
+            com.example.model.MerchantUpiConfig.hasConfiguredTarget(
+                "sudhir@upi",
+                SubscriptionPlanTier.STARTER
+            )
+        )
+
+        // verifyUrl extraFlagsJson round-trip and SSRF/HTTP rejection
+        val validUrl = "https://asia-south1-utsavbhasha.cloudfunctions.net/verifyDodoPayment"
+        val updated = com.example.model.AdminGlobalConfigState()
+            .withDodoVerifyEndpointUrl(validUrl)
+        assertEquals(validUrl, updated.dodoVerifyEndpointUrl())
+        assertEquals("", updated.withDodoVerifyEndpointUrl("").dodoVerifyEndpointUrl())
+
+        assertFalse(com.example.model.AdminGlobalConfigState.isValidVerifyEndpointUrl("http://example.com/verify"))
+        assertFalse(com.example.model.AdminGlobalConfigState.isValidVerifyEndpointUrl("https://localhost/verify"))
+        assertFalse(com.example.model.AdminGlobalConfigState.isValidVerifyEndpointUrl("https://127.0.0.1/verify"))
+        assertFalse(com.example.model.AdminGlobalConfigState.isValidVerifyEndpointUrl("https://169.254.169.254/latest"))
+        assertFalse(com.example.model.AdminGlobalConfigState.isValidVerifyEndpointUrl("https://user:pass@example.com/v"))
+    }
+
+    @Test
+    fun `AdControlConfig persists alongside verifyUrl and enforces per-plan ads and free-screen timers`() {
+        val baseAd = com.example.model.AdControlConfig(
+            masterAdsEnabled = true,
+            activeAdType = com.example.model.AdPlacementType.PROMO_STRIP,
+            bannerUnitId = "ca-app-pub-123/456",
+            fullScreenUnitId = "ca-app-pub-123/789",
+            customAdHeadline = "दीपावली स्पेशल ऑफ़र",
+            customAdSubtitle = "सीमित समय के लिए",
+            customAdCtaLabel = "देखें",
+            customAdTargetUrl = "https://example.com/offer",
+            initialFreeScreenSeconds = 45,
+            adDisplayDurationSeconds = 20,
+            adCooldownFreeScreenSeconds = 120,
+            fullScreenCloseDelaySeconds = 4
+        )
+            .withPlanAdToggled(SubscriptionPlanTier.FREE, com.example.model.AdPlacementType.INTERSTITIAL_NOTICE, true)
+            .withPlanAdToggled(SubscriptionPlanTier.STANDARD, com.example.model.AdPlacementType.BANNER, true)
+
+        val verifyUrl = "https://asia-south1-utsavbhasha.cloudfunctions.net/verifyDodoPayment"
+        val global = com.example.model.AdminGlobalConfigState()
+            .withDodoVerifyEndpointUrl(verifyUrl)
+            .withAdControl(baseAd)
+
+        // verifyUrl and adCfg coexist cleanly inside extraFlagsJson without overwriting each other
+        assertEquals(verifyUrl, global.dodoVerifyEndpointUrl())
+        assertTrue(global.extraFlagsJson.length < 2000)
+
+        val decoded = global.parsedAdControl()
+        assertEquals(baseAd.customAdHeadline, decoded.customAdHeadline)
+        assertEquals(baseAd.activeAdType, decoded.activeAdType)
+        assertEquals(45, decoded.initialFreeScreenSeconds)
+        assertEquals(20, decoded.adDisplayDurationSeconds)
+        assertEquals(120, decoded.adCooldownFreeScreenSeconds)
+        assertEquals(4, decoded.fullScreenCloseDelaySeconds)
+        assertTrue(decoded.isAdAllowedForTier(SubscriptionPlanTier.FREE, com.example.model.AdPlacementType.INTERSTITIAL_NOTICE))
+        assertTrue(decoded.isAdAllowedForTier(SubscriptionPlanTier.STANDARD, com.example.model.AdPlacementType.BANNER))
+        assertFalse(decoded.isAdAllowedForTier(SubscriptionPlanTier.PRO_BUNDLE, com.example.model.AdPlacementType.BANNER))
+
+        // Invalid custom ad URL rejected
+        assertFalse(com.example.model.AdControlConfig.isValidHttpsAdUrl("http://insecure.example.com"))
+        assertFalse(com.example.model.AdControlConfig.isValidHttpsAdUrl("javascript:alert(1)"))
+
+        // 1. Initial Free Screen grace window hides all ads
+        val graceState = com.example.model.evaluateAdRuntimeState(
+            config = decoded,
+            userTier = SubscriptionPlanTier.FREE,
+            sessionElapsedSeconds = 20
+        )
+        assertTrue(graceState.isInFreeScreenGrace)
+        assertFalse(graceState.shouldShowBanner)
+        assertFalse(graceState.shouldShowFullScreenBreak)
+        assertEquals(25, graceState.remainingFreeScreenSeconds)
+
+        // 2. After initial free screen ends, Free user sees Promo Strip + Full-Screen Break
+        val activeState = com.example.model.evaluateAdRuntimeState(
+            config = decoded,
+            userTier = SubscriptionPlanTier.FREE,
+            sessionElapsedSeconds = 50,
+            lastFullScreenClosedAtSec = null
+        )
+        assertFalse(activeState.isInFreeScreenGrace)
+        assertTrue(activeState.shouldShowBanner)
+        assertTrue(activeState.shouldShowFullScreenBreak)
+        assertEquals(com.example.model.AdPlacementType.INTERSTITIAL_NOTICE, activeState.activePlacementToShow)
+
+        // 3. During post-ad cooldown, user gets full free window from full-screen breaks
+        val cooldownState = com.example.model.evaluateAdRuntimeState(
+            config = decoded,
+            userTier = SubscriptionPlanTier.FREE,
+            sessionElapsedSeconds = 100,
+            lastFullScreenClosedAtSec = 50
+        )
+        assertFalse(cooldownState.shouldShowFullScreenBreak)
+        assertEquals(70, cooldownState.nextAdInSeconds)
+
+        // 4. Pro Ultimate stays 100% Ad-Free
+        val proState = com.example.model.evaluateAdRuntimeState(
+            config = decoded,
+            userTier = SubscriptionPlanTier.PRO_BUNDLE,
+            sessionElapsedSeconds = 500
+        )
+        assertFalse(proState.shouldShowBanner)
+        assertFalse(proState.shouldShowFullScreenBreak)
+    }
+
+    @Test
+    fun `AdMob defaults give Free all 4 formats, Starter banner only, Test-vs-Live IDs, and Rewarded Ad-Free pass`() {
+        val defaults = com.example.model.AdControlConfig.DEFAULT
+        // Safe Test Mode by default
+        assertTrue(defaults.adMobTestMode)
+        assertEquals(com.example.model.AdControlConfig.TEST_BANNER_UNIT_ID, defaults.effectiveBannerUnitId())
+        assertEquals(com.example.model.AdControlConfig.TEST_INTERSTITIAL_UNIT_ID, defaults.effectiveInterstitialUnitId())
+        assertEquals(com.example.model.AdControlConfig.TEST_REWARDED_UNIT_ID, defaults.effectiveRewardedUnitId())
+        assertEquals(com.example.model.AdControlConfig.TEST_NATIVE_UNIT_ID, defaults.effectiveNativeUnitId())
+
+        // Plan matrix defaults: Free gets all 4, Starter gets Banner ONLY, Paid plans stay 100% Ad-Free
+        val freeAds = defaults.allowedAdsFor(SubscriptionPlanTier.FREE)
+        assertEquals(4, freeAds.size)
+        assertTrue(com.example.model.AdPlacementType.INTERSTITIAL_NOTICE in freeAds)
+        assertTrue(com.example.model.AdPlacementType.REWARDED_CARD in freeAds)
+        assertEquals(setOf(com.example.model.AdPlacementType.BANNER), defaults.allowedAdsFor(SubscriptionPlanTier.STARTER))
+        assertTrue(defaults.allowedAdsFor(SubscriptionPlanTier.TRIAL_297).isEmpty())
+        assertTrue(defaults.allowedAdsFor(SubscriptionPlanTier.STANDARD).isEmpty())
+        assertTrue(defaults.allowedAdsFor(SubscriptionPlanTier.PRO_BUNDLE).isEmpty())
+
+        // Starter strictly gets banner only even after cooldown
+        val starterState = com.example.model.evaluateAdRuntimeState(
+            config = defaults,
+            userTier = SubscriptionPlanTier.STARTER,
+            sessionElapsedSeconds = 500
+        )
+        assertTrue(starterState.shouldShowBanner)
+        assertFalse(starterState.shouldShowFullScreenBreak)
+        assertFalse(starterState.shouldShowRewardedOption)
+        assertFalse(starterState.shouldShowNativeCard)
+
+        // Active Rewarded Ad-Free pass pauses all ads for Free user
+        val passState = com.example.model.evaluateAdRuntimeState(
+            config = defaults,
+            userTier = SubscriptionPlanTier.FREE,
+            sessionElapsedSeconds = 500,
+            rewardAdFreeRemainingSeconds = 600
+        )
+        assertTrue(passState.isRewardPassActive)
+        assertFalse(passState.shouldShowBanner)
+        assertFalse(passState.shouldShowFullScreenBreak)
+        assertFalse(passState.shouldShowNativeCard)
+        assertFalse(passState.shouldShowRewardedOption)
+        assertEquals(600, passState.remainingFreeScreenSeconds)
+
+        // Live Mode serialization & validation alongside verifyUrl
+        val liveCfg = com.example.model.AdControlConfig(
+            adMobTestMode = false,
+            bannerUnitId = "ca-app-pub-1234567890123456/1111111111",
+            fullScreenUnitId = "ca-app-pub-1234567890123456/2222222222",
+            rewardedUnitId = "ca-app-pub-1234567890123456/3333333333",
+            nativeUnitId = "ca-app-pub-1234567890123456/4444444444",
+            rewardAdFreeMinutes = 20
+        )
+        val global = com.example.model.AdminGlobalConfigState()
+            .withDodoVerifyEndpointUrl("https://asia-south1-utsavbhasha.cloudfunctions.net/verifyDodoPayment")
+            .withAdControl(liveCfg)
+        assertTrue(global.extraFlagsJson.length < 2000)
+
+        val decoded = global.parsedAdControl()
+        assertFalse(decoded.adMobTestMode)
+        assertEquals(20, decoded.rewardAdFreeMinutes)
+        assertEquals("ca-app-pub-1234567890123456/1111111111", decoded.effectiveBannerUnitId())
+        assertEquals("ca-app-pub-1234567890123456/2222222222", decoded.effectiveInterstitialUnitId())
+        assertEquals("ca-app-pub-1234567890123456/3333333333", decoded.effectiveRewardedUnitId())
+        assertEquals("ca-app-pub-1234567890123456/4444444444", decoded.effectiveNativeUnitId())
+
+        assertFalse(com.example.model.AdControlConfig.isValidAdMobUnitId("not-an-ad-id"))
+        assertTrue(com.example.model.AdControlConfig.isValidAdMobUnitId(""))
+    }
+}

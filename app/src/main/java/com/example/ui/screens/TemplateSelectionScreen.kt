@@ -127,6 +127,7 @@ fun TemplateSelectionScreen(
     onOpenDraftInEditor: (PosterDraft) -> Unit = {},
     onShareReferralForPro: () -> Unit = {},
     onTestTwoDayFestivalAlert: () -> Unit = {},
+    inlineAdSlot: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val strings = selectedLanguage.uiStrings()
@@ -145,6 +146,11 @@ fun TemplateSelectionScreen(
             .fillMaxSize()
             .testTag("template_selection_grid")
     ) {
+        if (inlineAdSlot != null) {
+            item(key = "inline_ad_slot", span = { GridItemSpan(columns) }) {
+                inlineAdSlot()
+            }
+        }
         if (announcementBannerText.isNotBlank()) {
             item(span = { GridItemSpan(columns) }) {
                 Surface(

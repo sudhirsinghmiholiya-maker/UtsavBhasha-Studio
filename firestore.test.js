@@ -40,6 +40,28 @@ function validUserAccountPayload(uid) {
   };
 }
 
+function validFreeUserAccountPayload(uid) {
+  const now = new Date(Date.now() - 2000);
+  return {
+    userId: uid,
+    displayName: "Sudhir Singh",
+    email: "alice@example.com",
+    phoneNumber: "+91 9876543210",
+    shopName: "Utsav Sweets",
+    address: "Jaipur, Rajasthan",
+    preferredLanguage: "hi",
+    activeTierId: "free",
+    billingCycleId: "3m",
+    periodEndMillis: 0,
+    renewalTierId: "free",
+    renewalAmountInr: 0,
+    mandateActive: false,
+    mandateReference: "",
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
 function validBrandProfilePayload(uid) {
   const now = new Date(Date.now() - 2000);
   return {
@@ -144,18 +166,27 @@ test("Unauthenticated users cannot read or write any collection", async () => {
   );
 });
 
-test("Owner can create and partially update their private UserAccount; cross-user and ghost fields fail", async () => {
+test("Owner starts on Free and can only update profile fields; entitlement spoofing & verifiedPayments writes fail", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
 
-  await assertSucceeds(
+  // Regular user CANNOT self-assign paid tier on account creation
+  await assertFails(
     aliceDb
       .collection("users")
       .doc(ALICE_UID)
       .set(validUserAccountPayload(ALICE_UID))
   );
 
-  // Partial update preserving userId and createdAt
+  // Regular user CAN create initial Free account
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .set(validFreeUserAccountPayload(ALICE_UID))
+  );
+
+  // Partial profile update preserving userId and createdAt
   await assertSucceeds(
     aliceDb
       .collection("users")
@@ -165,6 +196,45 @@ test("Owner can create and partially update their private UserAccount; cross-use
         shopName: "Maharaja Sweets",
         updatedAt: new Date(Date.now() - 1000),
       })
+  );
+
+  // Regular user CANNOT spoof a paid subscription upgrade
+  await assertFails(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .update({
+        activeTierId: "pro_bundle",
+        periodEndMillis: Date.now() + 365 * 86400000,
+        updatedAt: new Date(Date.now() - 1000),
+      })
+  );
+
+  // Regular user CANNOT write fake verifiedPayments record
+  await assertFails(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("verifiedPayments")
+      .doc("fake_pay_1")
+      .set({ eventId: "fake_pay_1", status: "succeeded" })
+  );
+
+  // Server Admin SDK can write verifiedPayments; owner can read own receipt
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await context
+      .firestore()
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("verifiedPayments")
+      .doc("evt_real_1")
+      .set({ eventId: "evt_real_1", paymentId: "pay_real_1", status: "succeeded" });
+  });
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("verifiedPayments").doc("evt_real_1").get()
+  );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("verifiedPayments").doc("evt_real_1").get()
   );
 
   // Shadow update with ghost field fails
@@ -344,6 +414,51 @@ test("Admin Panel rules: only verified Admin Gmail can write app_config/global a
     adminDb.collection("app_config").doc("global").update({
       announcementBannerText: "X".repeat(300),
       updatedByEmail: ADMIN_EMAIL,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // 6. Dual-market mode & future-proof flag fields work once-and-for-all for Admin
+  for (const mode of ["auto", "inr_only", "usd_only"]) {
+    await assertSucceeds(
+      adminDb.collection("app_config").doc("global").update({
+        marketMode: mode,
+        merchantUpiId: "trial:pdt_in_1;starter:pdt_in_2;".padEnd(300, "x"),
+        dodoUsdPaymentId: "trial:pdt_us_1;starter:pdt_us_2;".padEnd(300, "y"),
+        planPricingJson: "hide=usd:starter;inr:std:1y=999",
+        extraFlagsJson: '{"futurePromoEnabled":true}',
+        updatedByEmail: ADMIN_EMAIL,
+        updatedAt: new Date(Date.now() - 1000),
+      })
+    );
+  }
+
+  // Reject invalid marketMode & oversized dual-market/flag payloads
+  await assertFails(
+    adminDb.collection("app_config").doc("global").update({
+      marketMode: "eur_only",
+      updatedByEmail: ADMIN_EMAIL,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(
+    adminDb.collection("app_config").doc("global").update({
+      dodoUsdPaymentId: "Z".repeat(301),
+      updatedByEmail: ADMIN_EMAIL,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(
+    adminDb.collection("app_config").doc("global").update({
+      extraFlagsJson: "F".repeat(2001),
+      updatedByEmail: ADMIN_EMAIL,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(
+    otherUserDb.collection("app_config").doc("global").update({
+      marketMode: "inr_only",
+      updatedByEmail: "otheruser@gmail.com",
       updatedAt: new Date(Date.now() - 1000),
     })
   );

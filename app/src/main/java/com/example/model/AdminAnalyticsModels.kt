@@ -9,6 +9,33 @@ object AdminAccessPolicy {
     }
 }
 
+enum class GlobalMarketMode(
+    val id: String,
+    val label: String,
+    val shortLabel: String
+) {
+    AUTO(
+        id = "auto",
+        label = "Auto-Detect (India/Value → INR, Strong → USD)",
+        shortLabel = "Auto-Detect"
+    ),
+    INR_ONLY(
+        id = "inr_only",
+        label = "Manual INR Only (सभी यूज़र्स को ₹ INR)",
+        shortLabel = "INR Only"
+    ),
+    USD_ONLY(
+        id = "usd_only",
+        label = "Manual USD Only (सभी यूज़र्स को $ USD)",
+        shortLabel = "USD Only"
+    );
+
+    companion object {
+        fun fromId(id: String?): GlobalMarketMode =
+            entries.firstOrNull { it.id.equals(id?.trim(), ignoreCase = true) } ?: AUTO
+    }
+}
+
 data class AdminGlobalConfigState(
     val bannerAdsEnabled: Boolean = true,
     val aiGeneratorEnabled: Boolean = true,
@@ -16,10 +43,120 @@ data class AdminGlobalConfigState(
     val maintenanceBannerEnabled: Boolean = false,
     val announcementBannerText: String = "",
     val merchantUpiId: String = "",
+    val dodoUsdPaymentId: String = "",
+    val planPricingJson: String = "",
+    val marketMode: String = GlobalMarketMode.AUTO.id,
+    val extraFlagsJson: String = "",
     val updatedByEmail: String = "",
     val updatedAtMillis: Long = 0L,
     val hasRemoteDoc: Boolean = false
-)
+) {
+    fun parsedPricingOverrides(): AdminPricingOverrides =
+        AdminPricingOverrides.decodeCompact(planPricingJson)
+
+    fun resolvedMarketMode(): GlobalMarketMode =
+        GlobalMarketMode.fromId(marketMode)
+
+    fun resolveEffectivePricingRegion(
+        deviceDetected: PricingRegion,
+        adminPreviewOverride: PricingRegion?,
+        isAdminVerified: Boolean
+    ): PricingRegion {
+        if (isAdminVerified && adminPreviewOverride != null) {
+            return adminPreviewOverride
+        }
+        return when (resolvedMarketMode()) {
+            GlobalMarketMode.INR_ONLY -> PricingRegion.INDIA_INR
+            GlobalMarketMode.USD_ONLY -> PricingRegion.GLOBAL_USD
+            GlobalMarketMode.AUTO -> deviceDetected
+        }
+    }
+
+    fun dodoVerifyEndpointUrl(): String {
+        val raw = parseFlatStringJson(extraFlagsJson)["verifyUrl"].orEmpty().trim()
+        return if (isValidVerifyEndpointUrl(raw)) raw else ""
+    }
+
+    fun withDodoVerifyEndpointUrl(url: String): AdminGlobalConfigState {
+        val trimmed = url.trim()
+        val map = parseFlatStringJson(extraFlagsJson).toMutableMap()
+        if (trimmed.isBlank()) {
+            map.remove("verifyUrl")
+        } else {
+            map["verifyUrl"] = trimmed
+        }
+        return copy(extraFlagsJson = encodeFlatStringJson(map).take(2000))
+    }
+
+    fun parsedAdControl(): AdControlConfig {
+        val raw = parseFlatStringJson(extraFlagsJson)["adCfg"]
+        val parsed = AdControlConfig.decodeCompact(raw)
+        return parsed.copy(masterAdsEnabled = bannerAdsEnabled && parsed.masterAdsEnabled)
+    }
+
+    fun withAdControl(adConfig: AdControlConfig): AdminGlobalConfigState {
+        val sanitized = adConfig.sanitized()
+        val encoded = sanitized.encodeCompact()
+        val map = parseFlatStringJson(extraFlagsJson).toMutableMap()
+        if (encoded.isBlank()) {
+            map.remove("adCfg")
+        } else {
+            map["adCfg"] = encoded
+        }
+        return copy(
+            bannerAdsEnabled = sanitized.masterAdsEnabled,
+            extraFlagsJson = encodeFlatStringJson(map).take(2000)
+        )
+    }
+
+    companion object {
+        fun isValidVerifyEndpointUrl(raw: String): Boolean {
+            val trimmed = raw.trim()
+            if (trimmed.isBlank()) return false
+            if (!trimmed.startsWith("https://", ignoreCase = true)) return false
+            if (trimmed.any { it.isWhitespace() }) return false
+            val withoutScheme = trimmed.substringAfter("://")
+            val hostPart = withoutScheme.substringBefore('/').substringBefore('?').substringBefore('#')
+            if (hostPart.isBlank() || hostPart.contains('@')) return false
+            val hostLower = hostPart.substringBefore(':').lowercase()
+            if (hostLower == "localhost" ||
+                hostLower == "127.0.0.1" ||
+                hostLower == "0.0.0.0" ||
+                hostLower.startsWith("10.") ||
+                hostLower.startsWith("192.168.") ||
+                hostLower.startsWith("169.254.") ||
+                hostLower.endsWith(".local")
+            ) {
+                return false
+            }
+            return hostLower.contains('.')
+        }
+
+        private fun parseFlatStringJson(raw: String): Map<String, String> {
+            val trimmed = raw.trim()
+            if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return emptyMap()
+            val result = linkedMapOf<String, String>()
+            val regex = Regex(""""([a-zA-Z0-9_]+)"\s*:\s*"((?:\\.|[^"\\])*)"""")
+            regex.findAll(trimmed).forEach { match ->
+                val key = match.groupValues[1]
+                val value = match.groupValues[2]
+                    .replace("\\\"", "\"")
+                    .replace("\\\\", "\\")
+                result[key] = value
+            }
+            return result
+        }
+
+        private fun encodeFlatStringJson(map: Map<String, String>): String {
+            if (map.isEmpty()) return ""
+            return map.entries.joinToString(prefix = "{", postfix = "}", separator = ",") { (k, v) ->
+                val safeKey = k.replace(Regex("[^a-zA-Z0-9_]"), "")
+                val safeVal = v.replace("\\", "\\\\").replace("\"", "\\\"")
+                "\"$safeKey\":\"$safeVal\""
+            }
+        }
+    }
+}
 
 data class AdminLiveAnalyticsState(
     val isLoading: Boolean = false,

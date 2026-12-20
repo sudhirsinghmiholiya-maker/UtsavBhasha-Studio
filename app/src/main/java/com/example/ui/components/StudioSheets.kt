@@ -38,7 +38,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.ActiveSubscriptionState
+import com.example.model.AdminPricingOverrides
 import com.example.model.BillingCycle
+import com.example.model.GlobalMarketMode
 import com.example.model.PricingRegion
 import com.example.model.StudioLanguage
 import com.example.model.SubscriptionPlanTier
@@ -242,9 +244,11 @@ fun ProUnlockSheet(
     selectedBillingCycle: BillingCycle,
     selectedPricingRegion: PricingRegion? = null,
     freeTrialEnabled: Boolean = true,
+    globalMarketMode: GlobalMarketMode = GlobalMarketMode.AUTO,
+    pricingOverrides: AdminPricingOverrides = AdminPricingOverrides.DEFAULT,
     isAdminVerified: Boolean = false,
     onSelectBillingCycle: (BillingCycle) -> Unit,
-    onSelectPricingRegion: (PricingRegion) -> Unit = {},
+    onSelectPricingRegion: (PricingRegion?) -> Unit = {},
     onActivatePlan: (SubscriptionPlanTier, BillingCycle, PricingRegion) -> Unit,
     onDemoSwitchPlan: (SubscriptionPlanTier, BillingCycle) -> Unit,
     onShowMessage: (String) -> Unit,
@@ -252,8 +256,17 @@ fun ProUnlockSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = androidx.compose.ui.platform.LocalContext.current
-    val resolvedRegion = selectedPricingRegion ?: remember(context, selectedLanguage) {
+    val deviceDetectedRegion = remember(context, selectedLanguage) {
         detectDevicePricingRegion(context, selectedLanguage)
+    }
+    val resolvedRegion = if (isAdminVerified && selectedPricingRegion != null) {
+        selectedPricingRegion
+    } else {
+        when (globalMarketMode) {
+            GlobalMarketMode.INR_ONLY -> PricingRegion.INDIA_INR
+            GlobalMarketMode.USD_ONLY -> PricingRegion.GLOBAL_USD
+            GlobalMarketMode.AUTO -> deviceDetectedRegion
+        }
     }
 
     ModalBottomSheet(
@@ -312,13 +325,22 @@ fun ProUnlockSheet(
                 onShowMessage = onShowMessage
             )
 
+            if (isAdminVerified) {
+                AdminMarketPreviewStrip(
+                    selectedOverride = selectedPricingRegion,
+                    effectiveRegion = resolvedRegion,
+                    onSelectRegion = onSelectPricingRegion
+                )
+            }
+
             MultiTierPricingSection(
                 activeSubscription = activeSubscription,
                 selectedBillingCycle = selectedBillingCycle,
                 selectedLanguage = selectedLanguage,
                 selectedPricingRegion = resolvedRegion,
                 freeTrialEnabled = freeTrialEnabled,
-                onSelectPricingRegion = onSelectPricingRegion,
+                pricingOverrides = pricingOverrides,
+                onSelectPricingRegion = { onSelectPricingRegion(it) },
                 onSelectBillingCycle = onSelectBillingCycle,
                 onActivatePlanImmediate = { tier, cycle, region ->
                     onActivatePlan(tier, cycle, region)
@@ -329,6 +351,7 @@ fun ProUnlockSheet(
                 DemoPlanSwitcherCard(
                     activeSubscription = activeSubscription,
                     selectedBillingCycle = selectedBillingCycle,
+                    pricingRegion = resolvedRegion,
                     onDemoSwitchPlan = onDemoSwitchPlan
                 )
             }

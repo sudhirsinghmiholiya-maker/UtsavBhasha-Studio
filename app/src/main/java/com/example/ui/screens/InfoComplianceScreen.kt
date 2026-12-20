@@ -98,13 +98,15 @@ fun InfoComplianceScreen(
     isEmailPasswordUser: Boolean = false,
     isAdminVerified: Boolean = false,
     freeTrialEnabled: Boolean = true,
+    globalMarketMode: com.example.model.GlobalMarketMode = com.example.model.GlobalMarketMode.AUTO,
+    pricingOverrides: com.example.model.AdminPricingOverrides = com.example.model.AdminPricingOverrides.DEFAULT,
     cloudSyncError: String? = null,
     onSaveCloudProfile: (displayName: String, phoneNumber: String, shopName: String, address: String) -> Unit = { _, _, _, _ -> },
     onSignInClick: () -> Unit = {},
     onSignOut: () -> Unit = {},
     onOpenAdminPanel: () -> Unit = {},
     onSelectBillingCycle: (BillingCycle) -> Unit,
-    onSelectPricingRegion: (PricingRegion) -> Unit = {},
+    onSelectPricingRegion: (PricingRegion?) -> Unit = {},
     onActivatePlanImmediate: (SubscriptionPlanTier, BillingCycle, PricingRegion) -> Unit,
     onDemoSwitchPlan: (SubscriptionPlanTier, BillingCycle) -> Unit,
     onToggleWelcomeSound: (Boolean) -> Unit = {},
@@ -121,8 +123,17 @@ fun InfoComplianceScreen(
 ) {
     val strings = selectedLanguage.uiStrings()
     val context = LocalContext.current
-    val detectedRegion = selectedPricingRegion ?: remember(context, selectedLanguage) {
+    val deviceDetectedRegion = remember(context, selectedLanguage) {
         detectDevicePricingRegion(context, selectedLanguage)
+    }
+    val detectedRegion = if (isAdminVerified && selectedPricingRegion != null) {
+        selectedPricingRegion
+    } else {
+        when (globalMarketMode) {
+            com.example.model.GlobalMarketMode.INR_ONLY -> PricingRegion.INDIA_INR
+            com.example.model.GlobalMarketMode.USD_ONLY -> PricingRegion.GLOBAL_USD
+            com.example.model.GlobalMarketMode.AUTO -> deviceDetectedRegion
+        }
     }
 
     var nameInput by remember(accountDisplayName) { mutableStateOf(accountDisplayName) }
@@ -376,6 +387,14 @@ fun InfoComplianceScreen(
             onShowMessage = onShowMessage
         )
 
+        if (isAdminVerified) {
+            com.example.ui.components.AdminMarketPreviewStrip(
+                selectedOverride = selectedPricingRegion,
+                effectiveRegion = detectedRegion,
+                onSelectRegion = onSelectPricingRegion
+            )
+        }
+
         // 2. Duration Switcher + Auto-Detected Single Market Pricing + Super-App Comparison
         MultiTierPricingSection(
             activeSubscription = activeSubscription,
@@ -383,7 +402,8 @@ fun InfoComplianceScreen(
             selectedLanguage = selectedLanguage,
             selectedPricingRegion = detectedRegion,
             freeTrialEnabled = freeTrialEnabled,
-            onSelectPricingRegion = onSelectPricingRegion,
+            pricingOverrides = pricingOverrides,
+            onSelectPricingRegion = { onSelectPricingRegion(it) },
             onSelectBillingCycle = onSelectBillingCycle,
             onActivatePlanImmediate = onActivatePlanImmediate
         )

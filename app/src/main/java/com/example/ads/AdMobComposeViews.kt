@@ -57,7 +57,6 @@ import com.example.model.PricingRegion
 import com.example.ui.components.StudioBannerAd
 import com.google.android.gms.ads.AdListener
 import com.google.android.gms.ads.AdLoader
-import com.google.android.gms.ads.AdRequest
 import com.google.android.gms.ads.AdSize
 import com.google.android.gms.ads.AdView
 import com.google.android.gms.ads.LoadAdError
@@ -125,7 +124,7 @@ fun AdMobAdaptiveBannerSlot(
                     }
                 }
                 runCatching {
-                    loadAd(AdRequest.Builder().build())
+                    loadAd(AdMobRuntimeManager.buildAdRequest(adConfig))
                 }.onFailure {
                     adFailed = true
                 }
@@ -148,14 +147,15 @@ fun AdMobAdaptiveBannerSlot(
         }
 
         if (adFailed || !adLoaded) {
-            // Keep layout clean & graceful with StudioBannerAd while loading or when offline/no-fill
-            StudioBannerAd(
-                onOpenPro = onOpenPro,
-                isStarterPlan = isStarterPlan,
-                pricingRegion = pricingRegion,
-                adConfig = adConfig,
-                activePlacement = activePlacement
-            )
+            if (adConfig.houseAdFallbackEnabled) {
+                StudioBannerAd(
+                    onOpenPro = onOpenPro,
+                    isStarterPlan = isStarterPlan,
+                    pricingRegion = pricingRegion,
+                    adConfig = adConfig,
+                    activePlacement = activePlacement
+                )
+            }
         } else {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.96f),
@@ -209,7 +209,7 @@ fun AdMobNativeAdCard(
                 }
                 .withNativeAdOptions(NativeAdOptions.Builder().build())
                 .build()
-            loader.loadAd(AdRequest.Builder().build())
+            loader.loadAd(AdMobRuntimeManager.buildAdRequest(adConfig))
         }
     }
 
@@ -349,7 +349,7 @@ fun AdMobNativeAdCard(
                 activePlacement = AdPlacementType.PROMO_STRIP
             )
         }
-    } else {
+    } else if (adConfig.houseAdFallbackEnabled) {
         // Subtle compact sponsored upgrade card while waiting for native fill
         Surface(
             shape = RoundedCornerShape(14.dp),

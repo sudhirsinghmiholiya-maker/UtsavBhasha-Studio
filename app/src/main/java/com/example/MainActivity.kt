@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.GridView
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Brush
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Info
@@ -127,16 +129,22 @@ import com.example.ui.screens.BrandKitScreen
 import com.example.ui.screens.EditorScreen
 import com.example.ui.screens.InfoComplianceScreen
 import com.example.ui.screens.TemplateSelectionScreen
+import com.example.data.StudioPreferencesRepository
+import com.example.model.ExportImageFormat
+import com.example.ui.AiDesignerViewModel
+import com.example.ui.screens.AiDesignerScreen
 import com.example.ui.theme.UtsavBhashaTheme
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 
 private const val ROUTE_TEMPLATES = "templates"
+private const val ROUTE_AI_DESIGNER = "ai_designer"
 private const val ROUTE_STUDIO = "studio"
 private const val ROUTE_BRAND_KIT = "brand_kit"
 private const val ROUTE_INFO = "info"
 private const val ROUTE_ADMIN = "admin_panel"
+private const val ROUTE_PRINT_HUB = "print_hub"
 
 private data class StudioDestination(
     val route: String,
@@ -386,18 +394,30 @@ fun UtsavBhashaApp(
     val isStarterBannerMode = activeSub.activeTier == SubscriptionPlanTier.STARTER &&
         activeSub.isProAccessActive()
     val globalConfig = state.globalAppConfig
+    val appOperatingMode = remember(globalConfig.extraFlagsJson, globalConfig.maintenanceBannerEnabled) {
+        globalConfig.resolvedAppOperatingMode()
+    }
+    val isPromoFreeAll = appOperatingMode == com.example.model.GlobalAppOperatingMode.PROMO_FREE_ALL
+    val isMaintenanceMode = appOperatingMode == com.example.model.GlobalAppOperatingMode.MAINTENANCE
     val pricingOverrides = remember(globalConfig.planPricingJson) {
         globalConfig.parsedPricingOverrides()
     }
     val adConfig = remember(globalConfig.extraFlagsJson, globalConfig.bannerAdsEnabled) {
         globalConfig.parsedAdControl()
     }
-    val effectiveAdTier = if (activeSub.isProAccessActive()) activeSub.activeTier else SubscriptionPlanTier.FREE
+    val effectiveAdTier = when {
+        isPromoFreeAll -> SubscriptionPlanTier.PRO_BUNDLE
+        activeSub.isProAccessActive() -> activeSub.activeTier
+        else -> SubscriptionPlanTier.FREE
+    }
     val tierAllowedAds = adConfig.allowedAdsFor(effectiveAdTier)
     val tierHasAnyAdsAllowed = adConfig.masterAdsEnabled && tierAllowedAds.isNotEmpty()
     val isRewardedReady by AdMobRuntimeManager.isRewardedReady.collectAsStateWithLifecycle()
+    val isAppOpenReady by AdMobRuntimeManager.isAppOpenReady.collectAsStateWithLifecycle()
     var sessionElapsedSeconds by remember { mutableStateOf(0) }
     var lastFullScreenClosedAtSec by remember { mutableStateOf<Int?>(null) }
+    var interstitialsShownThisSession by remember { mutableStateOf(0) }
+    var hasTriedAppOpenThisSession by rememberSaveable { mutableStateOf(false) }
     var rewardAdFreeUntilMillis by rememberSaveable { mutableStateOf(0L) }
     var nowEpochMillis by remember { mutableStateOf(System.currentTimeMillis()) }
     var showTimedFullScreenAd by remember { mutableStateOf(false) }
@@ -415,26 +435,59 @@ fun UtsavBhashaApp(
         }
     }
 
-    // Initialize & preload AdMob ONLY for ad-eligible tiers (Paid Ad-Free tiers send zero requests)
+    // Initialize & preload AdMob ONLY for ad-eligible tiers (Paid Ad-Free / Promo tiers send zero requests)
     LaunchedEffect(
         tierHasAnyAdsAllowed,
         adConfig.adMobTestMode,
         adConfig.fullScreenUnitId,
         adConfig.rewardedUnitId,
+        adConfig.appOpenEnabled,
+        adConfig.appOpenUnitId,
+        adConfig.maxAdContentRating,
+        adConfig.childDirectedTreatment,
+        adConfig.nonPersonalizedAdsOnly,
+        adConfig.testDeviceHashIds,
         tierAllowedAds,
         currentRoute
     ) {
-        if (!tierHasAnyAdsAllowed || currentRoute == ROUTE_ADMIN) return@LaunchedEffect
+        if (!tierHasAnyAdsAllowed || currentRoute == ROUTE_ADMIN) {
+            AdMobRuntimeManager.clearInterstitial()
+            AdMobRuntimeManager.clearRewarded()
+            AdMobRuntimeManager.clearAppOpen()
+            return@LaunchedEffect
+        }
         AdMobRuntimeManager.initialize(context)
+        AdMobRuntimeManager.applyRequestConfiguration(adConfig)
         if (com.example.model.AdPlacementType.INTERSTITIAL_NOTICE in tierAllowedAds) {
-            AdMobRuntimeManager.preloadInterstitial(context, adConfig.effectiveInterstitialUnitId())
+            AdMobRuntimeManager.preloadInterstitial(context, adConfig.effectiveInterstitialUnitId(), adConfig)
         } else {
             AdMobRuntimeManager.clearInterstitial()
         }
         if (com.example.model.AdPlacementType.REWARDED_CARD in tierAllowedAds) {
-            AdMobRuntimeManager.preloadRewarded(context, adConfig.effectiveRewardedUnitId())
+            AdMobRuntimeManager.preloadRewarded(context, adConfig.effectiveRewardedUnitId(), adConfig)
         } else {
             AdMobRuntimeManager.clearRewarded()
+        }
+        if (adConfig.appOpenEnabled && effectiveAdTier == SubscriptionPlanTier.FREE) {
+            AdMobRuntimeManager.preloadAppOpen(context, adConfig.effectiveAppOpenUnitId(), adConfig)
+        } else {
+            AdMobRuntimeManager.clearAppOpen()
+        }
+    }
+
+    LaunchedEffect(isAppOpenReady, adConfig.appOpenEnabled, effectiveAdTier, currentRoute) {
+        if (isAppOpenReady &&
+            adConfig.appOpenEnabled &&
+            effectiveAdTier == SubscriptionPlanTier.FREE &&
+            !hasTriedAppOpenThisSession &&
+            currentRoute != ROUTE_ADMIN &&
+            tierHasAnyAdsAllowed
+        ) {
+            hasTriedAppOpenThisSession = true
+            AdMobRuntimeManager.showAppOpenIfEligible(
+                activity = AdMobRuntimeManager.findActivity(context),
+                cooldownMinutes = adConfig.appOpenCooldownMinutes
+            )
         }
     }
 
@@ -443,26 +496,29 @@ fun UtsavBhashaApp(
         effectiveAdTier,
         sessionElapsedSeconds,
         lastFullScreenClosedAtSec,
-        rewardAdFreeRemainingSeconds
+        rewardAdFreeRemainingSeconds,
+        interstitialsShownThisSession
     ) {
         com.example.model.evaluateAdRuntimeState(
             config = adConfig,
             userTier = effectiveAdTier,
             sessionElapsedSeconds = sessionElapsedSeconds,
             lastFullScreenClosedAtSec = lastFullScreenClosedAtSec,
-            rewardAdFreeRemainingSeconds = rewardAdFreeRemainingSeconds
+            rewardAdFreeRemainingSeconds = rewardAdFreeRemainingSeconds,
+            interstitialsShownThisSession = interstitialsShownThisSession
         )
     }
 
     LaunchedEffect(adRuntimeDecision.shouldShowFullScreenBreak, currentRoute) {
-        if (adRuntimeDecision.shouldShowFullScreenBreak && currentRoute != ROUTE_ADMIN && !showTimedFullScreenAd) {
+        if (adRuntimeDecision.shouldShowFullScreenBreak && currentRoute != ROUTE_ADMIN && currentRoute != ROUTE_PRINT_HUB && !showTimedFullScreenAd) {
             val hostActivity = AdMobRuntimeManager.findActivity(context)
             AdMobRuntimeManager.showInterstitialIfReady(
                 activity = hostActivity,
                 onDismissed = {
                     lastFullScreenClosedAtSec = sessionElapsedSeconds
+                    interstitialsShownThisSession += 1
                     if (com.example.model.AdPlacementType.INTERSTITIAL_NOTICE in tierAllowedAds) {
-                        AdMobRuntimeManager.preloadInterstitial(context, adConfig.effectiveInterstitialUnitId())
+                        AdMobRuntimeManager.preloadInterstitial(context, adConfig.effectiveInterstitialUnitId(), adConfig)
                     }
                 },
                 onNotReady = {
@@ -473,12 +529,45 @@ fun UtsavBhashaApp(
     }
 
     val showBannerAd = adRuntimeDecision.shouldShowBanner && currentRoute != ROUTE_ADMIN
+    val showBannerTop = showBannerAd && adConfig.bannerPositionTop
+    val showBannerBottom = showBannerAd && !adConfig.bannerPositionTop
     val activeBannerPlacement = adRuntimeDecision.activePlacementToShow
         ?.takeIf { it != com.example.model.AdPlacementType.INTERSTITIAL_NOTICE }
         ?: com.example.model.AdPlacementType.BANNER
     val effectiveUpiId = globalConfig.merchantUpiId.ifBlank { state.preferences.upiId }
     val resolvedTopEmail = state.userAccount?.email?.ifBlank { accountEmail } ?: accountEmail
-    val isAdminVerified = isSignedIn && AdminAccessPolicy.isVerifiedAdmin(resolvedTopEmail, isEmailVerified)
+    val adminIntegrityReport = remember(context) {
+        com.example.security.AdminSecurityLock.verify(context)
+    }
+    val isAdminVerified = isSignedIn &&
+        AdminAccessPolicy.isVerifiedAdmin(resolvedTopEmail, isEmailVerified) &&
+        adminIntegrityReport.isTrusted
+    val deviceSessionMgr = remember { com.example.data.FirestoreDeviceSessionManager() }
+    var currentAccountRole by remember { mutableStateOf(deviceSessionMgr.getLocalRole(context)) }
+    var currentDeviceSeats by remember { androidx.compose.runtime.mutableIntStateOf(deviceSessionMgr.getLocalDeviceSeats(context)) }
+    val isPrintOperatorUnlocked = isAdminVerified || currentAccountRole == com.example.model.UserAccountRole.PRINT_OPERATOR
+    val aiQuotaConfig = globalConfig.parsedAiQuotaConfig()
+    var aiUsageSnapshot by remember { mutableStateOf(com.example.data.AiQuotaTracker.snapshot(context)) }
+    val watchRewardedForAiBonus: (onGranted: () -> Unit) -> Unit = { onGranted ->
+        val hostActivity = AdMobRuntimeManager.findActivity(context)
+        AdMobRuntimeManager.showRewardedIfReady(
+            activity = hostActivity,
+            onRewardEarned = {
+                aiUsageSnapshot = com.example.data.AiQuotaTracker.grantAdRewardBonus(context, aiQuotaConfig.adRewardTextBonus)
+                lastFullScreenClosedAtSec = sessionElapsedSeconds
+                onGranted()
+                viewModel.showMessage("बधाई हो! +${aiQuotaConfig.adRewardTextBonus} फ्री AI डिज़ाइन अनलॉक हो गए ✓")
+                AdMobRuntimeManager.preloadRewarded(context, adConfig.effectiveRewardedUnitId(), adConfig)
+            },
+            onDismissed = {
+                AdMobRuntimeManager.preloadRewarded(context, adConfig.effectiveRewardedUnitId(), adConfig)
+            },
+            onNotReady = {
+                AdMobRuntimeManager.preloadRewarded(context, adConfig.effectiveRewardedUnitId(), adConfig)
+                viewModel.showMessage("अभी विज्ञापन लोड हो रहा है (नो-फिल/नेटवर्क) — आप ऑफ़लाइन 83+ टेम्पलेट्स बिना रुके इस्तेमाल कर सकते हैं।")
+            }
+        )
+    }
     val deviceDetectedRegion = remember(context, state.selectedLanguage) {
         detectDevicePricingRegion(context, state.selectedLanguage)
     }
@@ -560,6 +649,13 @@ fun UtsavBhashaApp(
             selectedIcon = Icons.Filled.GridView,
             unselectedIcon = Icons.Outlined.GridView,
             testTag = "nav_templates"
+        ),
+        StudioDestination(
+            route = ROUTE_AI_DESIGNER,
+            label = "AI Design",
+            selectedIcon = Icons.Filled.AutoAwesome,
+            unselectedIcon = Icons.Outlined.AutoAwesome,
+            testTag = "nav_ai_designer"
         ),
         StudioDestination(
             route = ROUTE_STUDIO,
@@ -751,7 +847,7 @@ fun UtsavBhashaApp(
                 if (!isWideScreen) {
                     Column {
                         // Strict Ad Rule: Banner in Free & Starter only; live AdMob Adaptive Banner with house-ad fallback
-                        if (showBannerAd) {
+                        if (showBannerBottom) {
                             AdMobAdaptiveBannerSlot(
                                 adConfig = adConfig,
                                 isStarterPlan = isStarterBannerMode,
@@ -827,6 +923,45 @@ fun UtsavBhashaApp(
                 }
 
                 Column(modifier = Modifier.weight(1f).fillMaxSize()) {
+                    if (currentRoute != ROUTE_ADMIN && (isPromoFreeAll || isMaintenanceMode)) {
+                        Surface(
+                            color = if (isPromoFreeAll) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.errorContainer
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("global_app_mode_banner")
+                        ) {
+                            Text(
+                                text = if (isPromoFreeAll) {
+                                    "🎉 ऑफ़र मोड चालू: सभी यूज़र्स के लिए Pro, AI और Ad-Free अनलॉक हैं।"
+                                } else {
+                                    globalConfig.announcementBannerText.ifBlank {
+                                        "रखरखाव सूचना: ऐप में अपडेट प्रक्रिया चल रही है — कृपया थोड़ी देर प्रतीक्षा करें।"
+                                    }
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isPromoFreeAll) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onErrorContainer
+                                },
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                    if (showBannerTop) {
+                        AdMobAdaptiveBannerSlot(
+                            adConfig = adConfig,
+                            isStarterPlan = isStarterBannerMode,
+                            pricingRegion = effectivePricingRegion,
+                            activePlacement = activeBannerPlacement,
+                            onOpenPro = { viewModel.setProUnlockSheetVisible(true) }
+                        )
+                    }
                     Box(modifier = Modifier.weight(1f).fillMaxSize()) {
                         NavHost(
                             navController = navController,
@@ -1050,7 +1185,12 @@ fun UtsavBhashaApp(
                                     onShareAnimatedReel = { target -> viewModel.shareAnimatedReel(context, target) },
                                     onOpenProUnlock = { viewModel.setProUnlockSheetVisible(true) },
                                     onOpenLanguageSheet = { viewModel.setLanguageSheetVisible(true) },
-                                    onConvertTemplateToLanguage = { viewModel.convertActiveTemplateToLanguage() }
+                                    onConvertTemplateToLanguage = { viewModel.convertActiveTemplateToLanguage() },
+                                    onOpenPrintMarketplace = { navigateTo(ROUTE_PRINT_HUB) },
+                                    isPrintOperatorUnlocked = isPrintOperatorUnlocked,
+                                    isVerifiedAdmin = isAdminVerified,
+                                    aiQuotaConfig = aiQuotaConfig,
+                                    onWatchRewardedAdForAiBonus = { watchRewardedForAiBonus {} }
                                 )
                             }
 
@@ -1195,10 +1335,124 @@ fun UtsavBhashaApp(
                                     }
                                 )
                             }
+
+                            composable(ROUTE_PRINT_HUB) {
+                                com.example.ui.screens.PrintMarketplaceScreen(
+                                    isSignedIn = isSignedIn,
+                                    currentUserDisplayName = state.userAccount?.displayName.orEmpty().ifBlank { state.brandKit.brandName },
+                                    currentUserPhone = state.userAccount?.phoneNumber.orEmpty().ifBlank { state.brandKit.phone },
+                                    activeDraft = state.draft,
+                                    activePrintSpec = com.example.model.PrintJobSpec(),
+                                    commissionPercent = state.globalAppConfig.printCommissionPercent(),
+                                    operatorBaseMonthlyInr = state.globalAppConfig.operatorBaseMonthlyInr(),
+                                    operatorExtraDeviceInr = state.globalAppConfig.operatorExtraDeviceInr(),
+                                    currentRole = currentAccountRole,
+                                    currentDeviceSeats = currentDeviceSeats,
+                                    onRoleAndSeatsSaved = { role, seats ->
+                                        currentAccountRole = role
+                                        currentDeviceSeats = seats
+                                    },
+                                    onSignInClick = onSignInClick,
+                                    onShowMessage = viewModel::showMessage,
+                                    onBack = {
+                                        if (!navController.popBackStack()) {
+                                            navigateTo(ROUTE_STUDIO)
+                                        }
+                                    }
+                                )
+                            }
+
+                            composable(ROUTE_AI_DESIGNER) {
+                                val aiDesignerViewModel: AiDesignerViewModel = viewModel(
+                                    key = "ai_designer_vm",
+                                    factory = viewModelFactory {
+                                        initializer {
+                                            AiDesignerViewModel(
+                                                prefsRepo = StudioPreferencesRepository(context.applicationContext)
+                                            )
+                                        }
+                                    }
+                                )
+                                val aiDesignerState by aiDesignerViewModel.state.collectAsStateWithLifecycle()
+                                val isPaidForAi = activeSub.isProAccessActive() || isPromoFreeAll || isPrintOperatorUnlocked
+
+                                AiDesignerScreen(
+                                    uiState = aiDesignerState,
+                                    selectedLanguage = state.selectedLanguage,
+                                    isPaidPlan = isPaidForAi || isAdminVerified,
+                                    savedQuotaDate = state.preferences.aiDesignerQuotaDate,
+                                    savedQuotaUsed = state.preferences.aiDesignerUsedToday,
+                                    quotaConfig = aiQuotaConfig,
+                                    usageSnapshot = aiUsageSnapshot,
+                                    isRewardedAdReady = isRewardedReady,
+                                    onWatchRewardedAdForBonus = {
+                                        watchRewardedForAiBonus {
+                                            aiDesignerViewModel.clearQuotaExceeded()
+                                        }
+                                    },
+                                    onOpenOfflineTemplates = { navigateTo(ROUTE_TEMPLATES) },
+                                    onSelectGroup = aiDesignerViewModel::selectGroup,
+                                    onSelectPreset = aiDesignerViewModel::selectPreset,
+                                    onWidthChange = aiDesignerViewModel::updateWidthInput,
+                                    onHeightChange = aiDesignerViewModel::updateHeightInput,
+                                    onSelectUnit = aiDesignerViewModel::selectUnit,
+                                    onPromptChange = aiDesignerViewModel::updatePromptInput,
+                                    onRefinementChange = aiDesignerViewModel::updateRefinementInput,
+                                    onApplyQuickIdea = aiDesignerViewModel::applyQuickPrompt,
+                                    onGenerateClick = {
+                                        val latestSnap = com.example.data.AiQuotaTracker.snapshot(context)
+                                        aiUsageSnapshot = latestSnap
+                                        aiDesignerViewModel.generateNewDesign(
+                                            targetLanguage = state.selectedLanguage,
+                                            brandKit = state.brandKit,
+                                            isPaidPlan = isPaidForAi,
+                                            savedQuotaDate = state.preferences.aiDesignerQuotaDate,
+                                            savedQuotaUsed = state.preferences.aiDesignerUsedToday,
+                                            quotaConfig = aiQuotaConfig,
+                                            usageSnapshot = latestSnap,
+                                            isVerifiedAdmin = isAdminVerified,
+                                            onRecordUsage = { paid ->
+                                                if (!isAdminVerified) {
+                                                    aiUsageSnapshot = com.example.data.AiQuotaTracker.recordTextUsage(context, paid)
+                                                }
+                                            }
+                                        )
+                                    },
+                                    onRefineClick = {
+                                        val latestSnap = com.example.data.AiQuotaTracker.snapshot(context)
+                                        aiUsageSnapshot = latestSnap
+                                        aiDesignerViewModel.refineCurrentDesign(
+                                            targetLanguage = state.selectedLanguage,
+                                            brandKit = state.brandKit,
+                                            isPaidPlan = isPaidForAi,
+                                            savedQuotaDate = state.preferences.aiDesignerQuotaDate,
+                                            savedQuotaUsed = state.preferences.aiDesignerUsedToday,
+                                            quotaConfig = aiQuotaConfig,
+                                            usageSnapshot = latestSnap,
+                                            isVerifiedAdmin = isAdminVerified,
+                                            onRecordUsage = { paid ->
+                                                if (!isAdminVerified) {
+                                                    aiUsageSnapshot = com.example.data.AiQuotaTracker.recordTextUsage(context, paid)
+                                                }
+                                            }
+                                        )
+                                    },
+                                    onOpenInStudio = { generatedDraft ->
+                                        viewModel.openDraftInEditor(generatedDraft)
+                                        navigateTo(ROUTE_STUDIO)
+                                    },
+                                    onExportHd = { generatedDraft ->
+                                        viewModel.openDraftInEditor(generatedDraft)
+                                        viewModel.exportPoster(context, ExportImageFormat.PNG)
+                                    },
+                                    onOpenUpgradeSheet = { viewModel.setProUnlockSheetVisible(true) },
+                                    onShowToast = viewModel::showMessage
+                                )
+                            }
                         }
                     }
 
-                    if (isWideScreen && showBannerAd) {
+                    if (isWideScreen && showBannerBottom) {
                         AdMobAdaptiveBannerSlot(
                             adConfig = adConfig,
                             isStarterPlan = isStarterBannerMode,
@@ -1220,6 +1474,7 @@ fun UtsavBhashaApp(
             onDismiss = {
                 showTimedFullScreenAd = false
                 lastFullScreenClosedAtSec = sessionElapsedSeconds
+                interstitialsShownThisSession += 1
             }
         )
     }

@@ -6,4 +6,7 @@
     <files-path
         name="exported_posters"
         path="posters/" />
+    <files-path
+        name="ai_backgrounds"
+        path="ai_backgrounds/" />
 </paths>

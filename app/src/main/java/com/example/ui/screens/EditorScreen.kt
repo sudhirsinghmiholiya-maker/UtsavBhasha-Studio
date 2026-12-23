@@ -213,11 +213,33 @@ fun EditorScreen(
     onOpenProUnlock: () -> Unit,
     onOpenLanguageSheet: () -> Unit = {},
     onConvertTemplateToLanguage: () -> Unit = {},
+    onOpenPrintMarketplace: () -> Unit = {},
+    isPrintOperatorUnlocked: Boolean = false,
+    isVerifiedAdmin: Boolean = false,
+    aiQuotaConfig: com.example.model.AiQuotaControlConfig = com.example.model.AiQuotaControlConfig.DEFAULT,
+    onWatchRewardedAdForAiBonus: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var pendingProductSlotIndex by remember { mutableStateOf<Int?>(null) }
     var qrSetupDialogMode by remember { mutableStateOf<QrSetupMode?>(null) }
+
+    // Pro Studio state: Freeform layers, Undo/Redo, Front/Back Card Side, AI Background, Print Spec, Guides
+    var activeCardSide by remember { mutableStateOf(com.example.model.CardSide.FRONT) }
+    var backCardDraft by remember { mutableStateOf(com.example.model.BackSideCardDraft()) }
+    var studioLayers by remember { mutableStateOf<List<com.example.model.StudioCanvasLayer>>(emptyList()) }
+    var undoHistory by remember { mutableStateOf<List<List<com.example.model.StudioCanvasLayer>>>(emptyList()) }
+    var redoHistory by remember { mutableStateOf<List<List<com.example.model.StudioCanvasLayer>>>(emptyList()) }
+    var selectedLayerId by remember { mutableStateOf<String?>(null) }
+    var aiBackgroundUri by remember { mutableStateOf<String?>(null) }
+    var printJobSpec by remember { mutableStateOf(com.example.model.PrintJobSpec()) }
+    var studioGuides by remember { mutableStateOf(com.example.model.StudioGuideSettings()) }
+
+    val pushLayersWithHistory: (List<com.example.model.StudioCanvasLayer>) -> Unit = { updated ->
+        undoHistory = (undoHistory + listOf(studioLayers)).takeLast(15)
+        redoHistory = emptyList()
+        studioLayers = updated
+    }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -305,7 +327,27 @@ fun EditorScreen(
                         onShareToTarget = onShareToTarget,
                         onExportAnimatedReel = onExportAnimatedReel,
                         onShareAnimatedReel = onShareAnimatedReel,
-                        onOpenProUnlock = onOpenProUnlock
+                        onOpenProUnlock = onOpenProUnlock,
+                        activeSide = activeCardSide,
+                        layers = studioLayers,
+                        selectedLayerId = selectedLayerId,
+                        aiBackgroundUri = aiBackgroundUri,
+                        backDraft = backCardDraft,
+                        guides = studioGuides,
+                        printSizeLabel = printJobSpec.physicalDimensionsText(),
+                        onSelectLayer = { selectedLayerId = it },
+                        onTransformLayer = { id, dx, dy, scaleF, rotD ->
+                            studioLayers = studioLayers.map { l ->
+                                if (l.id == id && !l.isLocked) {
+                                    l.copy(
+                                        offsetX = (l.offsetX + dx).coerceIn(-0.45f, 0.45f),
+                                        offsetY = (l.offsetY + dy).coerceIn(-0.45f, 0.45f),
+                                        scale = (l.scale * scaleF).coerceIn(0.45f, 2.8f),
+                                        rotationDeg = l.rotationDeg + rotD
+                                    )
+                                } else l
+                            }
+                        }
                     )
                 }
                 Column(
@@ -390,6 +432,89 @@ fun EditorScreen(
                         onOpenAiSettings = onOpenAiSettings,
                         onSaveShopBranding = onSaveShopBranding
                     )
+
+                    com.example.ui.components.ProStudioAndPrintCard(
+                        draft = draft,
+                        language = language,
+                        activeSide = activeCardSide,
+                        backDraft = backCardDraft,
+                        layers = studioLayers,
+                        selectedLayerId = selectedLayerId,
+                        canUndo = undoHistory.isNotEmpty(),
+                        canRedo = redoHistory.isNotEmpty(),
+                        aiBackgroundUri = aiBackgroundUri,
+                        printSpec = printJobSpec,
+                        guides = studioGuides,
+                        isPrintOperatorUnlocked = isPrintOperatorUnlocked,
+                        onChangeActiveSide = { activeCardSide = it },
+                        onUpdateBackDraft = { backCardDraft = it },
+                        onAddLayer = { kind, text ->
+                            val newLayer = com.example.model.StudioCanvasLayer(
+                                id = "lyr_${java.util.UUID.randomUUID().toString().take(8)}",
+                                kind = kind,
+                                text = text,
+                                side = activeCardSide
+                            )
+                            pushLayersWithHistory(studioLayers + newLayer)
+                            selectedLayerId = newLayer.id
+                        },
+                        onSelectLayer = { selectedLayerId = it },
+                        onUpdateLayer = { updated ->
+                            studioLayers = studioLayers.map { if (it.id == updated.id) updated else it }
+                        },
+                        onDuplicateLayer = { id ->
+                            val src = studioLayers.firstOrNull { it.id == id } ?: return@ProStudioAndPrintCard
+                            val copy = src.copy(
+                                id = "lyr_${java.util.UUID.randomUUID().toString().take(8)}",
+                                offsetX = (src.offsetX + 0.04f).coerceIn(-0.42f, 0.42f),
+                                offsetY = (src.offsetY + 0.04f).coerceIn(-0.42f, 0.42f)
+                            )
+                            pushLayersWithHistory(studioLayers + copy)
+                            selectedLayerId = copy.id
+                        },
+                        onMoveLayerOrder = { id, moveForward ->
+                            val idx = studioLayers.indexOfFirst { it.id == id }
+                            if (idx >= 0) {
+                                val target = if (moveForward) idx + 1 else idx - 1
+                                if (target in studioLayers.indices) {
+                                    val mut = studioLayers.toMutableList()
+                                    val item = mut.removeAt(idx)
+                                    mut.add(target, item)
+                                    pushLayersWithHistory(mut)
+                                }
+                            }
+                        },
+                        onApplyAiLayers = { aiLayers ->
+                            pushLayersWithHistory(studioLayers.filter { it.side != activeCardSide } + aiLayers)
+                            selectedLayerId = aiLayers.firstOrNull()?.id
+                        },
+                        onDeleteLayer = { id ->
+                            pushLayersWithHistory(studioLayers.filterNot { it.id == id })
+                            if (selectedLayerId == id) selectedLayerId = null
+                        },
+                        onUndo = {
+                            val prev = undoHistory.lastOrNull() ?: return@ProStudioAndPrintCard
+                            redoHistory = redoHistory + listOf(studioLayers)
+                            undoHistory = undoHistory.dropLast(1)
+                            studioLayers = prev
+                        },
+                        onRedo = {
+                            val next = redoHistory.lastOrNull() ?: return@ProStudioAndPrintCard
+                            undoHistory = undoHistory + listOf(studioLayers)
+                            redoHistory = redoHistory.dropLast(1)
+                            studioLayers = next
+                        },
+                        onSetAiBackgroundUri = { aiBackgroundUri = it },
+                        onUpdatePrintSpec = { printJobSpec = it },
+                        onUpdateGuides = { studioGuides = it },
+                        onOpenPrintMarketplace = onOpenPrintMarketplace,
+                        onShowMessage = onShowMessage,
+                        isPaidForAi = isProUnlocked,
+                        isVerifiedAdmin = isVerifiedAdmin,
+                        quotaConfig = aiQuotaConfig,
+                        onWatchRewardedAdForBonus = onWatchRewardedAdForAiBonus,
+                        onOpenUpgradeSheet = onOpenProUnlock
+                    )
                 }
             }
         } else {
@@ -422,7 +547,110 @@ fun EditorScreen(
                     onShareToTarget = onShareToTarget,
                     onExportAnimatedReel = onExportAnimatedReel,
                     onShareAnimatedReel = onShareAnimatedReel,
-                    onOpenProUnlock = onOpenProUnlock
+                    onOpenProUnlock = onOpenProUnlock,
+                    activeSide = activeCardSide,
+                    layers = studioLayers,
+                    selectedLayerId = selectedLayerId,
+                    aiBackgroundUri = aiBackgroundUri,
+                    backDraft = backCardDraft,
+                    guides = studioGuides,
+                    printSizeLabel = printJobSpec.physicalDimensionsText(),
+                    onSelectLayer = { selectedLayerId = it },
+                    onTransformLayer = { id, dx, dy, scaleF, rotD ->
+                        studioLayers = studioLayers.map { l ->
+                            if (l.id == id && !l.isLocked) {
+                                l.copy(
+                                    offsetX = (l.offsetX + dx).coerceIn(-0.45f, 0.45f),
+                                    offsetY = (l.offsetY + dy).coerceIn(-0.45f, 0.45f),
+                                    scale = (l.scale * scaleF).coerceIn(0.45f, 2.8f),
+                                    rotationDeg = l.rotationDeg + rotD
+                                )
+                            } else l
+                        }
+                    }
+                )
+
+                com.example.ui.components.ProStudioAndPrintCard(
+                    draft = draft,
+                    language = language,
+                    activeSide = activeCardSide,
+                    backDraft = backCardDraft,
+                    layers = studioLayers,
+                    selectedLayerId = selectedLayerId,
+                    canUndo = undoHistory.isNotEmpty(),
+                    canRedo = redoHistory.isNotEmpty(),
+                    aiBackgroundUri = aiBackgroundUri,
+                    printSpec = printJobSpec,
+                    guides = studioGuides,
+                    isPrintOperatorUnlocked = isPrintOperatorUnlocked,
+                    onChangeActiveSide = { activeCardSide = it },
+                    onUpdateBackDraft = { backCardDraft = it },
+                    onAddLayer = { kind, text ->
+                        val newLayer = com.example.model.StudioCanvasLayer(
+                            id = "lyr_${java.util.UUID.randomUUID().toString().take(8)}",
+                            kind = kind,
+                            text = text,
+                            side = activeCardSide
+                        )
+                        pushLayersWithHistory(studioLayers + newLayer)
+                        selectedLayerId = newLayer.id
+                    },
+                    onSelectLayer = { selectedLayerId = it },
+                    onUpdateLayer = { updated ->
+                        studioLayers = studioLayers.map { if (it.id == updated.id) updated else it }
+                    },
+                    onDuplicateLayer = { id ->
+                        val src = studioLayers.firstOrNull { it.id == id } ?: return@ProStudioAndPrintCard
+                        val copy = src.copy(
+                            id = "lyr_${java.util.UUID.randomUUID().toString().take(8)}",
+                            offsetX = (src.offsetX + 0.04f).coerceIn(-0.42f, 0.42f),
+                            offsetY = (src.offsetY + 0.04f).coerceIn(-0.42f, 0.42f)
+                        )
+                        pushLayersWithHistory(studioLayers + copy)
+                        selectedLayerId = copy.id
+                    },
+                    onMoveLayerOrder = { id, moveForward ->
+                        val idx = studioLayers.indexOfFirst { it.id == id }
+                        if (idx >= 0) {
+                            val target = if (moveForward) idx + 1 else idx - 1
+                            if (target in studioLayers.indices) {
+                                val mut = studioLayers.toMutableList()
+                                val item = mut.removeAt(idx)
+                                mut.add(target, item)
+                                pushLayersWithHistory(mut)
+                            }
+                        }
+                    },
+                    onApplyAiLayers = { aiLayers ->
+                        pushLayersWithHistory(studioLayers.filter { it.side != activeCardSide } + aiLayers)
+                        selectedLayerId = aiLayers.firstOrNull()?.id
+                    },
+                    onDeleteLayer = { id ->
+                        pushLayersWithHistory(studioLayers.filterNot { it.id == id })
+                        if (selectedLayerId == id) selectedLayerId = null
+                    },
+                    onUndo = {
+                        val prev = undoHistory.lastOrNull() ?: return@ProStudioAndPrintCard
+                        redoHistory = redoHistory + listOf(studioLayers)
+                        undoHistory = undoHistory.dropLast(1)
+                        studioLayers = prev
+                    },
+                    onRedo = {
+                        val next = redoHistory.lastOrNull() ?: return@ProStudioAndPrintCard
+                        undoHistory = undoHistory + listOf(studioLayers)
+                        redoHistory = redoHistory.dropLast(1)
+                        studioLayers = next
+                    },
+                    onSetAiBackgroundUri = { aiBackgroundUri = it },
+                    onUpdatePrintSpec = { printJobSpec = it },
+                    onUpdateGuides = { studioGuides = it },
+                    onOpenPrintMarketplace = onOpenPrintMarketplace,
+                    onShowMessage = onShowMessage,
+                    isPaidForAi = isProUnlocked,
+                    isVerifiedAdmin = isVerifiedAdmin,
+                    quotaConfig = aiQuotaConfig,
+                    onWatchRewardedAdForBonus = onWatchRewardedAdForAiBonus,
+                    onOpenUpgradeSheet = onOpenProUnlock
                 )
 
                 EditorControlsSection(
@@ -558,18 +786,94 @@ private fun CanvasPreviewAndExportSection(
     onShareToTarget: (ShareTarget) -> Unit,
     onExportAnimatedReel: () -> Unit,
     onShareAnimatedReel: (ShareTarget) -> Unit,
-    onOpenProUnlock: () -> Unit
+    onOpenProUnlock: () -> Unit,
+    activeSide: com.example.model.CardSide = com.example.model.CardSide.FRONT,
+    layers: List<com.example.model.StudioCanvasLayer> = emptyList(),
+    selectedLayerId: String? = null,
+    aiBackgroundUri: String? = null,
+    backDraft: com.example.model.BackSideCardDraft = com.example.model.BackSideCardDraft(),
+    guides: com.example.model.StudioGuideSettings = com.example.model.StudioGuideSettings(),
+    printSizeLabel: String = "",
+    onSelectLayer: (String?) -> Unit = {},
+    onTransformLayer: (id: String, dxNorm: Float, dyNorm: Float, scaleFactor: Float, rotateDelta: Float) -> Unit = { _, _, _, _, _ -> }
 ) {
     val strings = language.uiStrings()
 
-    PosterPreviewCanvas(
-        draft = draft,
-        language = language,
-        interactiveGesturesEnabled = true,
-        onPhotoTransform = onPhotoTransform,
-        onQrTransform = onQrTransform,
-        modifier = Modifier.testTag("poster_canvas_preview")
-    )
+    Box(modifier = Modifier.fillMaxWidth()) {
+        if (activeSide == com.example.model.CardSide.FRONT) {
+            if (!aiBackgroundUri.isNullOrBlank()) {
+                AsyncImage(
+                    model = aiBackgroundUri,
+                    contentDescription = "AI Generated Background",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize()
+                )
+            }
+            PosterPreviewCanvas(
+                draft = draft,
+                language = language,
+                interactiveGesturesEnabled = true,
+                onPhotoTransform = onPhotoTransform,
+                onQrTransform = onQrTransform,
+                modifier = Modifier.testTag("poster_canvas_preview")
+            )
+        } else {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = draft.effectiveTheme().gradientStart,
+                border = BorderStroke(2.dp, draft.effectiveTheme().accentColor),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(260.dp)
+                    .testTag("poster_back_side_preview")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "BACK SIDE (पीछे का हिस्सा)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = draft.effectiveTheme().accentColor
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = backDraft.headline.ifBlank { draft.ownerOrShopName.ifBlank { "धन्यवाद!" } },
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = draft.effectiveTheme().accentColor
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = backDraft.servicesLine,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (draft.effectiveTheme().isLightBackground) Color(0xFF1F2937) else Color.White
+                    )
+                    if (backDraft.timingLine.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = backDraft.timingLine,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = draft.effectiveTheme().accentColor
+                        )
+                    }
+                }
+            }
+        }
+        com.example.ui.components.InteractiveCanvasLayerOverlay(
+            layers = layers,
+            activeSide = activeSide,
+            selectedLayerId = selectedLayerId,
+            onSelectLayer = onSelectLayer,
+            onTransformLayer = onTransformLayer,
+            guides = guides,
+            printSizeLabel = printSizeLabel,
+            modifier = Modifier.matchParentSize()
+        )
+    }
 
     if (!draft.effectivePhotoUri().isNullOrBlank() || draft.qrContent.isNotBlank()) {
         Row(

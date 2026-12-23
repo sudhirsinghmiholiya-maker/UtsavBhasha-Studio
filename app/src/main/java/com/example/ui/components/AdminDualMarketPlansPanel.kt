@@ -58,6 +58,7 @@ import com.example.model.ActiveSubscriptionState
 import com.example.model.AdminGlobalConfigState
 import com.example.model.AdminPricingOverrides
 import com.example.model.BillingCycle
+import com.example.model.GlobalAppOperatingMode
 import com.example.model.GlobalMarketMode
 import com.example.model.PricingRegion
 import com.example.model.SubscriptionCatalog
@@ -84,6 +85,9 @@ fun AdminDualMarketPlansPanel(
     }
     var selectedMarketMode by remember(globalConfig.marketMode) {
         mutableStateOf(globalConfig.resolvedMarketMode())
+    }
+    var selectedAppMode by remember(globalConfig.extraFlagsJson, globalConfig.maintenanceBannerEnabled) {
+        mutableStateOf(globalConfig.resolvedAppOperatingMode())
     }
     var inrDodoId by remember(globalConfig.merchantUpiId) { mutableStateOf(globalConfig.merchantUpiId) }
     var usdDodoId by remember(globalConfig.dodoUsdPaymentId) { mutableStateOf(globalConfig.dodoUsdPaymentId) }
@@ -112,6 +116,7 @@ fun AdminDualMarketPlansPanel(
                             planPricingJson = encoded
                         )
                         .withDodoVerifyEndpointUrl(trimmedVerifyUrl)
+                        .withAppOperatingMode(selectedAppMode)
                 )
             }
         }
@@ -191,6 +196,44 @@ fun AdminDualMarketPlansPanel(
                     )
                 }
 
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+
+                Text(
+                    text = "Global App Operating Mode (सभी यूज़र्स के लिए):",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    GlobalAppOperatingMode.entries.forEach { appMode ->
+                        FilterChip(
+                            selected = selectedAppMode == appMode,
+                            onClick = { selectedAppMode = appMode },
+                            label = { Text(appMode.shortLabel) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = if (appMode == GlobalAppOperatingMode.PROMO_FREE_ALL) {
+                                    Color(0xFF15803D)
+                                } else {
+                                    MaterialTheme.colorScheme.tertiary
+                                },
+                                selectedLabelColor = Color.White
+                            ),
+                            modifier = Modifier.testTag("admin_app_mode_${appMode.id}_chip")
+                        )
+                    }
+                }
+                Text(
+                    text = selectedAppMode.descriptionHindi,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                val hasPendingGlobalChange =
+                    selectedMarketMode != globalConfig.resolvedMarketMode() ||
+                        selectedAppMode != globalConfig.resolvedAppOperatingMode()
+
                 Button(
                     onClick = saveCurrentDualMarketConfig,
                     enabled = !isSaving,
@@ -210,10 +253,10 @@ fun AdminDualMarketPlansPanel(
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (selectedMarketMode != globalConfig.resolvedMarketMode()) {
-                            "मोड बदलकर लाइव करें (${selectedMarketMode.shortLabel})"
+                        text = if (hasPendingGlobalChange) {
+                            "अभी सभी यूज़र्स पर लागू करें (${selectedMarketMode.shortLabel} • ${selectedAppMode.shortLabel})"
                         } else {
-                            "Global Mode लाइव है (${selectedMarketMode.shortLabel}) ✓"
+                            "Live: ${selectedMarketMode.shortLabel} • ${selectedAppMode.shortLabel} ✓"
                         },
                         fontWeight = FontWeight.Bold
                     )

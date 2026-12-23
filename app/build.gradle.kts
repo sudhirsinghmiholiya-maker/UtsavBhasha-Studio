@@ -35,10 +35,32 @@ android {
             ?.trim('"')
             .orEmpty()
         } else ""
-        fromFile.ifBlank { "ca-app-pub-3940256099942544~3347511713" }
+        fromFile.ifBlank { "ca-app-pub-6131368951670223~6013499021" }
       }
     }
     manifestPlaceholders["admobAppId"] = envAdMobAppId
+
+    val envTrustedCertSha256 = run {
+      val envVar = System.getenv("TRUSTED_CERT_SHA256")?.trim().orEmpty()
+      if (envVar.isNotBlank()) {
+        envVar
+      } else {
+        val envFile = rootProject.file(".env")
+        if (envFile.exists()) {
+          envFile.readLines()
+            .firstOrNull { it.trim().startsWith("TRUSTED_CERT_SHA256=") }
+            ?.substringAfter("TRUSTED_CERT_SHA256=")
+            ?.trim()
+            ?.trim('"')
+            .orEmpty()
+        } else ""
+      }
+    }
+    buildConfigField(
+      "String",
+      "TRUSTED_CERT_SHA256",
+      "\"${envTrustedCertSha256.replace("\"", "").replace("\\", "")}\""
+    )
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,

@@ -97,6 +97,8 @@ fun AdminAdControlPanel(
                 validationError = "Rewarded Ad Unit ID सही प्रारूप में डालें (ca-app-pub-xxxx/yyyy)।"
             !AdControlConfig.isValidAdMobUnitId(sanitized.nativeUnitId) ->
                 validationError = "Native Ad Unit ID सही प्रारूप में डालें (ca-app-pub-xxxx/yyyy)।"
+            !AdControlConfig.isValidAdMobUnitId(sanitized.appOpenUnitId) ->
+                validationError = "App Open Ad Unit ID सही प्रारूप में डालें (ca-app-pub-xxxx/yyyy)।"
             globalConfig.withAdControl(sanitized).extraFlagsJson.length >= 1995 ->
                 validationError = "ऐड कॉन्फ़िग बहुत बड़ा हो गया है — कृपया कुछ टेक्स्ट छोटा करें।"
             else -> {
@@ -589,6 +591,275 @@ fun AdminAdControlPanel(
                         Icon(Icons.Default.Add, contentDescription = "Increase reward minutes", modifier = Modifier.size(18.dp))
                     }
                 }
+            }
+        }
+
+        // 3b. Full AdMob Controls (Position, Session Cap, App Open, Content Rating, Privacy & Test Devices)
+        Card(
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("admin_admob_advanced_card")
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Tune,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Column {
+                        Text(
+                            text = "पूरे AdMob कंट्रोल (पोजीशन, ऐप-ओपन व नीति)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "सभी ज़रूरी Google AdMob विकल्प यहीं से लाइव बदलें।",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                // Banner Position
+                Text(
+                    text = "Banner ऐड की जगह:",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = !draft.bannerPositionTop,
+                        onClick = { draft = draft.copy(bannerPositionTop = false) },
+                        label = { Text("नीचे (Bottom)") },
+                        modifier = Modifier.testTag("admin_ad_banner_pos_bottom")
+                    )
+                    FilterChip(
+                        selected = draft.bannerPositionTop,
+                        onClick = { draft = draft.copy(bannerPositionTop = true) },
+                        label = { Text("ऊपर (Top)") },
+                        modifier = Modifier.testTag("admin_ad_banner_pos_top")
+                    )
+                }
+
+                // Max Interstitials per session
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "एक सेशन में अधिकतम Full-Screen ऐड (${draft.maxInterstitialPerSession})",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = { draft = draft.copy(maxInterstitialPerSession = (draft.maxInterstitialPerSession - 1).coerceAtLeast(1)) },
+                        modifier = Modifier.testTag("admin_ad_cap_minus")
+                    ) {
+                        Icon(Icons.Default.Remove, contentDescription = "Decrease session cap", modifier = Modifier.size(18.dp))
+                    }
+                    Text(
+                        text = draft.maxInterstitialPerSession.toString(),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    IconButton(
+                        onClick = { draft = draft.copy(maxInterstitialPerSession = (draft.maxInterstitialPerSession + 1).coerceAtMost(20)) },
+                        modifier = Modifier.testTag("admin_ad_cap_plus")
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = "Increase session cap", modifier = Modifier.size(18.dp))
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+
+                // App Open Ad Controls
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "App Open Ad (ऐप खुलने पर)",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "सिर्फ़ Free यूज़र्स के लिए — कूलडाउन के साथ सुरक्षित",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = draft.appOpenEnabled,
+                        onCheckedChange = { draft = draft.copy(appOpenEnabled = it) },
+                        modifier = Modifier.testTag("admin_ad_app_open_switch")
+                    )
+                }
+
+                if (draft.appOpenEnabled) {
+                    OutlinedTextField(
+                        value = draft.appOpenUnitId,
+                        onValueChange = {
+                            draft = draft.copy(appOpenUnitId = it.take(80))
+                            validationError = null
+                        },
+                        label = { Text("App Open Ad Unit ID (Live Mode)") },
+                        placeholder = { Text(AdControlConfig.TEST_APP_OPEN_UNIT_ID) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_ad_app_open_unit_input")
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "App Open कूलडाउन (${draft.appOpenCooldownMinutes} मिनट)",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = { draft = draft.copy(appOpenCooldownMinutes = (draft.appOpenCooldownMinutes - 10).coerceAtLeast(1)) },
+                            modifier = Modifier.testTag("admin_ad_ao_cooldown_minus")
+                        ) {
+                            Icon(Icons.Default.Remove, contentDescription = "Decrease app open cooldown", modifier = Modifier.size(18.dp))
+                        }
+                        Text(
+                            text = "${draft.appOpenCooldownMinutes}m",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        IconButton(
+                            onClick = { draft = draft.copy(appOpenCooldownMinutes = (draft.appOpenCooldownMinutes + 10).coerceAtMost(240)) },
+                            modifier = Modifier.testTag("admin_ad_ao_cooldown_plus")
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = "Increase app open cooldown", modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+
+                // Content Rating
+                Text(
+                    text = "Max Ad Content Rating (उम्र के अनुसार ऐड):",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    AdControlConfig.VALID_CONTENT_RATINGS.forEach { rating ->
+                        val desc = when (rating) {
+                            "G" -> "G (सबके लिए)"
+                            "PG" -> "PG (परिवार)"
+                            "T" -> "T (किशोर)"
+                            else -> "MA (वयस्क)"
+                        }
+                        FilterChip(
+                            selected = draft.maxAdContentRating == rating,
+                            onClick = { draft = draft.copy(maxAdContentRating = rating) },
+                            label = { Text(desc) },
+                            modifier = Modifier.testTag("admin_ad_rating_$rating")
+                        )
+                    }
+                }
+
+                // Privacy & Fallback toggles
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Child-Directed Mode (TFCD)",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "बच्चों के अनुकूल विज्ञापनों के लिए चालू करें",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = draft.childDirectedTreatment,
+                        onCheckedChange = { draft = draft.copy(childDirectedTreatment = it) },
+                        modifier = Modifier.testTag("admin_ad_tfcd_switch")
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Non-Personalized Ads (npa=1)",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "बिना ट्रैकिंग वाले सामान्य विज्ञापन (GDPR/Privacy सुरक्षित)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = draft.nonPersonalizedAdsOnly,
+                        onCheckedChange = { draft = draft.copy(nonPersonalizedAdsOnly = it) },
+                        modifier = Modifier.testTag("admin_ad_npa_switch")
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "House-Ad Fallback",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "AdMob नो-फिल/ऑफ़लाइन होने पर अपना अपग्रेड कार्ड दिखाएं",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = draft.houseAdFallbackEnabled,
+                        onCheckedChange = { draft = draft.copy(houseAdFallbackEnabled = it) },
+                        modifier = Modifier.testTag("admin_ad_house_fallback_switch")
+                    )
+                }
+
+                OutlinedTextField(
+                    value = draft.testDeviceHashIds,
+                    onValueChange = { draft = draft.copy(testDeviceHashIds = it.take(180)) },
+                    label = { Text("Test Device Hash IDs (Comma separated)") },
+                    placeholder = { Text("उदाहरण: ABCDEF0123456789") },
+                    supportingText = { Text("Logcat से अपने फ़ोन की टेस्ट ID डालें ताकि असली लाइव ऐड पर सेल्फ-क्लिक न हो।") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("admin_ad_test_devices_input")
+                )
             }
         }
 

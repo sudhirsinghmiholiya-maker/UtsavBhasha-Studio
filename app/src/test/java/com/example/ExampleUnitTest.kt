@@ -1649,4 +1649,312 @@ class ExampleUnitTest {
         assertFalse(com.example.model.AdControlConfig.isValidAdMobUnitId("not-an-ad-id"))
         assertTrue(com.example.model.AdControlConfig.isValidAdMobUnitId(""))
     }
+
+    @Test
+    fun `AiDesigner custom ft-in-px dimensions, Free 2-per-day quota, and blueprint mapping work safely`() {
+        // 1. Flex 10 x 4 ft preserves exact 2.5:1 ratio capped safely at <= 2400px
+        val flexDims = com.example.model.CustomPrintDimensions(10f, 4f, com.example.model.DesignSizeUnit.FEET)
+        assertTrue(flexDims.isValid())
+        assertEquals("2.5:1", flexDims.formattedRatio())
+        val (flexW, flexH) = flexDims.toSafeRenderPixels(maxSidePx = 2400)
+        assertEquals(2400, flexW)
+        assertEquals(960, flexH)
+        assertTrue(flexDims.displayBadge().contains("10 × 4 ft"))
+
+        // 2. Visiting card 3.5 x 2 in scales smoothly
+        val cardDims = com.example.model.CustomPrintDimensions(3.5f, 2f, com.example.model.DesignSizeUnit.INCHES)
+        assertTrue(cardDims.isValid())
+        val (cardW, cardH) = cardDims.toSafeRenderPixels(maxSidePx = 2400)
+        assertEquals(2400, cardW)
+        assertTrue(cardH in 1350..1400)
+
+        // 3. Invalid sizes rejected cleanly
+        val invalidZero = com.example.model.CustomPrintDimensions(0f, 4f, com.example.model.DesignSizeUnit.FEET)
+        assertFalse(invalidZero.isValid())
+        val invalidTinyPx = com.example.model.CustomPrintDimensions(50f, 50f, com.example.model.DesignSizeUnit.PIXELS)
+        assertFalse(invalidTinyPx.isValid())
+
+        // 4. Daily quota policy: Free = 2/day, resets on next date; Paid = Unlimited
+        assertEquals(2, com.example.model.AiDesignerQuotaPolicy.remainingDesigns(false, "2026-12-20", 0, "2026-12-20"))
+        assertEquals(1, com.example.model.AiDesignerQuotaPolicy.remainingDesigns(false, "2026-12-20", 1, "2026-12-20"))
+        assertEquals(0, com.example.model.AiDesignerQuotaPolicy.remainingDesigns(false, "2026-12-20", 2, "2026-12-20"))
+        assertFalse(com.example.model.AiDesignerQuotaPolicy.canGenerate(false, "2026-12-20", 2, "2026-12-20"))
+        // Resets next day
+        assertTrue(com.example.model.AiDesignerQuotaPolicy.canGenerate(false, "2026-12-19", 2, "2026-12-20"))
+        assertEquals(2, com.example.model.AiDesignerQuotaPolicy.remainingDesigns(false, "2026-12-19", 2, "2026-12-20"))
+        // Paid plan always unlimited
+        assertTrue(com.example.model.AiDesignerQuotaPolicy.canGenerate(true, "2026-12-20", 99, "2026-12-20"))
+        assertEquals(Int.MAX_VALUE, com.example.model.AiDesignerQuotaPolicy.remainingDesigns(true, "2026-12-20", 99, "2026-12-20"))
+
+        // 5. Blueprint -> PosterDraft preserves brand kit, watermark rule, and custom dimensions
+        val brandKit = BrandKitProfile(brandName = "शर्मा इलेक्ट्रॉनिक्स", phone = "9876543210", addressOrTagline = "मेन बाज़ार")
+        val blueprint = com.example.model.AiDesignBlueprint(
+            badge = "बंपर सेल",
+            title = "दीपावली महा धमाका",
+            message = "सभी टीवी व फ्रिज पर 40% तक की छूट",
+            offerStamp = "40% OFF",
+            ctaBannerText = "आज ही पधारें!",
+            themeId = "bold_desi",
+            fontStyle = PosterFontStyle.MODERN_BOLD,
+            backdropStyle = com.example.model.PosterBackdropStyle.MINIMAL_BORDER,
+            category = TemplateCategory.BUSINESS,
+            productItems = listOf(com.example.model.ProductOfferItem("LED TV", "₹25000", "₹14999"))
+        )
+        val freeDraft = blueprint.toPosterDraft(brandKit, showWatermark = true, dimensionsOverride = flexDims)
+        assertEquals(PosterAspectRatio.CUSTOM, freeDraft.aspectRatio)
+        assertEquals(2400, freeDraft.customWidthPx)
+        assertEquals(960, freeDraft.customHeightPx)
+        assertEquals("शर्मा इलेक्ट्रॉनिक्स", freeDraft.ownerOrShopName)
+        assertEquals("bold_desi", freeDraft.themeId)
+        assertTrue(freeDraft.showWatermark)
+        assertEquals(1, freeDraft.productItems.size)
+    }
+
+    @Test
+    fun globalModeAndFullAdMobAndSecurityLockWorkCorrectly() {
+        // 1. GlobalAppOperatingMode + MarketMode + VerifyURL + full AdMob config coexist under 2000 chars
+        val fullAdCfg = com.example.model.AdControlConfig(
+            masterAdsEnabled = true,
+            adMobTestMode = false,
+            bannerUnitId = "ca-app-pub-1234567890123456/1111111111",
+            fullScreenUnitId = "ca-app-pub-1234567890123456/2222222222",
+            rewardedUnitId = "ca-app-pub-1234567890123456/3333333333",
+            nativeUnitId = "ca-app-pub-1234567890123456/4444444444",
+            appOpenEnabled = true,
+            appOpenUnitId = "ca-app-pub-1234567890123456/5555555555",
+            appOpenCooldownMinutes = 45,
+            bannerPositionTop = true,
+            maxInterstitialPerSession = 2,
+            maxAdContentRating = "PG",
+            childDirectedTreatment = true,
+            nonPersonalizedAdsOnly = true,
+            testDeviceHashIds = "ABCDEF0123456789, 11223344AABBCCDD",
+            houseAdFallbackEnabled = false
+        )
+        val combinedConfig = com.example.model.AdminGlobalConfigState(
+            marketMode = com.example.model.GlobalMarketMode.USD_ONLY.id
+        )
+            .withDodoVerifyEndpointUrl("https://verify.example.com/dodo")
+            .withAppOperatingMode(com.example.model.GlobalAppOperatingMode.PROMO_FREE_ALL)
+            .withAdControl(fullAdCfg)
+
+        assertTrue(combinedConfig.extraFlagsJson.length < 2000)
+        assertEquals(com.example.model.GlobalMarketMode.USD_ONLY, combinedConfig.resolvedMarketMode())
+        assertEquals(com.example.model.GlobalAppOperatingMode.PROMO_FREE_ALL, combinedConfig.resolvedAppOperatingMode())
+        assertEquals("https://verify.example.com/dodo", combinedConfig.dodoVerifyEndpointUrl())
+
+        val decodedAd = combinedConfig.parsedAdControl()
+        assertTrue(decodedAd.bannerPositionTop)
+        assertEquals(2, decodedAd.maxInterstitialPerSession)
+        assertTrue(decodedAd.appOpenEnabled)
+        assertEquals("ca-app-pub-1234567890123456/5555555555", decodedAd.appOpenUnitId)
+        assertEquals(45, decodedAd.appOpenCooldownMinutes)
+        assertEquals("PG", decodedAd.maxAdContentRating)
+        assertTrue(decodedAd.childDirectedTreatment)
+        assertTrue(decodedAd.nonPersonalizedAdsOnly)
+        assertEquals(listOf("ABCDEF0123456789", "11223344AABBCCDD"), decodedAd.parsedTestDeviceIds())
+        assertFalse(decodedAd.houseAdFallbackEnabled)
+
+        // 2. Interstitial session cap blocks extra full-screen breaks
+        val belowCap = com.example.model.evaluateAdRuntimeState(
+            config = decodedAd,
+            userTier = SubscriptionPlanTier.FREE,
+            sessionElapsedSeconds = 600,
+            lastFullScreenClosedAtSec = 100,
+            interstitialsShownThisSession = 1
+        )
+        assertTrue(belowCap.shouldShowFullScreenBreak)
+
+        val atCap = com.example.model.evaluateAdRuntimeState(
+            config = decodedAd,
+            userTier = SubscriptionPlanTier.FREE,
+            sessionElapsedSeconds = 600,
+            lastFullScreenClosedAtSec = 100,
+            interstitialsShownThisSession = 2
+        )
+        assertFalse(atCap.shouldShowFullScreenBreak)
+
+        // 3. Anti-tamper AdminSecurityLock checks
+        val validPinnedHex = "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99"
+        val validRelease = com.example.security.AdminSecurityLock.evaluate(
+            actualPackageName = com.example.security.AdminSecurityLock.EXPECTED_PACKAGE_NAME,
+            actualCertSha256 = validPinnedHex,
+            pinnedCertSha256 = validPinnedHex.replace(":", "").lowercase(),
+            isDebugBuild = false,
+            isDebuggerConnected = false
+        )
+        assertTrue(validRelease.isTrusted)
+        assertTrue(validRelease.isCertPinned)
+
+        val tamperedPkg = com.example.security.AdminSecurityLock.evaluate(
+            actualPackageName = "com.fake.clone.app",
+            actualCertSha256 = validPinnedHex,
+            pinnedCertSha256 = validPinnedHex,
+            isDebugBuild = false,
+            isDebuggerConnected = false
+        )
+        assertFalse(tamperedPkg.isTrusted)
+        assertFalse(tamperedPkg.isPackageValid)
+
+        val resignedApk = com.example.security.AdminSecurityLock.evaluate(
+            actualPackageName = com.example.security.AdminSecurityLock.EXPECTED_PACKAGE_NAME,
+            actualCertSha256 = "11:22:33:44:55:66:77:88:99:00:11:22:33:44:55:66:77:88:99:00:11:22:33:44:55:66:77:88:99:00:11:22",
+            pinnedCertSha256 = validPinnedHex,
+            isDebugBuild = false,
+            isDebuggerConnected = false
+        )
+        assertFalse(resignedApk.isTrusted)
+        assertFalse(resignedApk.isSignatureValid)
+
+        val debuggerAttached = com.example.security.AdminSecurityLock.evaluate(
+            actualPackageName = com.example.security.AdminSecurityLock.EXPECTED_PACKAGE_NAME,
+            actualCertSha256 = validPinnedHex,
+            pinnedCertSha256 = validPinnedHex,
+            isDebugBuild = false,
+            isDebuggerConnected = true
+        )
+        assertFalse(debuggerAttached.isTrusted)
+        assertFalse(debuggerAttached.isDebuggerSafe)
+    }
+
+    @Test
+    fun printStudioAndMarketplaceCommissionMathWorkCorrectly() {
+        // 1. Visiting card PDF trim points exact at 72 pt/in
+        val cardSpec = com.example.model.PrintJobSpec(
+            sizeLabel = com.example.model.PrintSizeStandard.VISITING_CARD.label,
+            widthInches = 3.5f,
+            heightInches = 2f,
+            bleedMm = 3f,
+            quantity = 500
+        )
+        assertEquals(252f, cardSpec.pdfTrimWidthPoints(), 0.5f)
+        assertEquals(144f, cardSpec.pdfTrimHeightPoints(), 0.5f)
+        assertTrue(cardSpec.bleedPoints() > 8f)
+        assertTrue(cardSpec.slugSummary().contains("3.5×2.0 in"))
+
+        // 2. Large Flex Banner 10x4 ft preserves exact 2.5 aspect ratio within safe PDF bounds
+        val flexSpec = com.example.model.PrintJobSpec(
+            sizeLabel = com.example.model.PrintSizeStandard.FLEX_10X4.label,
+            widthInches = 120f,
+            heightInches = 48f,
+            bleedMm = 5f,
+            quantity = 2
+        )
+        val flexRatio = flexSpec.pdfTrimWidthPoints() / flexSpec.pdfTrimHeightPoints()
+        assertEquals(2.5f, flexRatio, 0.02f)
+        assertTrue(flexSpec.pdfTrimWidthPoints() <= 1440.5f)
+        assertTrue(flexSpec.slugSummary().contains("10.0×4.0 ft"))
+
+        // 3. Default commission is set to maximum (35%) & bounds clamping works
+        assertEquals(35, com.example.model.PrintCommissionPolicy.DEFAULT_COMMISSION_PERCENT)
+        val maxSplit = com.example.model.PrintCommissionPolicy.calculateOrderSplit(
+            grossAmountInr = 1000,
+            commissionPercent = com.example.model.PrintCommissionPolicy.DEFAULT_COMMISSION_PERCENT
+        )
+        assertEquals(350, maxSplit.commissionAmountInr)
+        assertEquals(650, maxSplit.operatorPayoutInr)
+
+        val split = com.example.model.PrintCommissionPolicy.calculateOrderSplit(grossAmountInr = 2500, commissionPercent = 12)
+        assertEquals(2500, split.grossAmountInr)
+        assertEquals(12, split.commissionPercent)
+        assertEquals(300, split.commissionAmountInr)
+        assertEquals(2200, split.operatorPayoutInr)
+
+        val clampedSplit = com.example.model.PrintCommissionPolicy.calculateOrderSplit(grossAmountInr = 1000, commissionPercent = 99)
+        assertEquals(com.example.model.PrintCommissionPolicy.MAX_COMMISSION_PERCENT, clampedSplit.commissionPercent)
+        assertEquals(350, clampedSplit.commissionAmountInr)
+        assertEquals(650, clampedSplit.operatorPayoutInr)
+
+        // 4. Operator Multi-Device Pricing Slab (1=₹100, 2=₹150, 3=₹200, 4=₹250, 5=₹300)
+        assertEquals(100, com.example.model.OperatorPricingPolicy.calculateMonthlyInr(1))
+        assertEquals(150, com.example.model.OperatorPricingPolicy.calculateMonthlyInr(2))
+        assertEquals(200, com.example.model.OperatorPricingPolicy.calculateMonthlyInr(3))
+        assertEquals(250, com.example.model.OperatorPricingPolicy.calculateMonthlyInr(4))
+        assertEquals(300, com.example.model.OperatorPricingPolicy.calculateMonthlyInr(5))
+        assertEquals(300, com.example.model.OperatorPricingPolicy.calculateMonthlyInr(9)) // clamped to max 5 devices
+
+        // 5. Live commission & operator pricing persist cleanly inside global extraFlagsJson
+        val cfg = com.example.model.AdminGlobalConfigState()
+            .withAppOperatingMode(com.example.model.GlobalAppOperatingMode.NORMAL)
+            .withDodoVerifyEndpointUrl("https://verify.example.com/hook")
+            .withPrintCommissionPercent(15)
+            .withOperatorPricing(baseMonthlyInr = 120, extraPerDeviceInr = 60)
+        assertEquals(15, cfg.printCommissionPercent())
+        assertEquals(120, cfg.operatorBaseMonthlyInr())
+        assertEquals(60, cfg.operatorExtraDeviceInr())
+        assertEquals("https://verify.example.com/hook", cfg.dodoVerifyEndpointUrl())
+        assertTrue(cfg.extraFlagsJson.length < 2000)
+    }
+
+    @Test
+    fun `aiQuotaPolicyEnforcesLimitsAdBonusBgLockAndFairUseCaps`() {
+        val cfg = com.example.model.AiQuotaControlConfig(
+            freeDailyTextLimit = 2,
+            adRewardTextBonus = 1,
+            freeBgImageLocked = true,
+            paidDailyTextCap = 100,
+            paidDailyImageCap = 20
+        )
+        // Compact serialization round-trip inside AdminGlobalConfigState
+        val global = com.example.model.AdminGlobalConfigState().withAiQuotaConfig(
+            cfg.copy(freeDailyTextLimit = 3, adRewardTextBonus = 2, paidDailyTextCap = 80, paidDailyImageCap = 15)
+        )
+        val parsed = global.parsedAiQuotaConfig()
+        assertEquals(3, parsed.freeDailyTextLimit)
+        assertEquals(2, parsed.adRewardTextBonus)
+        assertTrue(parsed.freeBgImageLocked)
+        assertEquals(80, parsed.paidDailyTextCap)
+        assertEquals(15, parsed.paidDailyImageCap)
+
+        // Free user: 2 allowed -> 3rd requires Rewarded Ad -> +1 bonus unlocks 3rd call
+        val day = "2026-12-22"
+        val snap1 = com.example.model.AiDailyUsageSnapshot(dateKey = day, freeTextUsed = 1)
+        assertEquals(
+            com.example.model.AiUsageCheckResult.Allowed,
+            com.example.model.AiQuotaDecisionEngine.checkTextUsage(false, false, cfg, snap1)
+        )
+        val snap2 = com.example.model.AiDailyUsageSnapshot(dateKey = day, freeTextUsed = 2)
+        val blocked = com.example.model.AiQuotaDecisionEngine.checkTextUsage(false, false, cfg, snap2)
+        assertTrue(blocked is com.example.model.AiUsageCheckResult.NeedsRewardedAdOrUpgrade)
+        val snapBonus = snap2.copy(freeAdBonusEarned = 1)
+        assertEquals(
+            com.example.model.AiUsageCheckResult.Allowed,
+            com.example.model.AiQuotaDecisionEngine.checkTextUsage(false, false, cfg, snapBonus)
+        )
+
+        // Free user: AI BG Image locked
+        assertEquals(
+            com.example.model.AiUsageCheckResult.BgImageLockedForFree,
+            com.example.model.AiQuotaDecisionEngine.checkBgImageUsage(false, false, cfg, snap1)
+        )
+
+        // Paid user: Fair-use caps enforced cleanly
+        val paidOk = com.example.model.AiDailyUsageSnapshot(dateKey = day, paidTextUsed = 99, paidImageUsed = 19)
+        assertEquals(
+            com.example.model.AiUsageCheckResult.Allowed,
+            com.example.model.AiQuotaDecisionEngine.checkTextUsage(true, false, cfg, paidOk)
+        )
+        assertEquals(
+            com.example.model.AiUsageCheckResult.Allowed,
+            com.example.model.AiQuotaDecisionEngine.checkBgImageUsage(true, false, cfg, paidOk)
+        )
+        val paidCapped = com.example.model.AiDailyUsageSnapshot(dateKey = day, paidTextUsed = 100, paidImageUsed = 20)
+        assertTrue(
+            com.example.model.AiQuotaDecisionEngine.checkTextUsage(true, false, cfg, paidCapped)
+                is com.example.model.AiUsageCheckResult.FairUseCapReached
+        )
+        assertTrue(
+            com.example.model.AiQuotaDecisionEngine.checkBgImageUsage(true, false, cfg, paidCapped)
+                is com.example.model.AiUsageCheckResult.FairUseCapReached
+        )
+
+        // Verified Admin bypasses caps and locks
+        assertEquals(
+            com.example.model.AiUsageCheckResult.Allowed,
+            com.example.model.AiQuotaDecisionEngine.checkBgImageUsage(false, true, cfg, paidCapped)
+        )
+    }
 }
+
+
+

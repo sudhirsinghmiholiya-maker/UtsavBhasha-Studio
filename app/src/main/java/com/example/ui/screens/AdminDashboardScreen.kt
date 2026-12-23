@@ -58,7 +58,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import com.example.security.AdminIntegrityReport
+import com.example.security.AdminSecurityLock
 import com.example.data.TemplateCatalog
 import com.example.model.ActiveSubscriptionState
 import com.example.model.AdminAccessPolicy
@@ -97,7 +104,11 @@ fun AdminDashboardScreen(
 ) {
     BackHandler { onBack() }
 
-    val isAdminVerified = isSignedIn && AdminAccessPolicy.isVerifiedAdmin(accountEmail, isEmailVerified)
+    val context = LocalContext.current
+    val integrityReport = remember(context) { AdminSecurityLock.verify(context) }
+    val isAdminVerified = isSignedIn &&
+        AdminAccessPolicy.isVerifiedAdmin(accountEmail, isEmailVerified) &&
+        integrityReport.isTrusted
 
     LaunchedEffect(isAdminVerified) {
         if (isAdminVerified && liveAnalytics.lastRefreshedMillis == 0L && !liveAnalytics.isLoading) {
@@ -152,13 +163,14 @@ fun AdminDashboardScreen(
                 isSignedIn = isSignedIn,
                 currentEmail = accountEmail,
                 isEmailVerified = isEmailVerified,
+                integrityReport = integrityReport,
                 onSwitchToAdminGmail = onSignOutForAdminLogin,
                 onBack = onBack
             )
             return@Column
         }
 
-        // Verified Admin Gmail Security Strip
+        // Verified Admin Gmail + Anti-Tamper Security Card
         Surface(
             color = Color(0xFFECFDF5),
             shape = RoundedCornerShape(14.dp),
@@ -206,12 +218,14 @@ fun AdminDashboardScreen(
             }
         }
 
+        AdminSecurityStatusCard(integrityReport = integrityReport)
+
         var selectedTab by remember { mutableIntStateOf(0) }
         TabRow(selectedTabIndex = selectedTab) {
             Tab(
                 selected = selectedTab == 0,
                 onClick = { selectedTab = 0 },
-                text = { Text("Analytics", maxLines = 1) },
+                text = { Text("Stats", maxLines = 1) },
                 icon = { Icon(Icons.Default.Analytics, contentDescription = null) },
                 modifier = Modifier.testTag("admin_tab_analytics")
             )
@@ -232,7 +246,14 @@ fun AdminDashboardScreen(
             Tab(
                 selected = selectedTab == 3,
                 onClick = { selectedTab = 3 },
-                text = { Text("Controls", maxLines = 1) },
+                text = { Text("Market", maxLines = 1) },
+                icon = { Icon(Icons.Default.Campaign, contentDescription = null) },
+                modifier = Modifier.testTag("admin_tab_market")
+            )
+            Tab(
+                selected = selectedTab == 4,
+                onClick = { selectedTab = 4 },
+                text = { Text("AI+", maxLines = 1) },
                 icon = { Icon(Icons.Default.SettingsRemote, contentDescription = null) },
                 modifier = Modifier.testTag("admin_tab_controls")
             )
@@ -284,7 +305,19 @@ fun AdminDashboardScreen(
                     onSaveGlobalConfig = onSaveGlobalConfig
                 )
             }
+            3 -> {
+                com.example.ui.components.AdminMarketplacePanel(
+                    globalConfig = globalConfig,
+                    isSavingConfig = isSavingConfig,
+                    onSaveGlobalConfig = onSaveGlobalConfig
+                )
+            }
             else -> {
+                com.example.ui.components.AdminAiQuotaPanel(
+                    globalConfig = globalConfig,
+                    isSaving = isSavingConfig,
+                    onSaveGlobalConfig = onSaveGlobalConfig
+                )
                 AdminRemoteControlsPanel(
                     globalConfig = globalConfig,
                     isSaving = isSavingConfig,
@@ -296,10 +329,109 @@ fun AdminDashboardScreen(
 }
 
 @Composable
+private fun AdminSecurityStatusCard(
+    integrityReport: AdminIntegrityReport
+) {
+    val clipboardManager = LocalClipboardManager.current
+    var copied by remember { mutableStateOf(false) }
+
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+        ),
+        border = BorderStroke(
+            1.dp,
+            if (integrityReport.isCertPinned) Color(0xFF15803D).copy(alpha = 0.45f)
+            else MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("admin_security_lock_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Security,
+                    contentDescription = "App Integrity Lock",
+                    tint = if (integrityReport.isCertPinned) Color(0xFF15803D) else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = "Anti-Tamper APK Lock & सुरक्षा स्थिति",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = if (integrityReport.isCertPinned) Color(0xFF15803D).copy(alpha = 0.14f)
+                    else MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                ) {
+                    Text(
+                        text = if (integrityReport.isCertPinned) "PINNED ✓" else "ACTIVE",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (integrityReport.isCertPinned) Color(0xFF15803D) else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+            Text(
+                text = integrityReport.reasonHindi,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = "Package: ${integrityReport.packageName} • Server Rule: ${AdminAccessPolicy.ADMIN_EMAIL}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (integrityReport.certSha256.isNotBlank()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "SHA-256: ${integrityReport.shortFingerprint}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            clipboardManager.setText(AnnotatedString(integrityReport.certSha256))
+                            copied = true
+                        },
+                        modifier = Modifier.testTag("admin_copy_sha256_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ContentCopy,
+                            contentDescription = "Copy SHA-256 fingerprint",
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (copied) "कॉपी हो गया ✓" else "Copy")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun AdminLockedGateCard(
     isSignedIn: Boolean,
     currentEmail: String,
     isEmailVerified: Boolean,
+    integrityReport: AdminIntegrityReport,
     onSwitchToAdminGmail: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -329,6 +461,7 @@ private fun AdminLockedGateCard(
             )
             Text(
                 text = when {
+                    !integrityReport.isTrusted -> integrityReport.reasonHindi
                     !isSignedIn ->
                         "Admin Panel खोलने के लिए वेरीफाइड Admin Gmail (${AdminAccessPolicy.ADMIN_EMAIL}) से साइन-इन करना ज़रूरी है।"
                     !isEmailVerified ->
@@ -339,14 +472,16 @@ private fun AdminLockedGateCard(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
-            Button(
-                onClick = onSwitchToAdminGmail,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("admin_gate_switch_account_button")
-            ) {
-                Text("Admin Gmail से साइन-इन करें", fontWeight = FontWeight.Bold)
+            if (integrityReport.isTrusted) {
+                Button(
+                    onClick = onSwitchToAdminGmail,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("admin_gate_switch_account_button")
+                ) {
+                    Text("Admin Gmail से साइन-इन करें", fontWeight = FontWeight.Bold)
+                }
             }
             OutlinedButton(
                 onClick = onBack,

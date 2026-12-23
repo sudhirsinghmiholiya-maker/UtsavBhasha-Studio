@@ -36,6 +36,33 @@ enum class GlobalMarketMode(
     }
 }
 
+enum class GlobalAppOperatingMode(
+    val id: String,
+    val shortLabel: String,
+    val descriptionHindi: String
+) {
+    NORMAL(
+        id = "normal",
+        shortLabel = "Normal Mode",
+        descriptionHindi = "हर यूज़र को उसके अपने प्लान (Free / Starter / Paid) के हिसाब से फीचर्स और ऐड दिखेंगे।"
+    ),
+    PROMO_FREE_ALL(
+        id = "free_all",
+        shortLabel = "Free Promo (सभी को Pro)",
+        descriptionHindi = "ऑफ़र मोड: सभी यूज़र्स के लिए बिना वॉटरमार्क, अनलिमिटेड AI और Ad-Free अनुभव तुरंत चालू।"
+    ),
+    MAINTENANCE(
+        id = "maintenance",
+        shortLabel = "Maintenance Mode",
+        descriptionHindi = "सभी यूज़र्स को ऊपर सूचना बैनर दिखेगा और नया अपडेट या रखरखाव स्थिति तुरंत लागू होगी।"
+    );
+
+    companion object {
+        fun fromId(id: String?): GlobalAppOperatingMode =
+            entries.firstOrNull { it.id.equals(id?.trim(), ignoreCase = true) } ?: NORMAL
+    }
+}
+
 data class AdminGlobalConfigState(
     val bannerAdsEnabled: Boolean = true,
     val aiGeneratorEnabled: Boolean = true,
@@ -107,6 +134,78 @@ data class AdminGlobalConfigState(
             bannerAdsEnabled = sanitized.masterAdsEnabled,
             extraFlagsJson = encodeFlatStringJson(map).take(2000)
         )
+    }
+
+    fun resolvedAppOperatingMode(): GlobalAppOperatingMode {
+        val raw = parseFlatStringJson(extraFlagsJson)["appMode"]
+        if (!raw.isNullOrBlank()) return GlobalAppOperatingMode.fromId(raw)
+        return if (maintenanceBannerEnabled) GlobalAppOperatingMode.MAINTENANCE else GlobalAppOperatingMode.NORMAL
+    }
+
+    fun withAppOperatingMode(mode: GlobalAppOperatingMode): AdminGlobalConfigState {
+        val map = parseFlatStringJson(extraFlagsJson).toMutableMap()
+        if (mode == GlobalAppOperatingMode.NORMAL) {
+            map.remove("appMode")
+        } else {
+            map["appMode"] = mode.id
+        }
+        return copy(
+            maintenanceBannerEnabled = mode == GlobalAppOperatingMode.MAINTENANCE,
+            extraFlagsJson = encodeFlatStringJson(map).take(2000)
+        )
+    }
+
+    fun printCommissionPercent(): Int {
+        val raw = parseFlatStringJson(extraFlagsJson)["pComm"]?.toIntOrNull()
+            ?: PrintCommissionPolicy.DEFAULT_COMMISSION_PERCENT
+        return PrintCommissionPolicy.clampPercent(raw)
+    }
+
+    fun withPrintCommissionPercent(percent: Int): AdminGlobalConfigState {
+        val safe = PrintCommissionPolicy.clampPercent(percent)
+        val map = parseFlatStringJson(extraFlagsJson).toMutableMap()
+        if (safe == PrintCommissionPolicy.DEFAULT_COMMISSION_PERCENT) {
+            map.remove("pComm")
+        } else {
+            map["pComm"] = safe.toString()
+        }
+        return copy(extraFlagsJson = encodeFlatStringJson(map).take(2000))
+    }
+
+    fun operatorBaseMonthlyInr(): Int {
+        val raw = parseFlatStringJson(extraFlagsJson)["opBase"]?.toIntOrNull()
+            ?: OperatorPricingPolicy.DEFAULT_BASE_MONTHLY_INR
+        return raw.coerceIn(0, 25000)
+    }
+
+    fun operatorExtraDeviceInr(): Int {
+        val raw = parseFlatStringJson(extraFlagsJson)["opExtra"]?.toIntOrNull()
+            ?: OperatorPricingPolicy.DEFAULT_EXTRA_DEVICE_INR
+        return raw.coerceIn(0, 10000)
+    }
+
+    fun withOperatorPricing(baseMonthlyInr: Int, extraPerDeviceInr: Int): AdminGlobalConfigState {
+        val map = parseFlatStringJson(extraFlagsJson).toMutableMap()
+        val safeBase = baseMonthlyInr.coerceIn(0, 25000)
+        val safeExtra = extraPerDeviceInr.coerceIn(0, 10000)
+        if (safeBase == OperatorPricingPolicy.DEFAULT_BASE_MONTHLY_INR) map.remove("opBase") else map["opBase"] = safeBase.toString()
+        if (safeExtra == OperatorPricingPolicy.DEFAULT_EXTRA_DEVICE_INR) map.remove("opExtra") else map["opExtra"] = safeExtra.toString()
+        return copy(extraFlagsJson = encodeFlatStringJson(map).take(2000))
+    }
+
+    fun parsedAiQuotaConfig(): AiQuotaControlConfig =
+        AiQuotaControlConfig.decodeCompact(parseFlatStringJson(extraFlagsJson)["aiQ"])
+
+    fun withAiQuotaConfig(config: AiQuotaControlConfig): AdminGlobalConfigState {
+        val sanitized = config.sanitized()
+        val map = parseFlatStringJson(extraFlagsJson).toMutableMap()
+        val encoded = sanitized.encodeCompact()
+        if (encoded == AiQuotaControlConfig.DEFAULT.encodeCompact()) {
+            map.remove("aiQ")
+        } else {
+            map["aiQ"] = encoded
+        }
+        return copy(extraFlagsJson = encodeFlatStringJson(map).take(2000))
     }
 
     companion object {

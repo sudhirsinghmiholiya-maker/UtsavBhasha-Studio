@@ -268,6 +268,18 @@ service cloud.firestore {
 
         allow delete: if isSignedIn() && isValidId(userId) && isValidId(draftId) && isOwner(userId);
       }
+
+      // 3b. Active Multi-Device Login Sessions (Owner-only + Admin read)
+      match /devices/{deviceId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(deviceId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && (isOwner(userId) || isAdmin());
+        allow create, update: if isSignedIn() && isValidId(userId) && isValidId(deviceId) && isOwner(userId) &&
+                                 incoming().deviceId is string && incoming().deviceId == deviceId &&
+                                 incoming().deviceModel is string && incoming().deviceModel.size() <= 80 &&
+                                 incoming().roleId is string && incoming().roleId in ['customer', 'print_operator'] &&
+                                 incoming().lastActiveAt is timestamp && incoming().lastActiveAt <= request.time;
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(deviceId) && (isOwner(userId) || isAdmin());
+      }
     }
 
     // 4. Global App Config (Readable by signed-in users for live flags; writable ONLY by verified Admin Gmail)
@@ -304,6 +316,123 @@ service cloud.firestore {
                        ]);
 
       allow delete: if false;
+    }
+
+    // 5. Print Marketplace Operators (Flex / Offset / 3D Print / Card Shops)
+    function isValidPrintOperator(data, operatorId) {
+      return data.operatorId is string && data.operatorId == operatorId &&
+             data.ownerUid is string && data.ownerUid == operatorId &&
+             data.businessName is string && data.businessName.size() >= 2 && data.businessName.size() <= 100 &&
+             data.ownerName is string && data.ownerName.size() <= 80 &&
+             data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 24 &&
+             data.city is string && data.city.size() >= 2 && data.city.size() <= 60 &&
+             data.state is string && data.state.size() <= 60 &&
+             data.pincode is string && data.pincode.size() <= 12 &&
+             data.serviceIdsCsv is string && data.serviceIdsCsv.size() >= 1 && data.serviceIdsCsv.size() <= 200 &&
+             data.startingRateText is string && data.startingRateText.size() <= 80 &&
+             data.turnaroundText is string && data.turnaroundText.size() <= 60 &&
+             data.machineDetails is string && data.machineDetails.size() <= 220 &&
+             data.status is string && data.status in ['pending', 'approved', 'suspended'] &&
+             data.completedOrders is int && data.completedOrders >= 0 &&
+             data.ratingTenths is int && data.ratingTenths >= 10 && data.ratingTenths <= 50 &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /print_operators/{operatorId} {
+      // Signed-in users can view approved operators; owners & Admin can view pending/suspended profiles
+      allow get: if isSignedIn() && isValidId(operatorId) &&
+                    (existing().status == 'approved' || isOwner(operatorId) || isAdmin());
+      allow list: if isSignedIn() &&
+                     (existing().status == 'approved' || existing().ownerUid == request.auth.uid || isAdmin());
+
+      // Operators register ONLY in 'pending' status (cannot self-approve)
+      allow create: if isSignedIn() &&
+                       isValidId(operatorId) &&
+                       isOwner(operatorId) &&
+                       isValidPrintOperator(incoming(), operatorId) &&
+                       (incoming().status == 'pending' || isAdmin());
+
+      // Owner edits shop details without changing status/rating/completedOrders; Admin controls approvals
+      allow update: if isSignedIn() &&
+                       isValidId(operatorId) &&
+                       isValidPrintOperator(incoming(), operatorId) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       (
+                         (isOwner(operatorId) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'businessName', 'ownerName', 'phone', 'city', 'state', 'pincode',
+                             'serviceIdsCsv', 'startingRateText', 'turnaroundText',
+                             'machineDetails', 'updatedAt'
+                           ])
+                         ) ||
+                         isAdmin()
+                       );
+
+      allow delete: if isAdmin();
+    }
+
+    // 6. Print Marketplace Orders (Customer ↔ Operator ↔ Platform Commission Escrow Tracking)
+    function isValidPrintOrder(data, orderId) {
+      return data.orderId is string && data.orderId == orderId &&
+             data.customerUid is string && data.customerUid.size() >= 1 && data.customerUid.size() <= 128 &&
+             data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
+             data.customerPhone is string && data.customerPhone.size() >= 7 && data.customerPhone.size() <= 24 &&
+             data.customerCity is string && data.customerCity.size() <= 60 &&
+             data.deliveryAddress is string && data.deliveryAddress.size() <= 220 &&
+             data.operatorUid is string && data.operatorUid.size() >= 1 && data.operatorUid.size() <= 128 &&
+             data.operatorName is string && data.operatorName.size() <= 100 &&
+             data.serviceCategoryId is string && data.serviceCategoryId.size() <= 40 &&
+             data.designTitle is string && data.designTitle.size() <= 120 &&
+             data.sizeSpec is string && data.sizeSpec.size() <= 120 &&
+             data.quantity is int && data.quantity >= 1 && data.quantity <= 10000 &&
+             data.estimatedTotalInr is int && data.estimatedTotalInr >= 0 && data.estimatedTotalInr <= 10000000 &&
+             data.commissionPercent is int && data.commissionPercent >= 0 && data.commissionPercent <= 35 &&
+             data.commissionAmountInr is int && data.commissionAmountInr >= 0 && data.commissionAmountInr <= data.estimatedTotalInr &&
+             data.operatorPayoutInr is int && data.operatorPayoutInr >= 0 && data.operatorPayoutInr <= data.estimatedTotalInr &&
+             data.commissionAmountInr + data.operatorPayoutInr == data.estimatedTotalInr &&
+             data.notes is string && data.notes.size() <= 300 &&
+             data.status is string && data.status in ['pending', 'quoted', 'accepted', 'printing', 'ready', 'completed', 'cancelled'] &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /print_orders/{orderId} {
+      allow get: if isSignedIn() && isValidId(orderId) &&
+                    (existing().customerUid == request.auth.uid ||
+                     existing().operatorUid == request.auth.uid ||
+                     isAdmin());
+      allow list: if isSignedIn() &&
+                     (existing().customerUid == request.auth.uid ||
+                      existing().operatorUid == request.auth.uid ||
+                      isAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(orderId) &&
+                       incoming().customerUid == request.auth.uid &&
+                       incoming().status == 'pending' &&
+                       isValidPrintOrder(incoming(), orderId);
+
+      allow update: if isSignedIn() &&
+                       isValidId(orderId) &&
+                       isValidPrintOrder(incoming(), orderId) &&
+                       incoming().customerUid == existing().customerUid &&
+                       incoming().operatorUid == existing().operatorUid &&
+                       (
+                         isAdmin() ||
+                         (existing().operatorUid == request.auth.uid &&
+                           incoming().commissionPercent == existing().commissionPercent &&
+                           incoming().commissionAmountInr == int((incoming().estimatedTotalInr * existing().commissionPercent) / 100) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'status', 'estimatedTotalInr',
+                             'commissionAmountInr', 'operatorPayoutInr', 'updatedAt'
+                           ])
+                         ) ||
+                         (existing().customerUid == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+                           incoming().status in ['accepted', 'cancelled']
+                         )
+                       );
+
+      allow delete: if isAdmin();
     }
   }
 }

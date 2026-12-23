@@ -2241,7 +2241,7 @@ class StudioViewModel @JvmOverloads constructor(
         region: PricingRegion = _uiState.value.globalAppConfig.resolveEffectivePricingRegion(
             deviceDetected = PricingRegion.detectDefault(language = _uiState.value.selectedLanguage),
             adminPreviewOverride = _uiState.value.selectedPricingRegion,
-            isAdminVerified = _uiState.value.selectedPricingRegion != null
+            isAdminVerified = isCurrentUserVerifiedAdmin()
         )
     ) {
         if (tier == SubscriptionPlanTier.FREE) {
@@ -2259,11 +2259,19 @@ class StudioViewModel @JvmOverloads constructor(
         _uiState.update { it.copy(pendingPlanMandate = null) }
     }
 
+    private fun isCurrentUserVerifiedAdmin(): Boolean {
+        val currentUser = runCatching {
+            com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
+        }.getOrNull()
+        val email = currentUser?.email ?: _uiState.value.userAccount?.email.orEmpty()
+        val emailVerified = currentUser?.isEmailVerified == true
+        return com.example.model.AdminAccessPolicy.isVerifiedAdmin(email, isEmailVerified = emailVerified)
+    }
+
     fun confirmPendingPlanMandate(mandateProvider: String = MerchantUpiConfig.PAYMENT_PROVIDER) {
         val pending = _uiState.value.pendingPlanMandate ?: return
         _uiState.update { it.copy(pendingPlanMandate = null) }
-        val userEmail = _uiState.value.userAccount?.email.orEmpty()
-        val isVerifiedAdmin = com.example.model.AdminAccessPolicy.isVerifiedAdmin(userEmail, isEmailVerified = true)
+        val isVerifiedAdmin = isCurrentUserVerifiedAdmin()
         if (isVerifiedAdmin && mandateProvider.contains("admin", ignoreCase = true)) {
             activateSubscriptionPlan(
                 tier = pending.tier,

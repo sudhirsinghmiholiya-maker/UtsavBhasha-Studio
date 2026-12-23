@@ -3,6 +3,7 @@ package com.example.data
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.billing.MandateStatus
@@ -51,7 +52,9 @@ data class StudioPreferences(
     val useFirebaseCloudAi: Boolean = false,
     val welcomeSoundEnabled: Boolean = true,
     val occasionRemindersEnabled: Boolean = false,
-    val activeSubscription: ActiveSubscriptionState = ActiveSubscriptionState()
+    val activeSubscription: ActiveSubscriptionState = ActiveSubscriptionState(),
+    val aiDesignerQuotaDate: String = "",
+    val aiDesignerUsedToday: Int = 0
 )
 
 class StudioPreferencesRepository(private val context: Context) {
@@ -75,6 +78,8 @@ class StudioPreferencesRepository(private val context: Context) {
         val SUBSCRIPTION_JSON = stringPreferencesKey("active_subscription_json")
         val MANDATE_LEDGER_JSON = stringPreferencesKey("recurring_mandate_ledger_json")
         val LAST_USER_ID = stringPreferencesKey("last_active_user_id")
+        val AI_DESIGNER_QUOTA_DATE = stringPreferencesKey("ai_designer_quota_date")
+        val AI_DESIGNER_USED_TODAY = intPreferencesKey("ai_designer_used_today")
     }
 
     val preferences: Flow<StudioPreferences> = context.studioDataStore.data.map { prefs ->
@@ -100,7 +105,9 @@ class StudioPreferencesRepository(private val context: Context) {
             useFirebaseCloudAi = prefs[Keys.USE_FIREBASE_AI] ?: false,
             welcomeSoundEnabled = prefs[Keys.WELCOME_SOUND_ENABLED] ?: true,
             occasionRemindersEnabled = prefs[Keys.OCCASION_REMINDERS_ENABLED] ?: false,
-            activeSubscription = decodedSub
+            activeSubscription = decodedSub,
+            aiDesignerQuotaDate = prefs[Keys.AI_DESIGNER_QUOTA_DATE] ?: "",
+            aiDesignerUsedToday = prefs[Keys.AI_DESIGNER_USED_TODAY] ?: 0
         )
     }
 
@@ -297,6 +304,22 @@ class StudioPreferencesRepository(private val context: Context) {
 
     suspend fun setOccasionRemindersEnabled(enabled: Boolean) {
         context.studioDataStore.edit { it[Keys.OCCASION_REMINDERS_ENABLED] = enabled }
+    }
+
+    suspend fun consumeFreeAiDesignCredit(todayKey: String): Int {
+        var nextUsed = 0
+        context.studioDataStore.edit { prefs ->
+            val currentDate = prefs[Keys.AI_DESIGNER_QUOTA_DATE].orEmpty()
+            val currentUsed = if (currentDate == todayKey) {
+                (prefs[Keys.AI_DESIGNER_USED_TODAY] ?: 0).coerceAtLeast(0)
+            } else {
+                0
+            }
+            nextUsed = currentUsed + 1
+            prefs[Keys.AI_DESIGNER_QUOTA_DATE] = todayKey
+            prefs[Keys.AI_DESIGNER_USED_TODAY] = nextUsed
+        }
+        return nextUsed
     }
 
     suspend fun updateUpiDetails(upiId: String, merchantName: String) {

@@ -162,3 +162,83 @@ test("isAllowedDodoApiBaseUrl strictly permits only official Dodo HTTPS hosts", 
   assert.equal(isAllowedDodoApiBaseUrl("http://live.dodopayments.com"), false);
   assert.equal(isAllowedDodoApiBaseUrl("https://evil.example.com"), false);
 });
+
+test("computeEntitlementUpdate resolves per-cycle customer IDs and Print Operator multi-device plans from extraFlagsJson", () => {
+  const now = 1766150000000;
+  const day = 86400000;
+  const globalConfig = {
+    merchantUpiId: "starter:pdt_str_legacy",
+    dodoUsdPaymentId: "",
+    extraFlagsJson: JSON.stringify({
+      dInrC: "starter_1m:pdt_str_1m;standard_1y:pdt_std_1y;pro_1m:pdt_pro_1m",
+      dUsdC: "pro_3m:pdt_usd_pro_3m",
+      opDodo: "op1:pdt_op_1;op3_3m:pdt_op_3_3m;op5_1y:pdt_op_5_1y",
+    }),
+  };
+
+  // Exact customer 1m cycle resolves over legacy tier fallback
+  const str1m = computeEntitlementUpdate({
+    eventType: "payment.succeeded",
+    data: {
+      payment_id: "pay_str_1m",
+      product_id: "pdt_str_1m",
+      metadata: { firebase_uid: "u1" },
+    },
+    globalConfig,
+    nowMillis: now,
+  });
+  assert.equal(str1m.action, "grant");
+  assert.equal(str1m.fields.activeTierId, "starter");
+  assert.equal(str1m.fields.billingCycleId, "1m");
+  assert.equal(str1m.fields.periodEndMillis, now + 30 * day);
+
+  // Exact USD 3m cycle
+  const usdPro3m = computeEntitlementUpdate({
+    eventType: "subscription.active",
+    data: {
+      subscription_id: "sub_usd_3m",
+      product_id: "pdt_usd_pro_3m",
+      metadata: { firebase_uid: "u2" },
+    },
+    globalConfig,
+    nowMillis: now,
+  });
+  assert.equal(usdPro3m.action, "grant");
+  assert.equal(usdPro3m.fields.activeTierId, "pro_bundle");
+  assert.equal(usdPro3m.fields.billingCycleId, "3m");
+  assert.equal(usdPro3m.fields.periodEndMillis, now + 90 * day);
+
+  // Operator 3-device quarterly plan via product ID
+  const op3 = computeEntitlementUpdate({
+    eventType: "payment.succeeded",
+    data: {
+      payment_id: "pay_op3",
+      product_id: "pdt_op_3_3m",
+      metadata: { firebase_uid: "op_uid" },
+    },
+    globalConfig,
+    nowMillis: now,
+  });
+  assert.equal(op3.action, "grant_operator");
+  assert.equal(op3.fields, null);
+  assert.equal(op3.operatorFields.roleId, "print_operator");
+  assert.equal(op3.operatorFields.deviceSeats, 3);
+  assert.equal(op3.operatorFields.billingCycleId, "3m");
+  assert.equal(op3.operatorFields.periodEndMillis, now + 90 * day);
+
+  // Operator 5-device yearly plan via metadata
+  const op5Meta = computeEntitlementUpdate({
+    eventType: "subscription.active",
+    data: {
+      subscription_id: "sub_op5",
+      metadata: { firebase_uid: "op_uid2", role: "print_operator", device_seats: "5", cycle: "1y" },
+    },
+    globalConfig,
+    nowMillis: now,
+  });
+  assert.equal(op5Meta.action, "grant_operator");
+  assert.equal(op5Meta.operatorFields.deviceSeats, 5);
+  assert.equal(op5Meta.operatorFields.billingCycleId, "1y");
+  assert.equal(op5Meta.operatorFields.periodEndMillis, now + 365 * day);
+});
+

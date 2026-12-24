@@ -18,14 +18,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.AddBusiness
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Print
-import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Storefront
@@ -62,15 +67,24 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.example.data.FirestorePrintMarketplaceRepository
+import com.example.model.GeoPoint
+import com.example.model.MarketplaceFulfillmentMode
+import com.example.model.MatchedPrintOperator
 import com.example.model.PosterDraft
 import com.example.model.PrintCommissionPolicy
 import com.example.model.PrintJobSpec
+import com.example.model.PrintLocationMatcher
 import com.example.model.PrintOperatorProfile
 import com.example.model.PrintOperatorStatus
 import com.example.model.PrintOrderRecord
 import com.example.model.PrintOrderStatus
 import com.example.model.PrintPartnerCategory
+import com.example.ui.components.PrintUserLocationStore
+import com.example.ui.components.SavedUserLocationPrefs
+import com.example.ui.components.UserLocationFilterCard
+import com.example.ui.components.readLastKnownCoarseGeoPoint
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.launch
@@ -86,6 +100,8 @@ fun PrintMarketplaceScreen(
     commissionPercent: Int,
     operatorBaseMonthlyInr: Int = com.example.model.OperatorPricingPolicy.DEFAULT_BASE_MONTHLY_INR,
     operatorExtraDeviceInr: Int = com.example.model.OperatorPricingPolicy.DEFAULT_EXTRA_DEVICE_INR,
+    operatorDodoProductIds: String = "",
+    currentUserEmail: String = "",
     currentRole: com.example.model.UserAccountRole = com.example.model.UserAccountRole.CUSTOMER,
     currentDeviceSeats: Int = 1,
     onRoleAndSeatsSaved: (com.example.model.UserAccountRole, Int) -> Unit = { _, _ -> },
@@ -96,7 +112,8 @@ fun PrintMarketplaceScreen(
 ) {
     BackHandler { onBack() }
 
-    val repo = remember { FirestorePrintMarketplaceRepository() }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val repo = remember(context) { FirestorePrintMarketplaceRepository(context.applicationContext) }
     val scope = rememberCoroutineScope()
     val currentUid = remember(isSignedIn) {
         runCatching { Firebase.auth.currentUser?.uid.orEmpty() }.getOrDefault("")
@@ -110,7 +127,25 @@ fun PrintMarketplaceScreen(
     var selectedTab by remember { mutableIntStateOf(0) }
     var selectedCategory by remember { mutableStateOf<PrintPartnerCategory?>(null) }
     var cityQuery by remember { mutableStateOf("") }
-    var operatorToOrderFrom by remember { mutableStateOf<PrintOperatorProfile?>(null) }
+    var operatorToOrderFrom by remember { mutableStateOf<MatchedPrintOperator?>(null) }
+
+    val savedLocation = remember(context) { PrintUserLocationStore.load(context) }
+    var userCountry by remember { mutableStateOf(savedLocation.country) }
+    var userCity by remember { mutableStateOf(savedLocation.city) }
+    var userPostalCode by remember { mutableStateOf(savedLocation.postalCode) }
+    var userGeoPoint by remember { mutableStateOf(savedLocation.geoPoint) }
+
+    LaunchedEffect(userCountry, userCity, userPostalCode, userGeoPoint) {
+        PrintUserLocationStore.save(
+            context,
+            SavedUserLocationPrefs(
+                country = userCountry,
+                city = userCity,
+                postalCode = userPostalCode,
+                geoPoint = userGeoPoint
+            )
+        )
+    }
 
     Column(
         modifier = modifier
@@ -204,7 +239,7 @@ fun PrintMarketplaceScreen(
                 selected = selectedTab == 1,
                 onClick = { selectedTab = 1 },
                 text = { Text("मेरे ऑर्डर (${myCustomerOrders.size})", maxLines = 1) },
-                icon = { Icon(Icons.Default.ReceiptLong, contentDescription = null) },
+                icon = { Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = null) },
                 modifier = Modifier.testTag("print_hub_tab_orders")
             )
             Tab(
@@ -218,13 +253,56 @@ fun PrintMarketplaceScreen(
 
         when (selectedTab) {
             0 -> {
+                if (activeDraft.title.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Default.Print, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "प्रिंट के लिए तैयार डिज़ाइन: ${activeDraft.title}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = "साइज़: ${activePrintSpec.sizeLabel} • नीचे अपने बाज़ार का ऑपरेटर चुनकर ऑर्डर भेजें",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+                UserLocationFilterCard(
+                    country = userCountry,
+                    city = userCity,
+                    postalCode = userPostalCode,
+                    geoPoint = userGeoPoint,
+                    onCountryChange = { userCountry = it },
+                    onCityChange = { userCity = it },
+                    onPostalCodeChange = { userPostalCode = it },
+                    onGeoPointCaptured = { userGeoPoint = it },
+                    onShowMessage = onShowMessage
+                )
                 OutlinedTextField(
                     value = cityQuery,
                     onValueChange = { cityQuery = it },
-                    label = { Text("शहर या दुकान खोजें") },
+                    label = { Text("दुकान, मशीन या प्रिंट सेवा खोजें") },
+                    placeholder = { Text("जैसे: Flex, 3D, शादी कार्ड, Offset, Jaipur...") },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("print_hub_search_input")
                 )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -244,17 +322,27 @@ fun PrintMarketplaceScreen(
                     }
                 }
 
-                val filtered = approvedOperators.filter { op ->
-                    val matchesCat = selectedCategory == null || selectedCategory!!.id in op.serviceIds
-                    val q = cityQuery.trim().lowercase()
-                    val matchesQuery = q.isBlank() ||
-                        op.city.lowercase().contains(q) ||
-                        op.businessName.lowercase().contains(q) ||
-                        op.state.lowercase().contains(q)
-                    matchesCat && matchesQuery
+                val matchedOperators = remember(
+                    approvedOperators,
+                    userCity,
+                    userPostalCode,
+                    userCountry,
+                    userGeoPoint,
+                    selectedCategory,
+                    cityQuery
+                ) {
+                    PrintLocationMatcher.matchAndSortOperators(
+                        operators = approvedOperators,
+                        userCity = userCity,
+                        userPostalCode = userPostalCode,
+                        userCountry = userCountry,
+                        userGeo = userGeoPoint,
+                        selectedCategory = selectedCategory,
+                        query = cityQuery
+                    )
                 }
 
-                if (filtered.isEmpty()) {
+                if (matchedOperators.isEmpty()) {
                     Card(
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
@@ -264,9 +352,9 @@ fun PrintMarketplaceScreen(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("अभी इस श्रेणी में कोई वेरीफाइड प्रिंटर शॉप उपलब्ध नहीं है।", fontWeight = FontWeight.Bold)
+                            Text("अभी आपके क्षेत्र/श्रेणी में कोई वेरीफाइड प्रिंटर शॉप उपलब्ध नहीं है।", fontWeight = FontWeight.Bold)
                             Text(
-                                "यदि आप खुद फ्लेक्स मशीन, प्रिंटिंग प्रेस या 3D प्रिंटर चलाते हैं, तो 'ऑपरेटर' टैब में अभी अपनी शॉप रजिस्टर करें!",
+                                "यदि आप खुद फ्लेक्स मशीन, प्रिंटिंग प्रेस या 3D प्रिंटर चलाते हैं, तो 'ऑपरेटर' टैब में अपनी लोकेशन व पिनकोड/ZIP के साथ शॉप जोड़ें!",
                                 style = MaterialTheme.typography.bodySmall
                             )
                             OutlinedButton(onClick = { selectedTab = 2 }) {
@@ -275,10 +363,10 @@ fun PrintMarketplaceScreen(
                         }
                     }
                 } else {
-                    filtered.forEach { op ->
+                    matchedOperators.forEach { matched ->
                         OperatorShopCard(
-                            operator = op,
-                            onOrderClick = { operatorToOrderFrom = op }
+                            matched = matched,
+                            onOrderClick = { operatorToOrderFrom = matched }
                         )
                     }
                 }
@@ -321,6 +409,9 @@ fun PrintMarketplaceScreen(
                     baseMonthlyInr = operatorBaseMonthlyInr,
                     extraPerDeviceInr = operatorExtraDeviceInr,
                     commissionPercent = commissionPercent,
+                    operatorDodoProductIds = operatorDodoProductIds,
+                    customerName = currentUserDisplayName,
+                    customerEmail = currentUserEmail,
                     isSignedIn = isSignedIn,
                     onRoleAndSeatsSaved = onRoleAndSeatsSaved,
                     onShowMessage = onShowMessage
@@ -330,6 +421,8 @@ fun PrintMarketplaceScreen(
                     existingProfile = myOperatorProfile,
                     incomingOrders = myOperatorOrders,
                     commissionPercent = commissionPercent,
+                    defaultCountry = userCountry,
+                    onShowMessage = onShowMessage,
                     onSaveProfile = { bName, oName, phone, city, state, pin, services, rate, turn, machines ->
                         scope.launch {
                             repo.saveOperatorRegistration(
@@ -347,9 +440,9 @@ fun PrintMarketplaceScreen(
                             ).onSuccess {
                                 onShowMessage(
                                     if (myOperatorProfile?.status == PrintOperatorStatus.APPROVED) {
-                                        "शॉप विवरण अपडेट हुआ ✓"
+                                        "शॉप व लोकेशन विवरण अपडेट हुआ ✓"
                                     } else {
-                                        "रजिस्ट्रेशन सबमिट हुआ! Admin अनुमोदन के बाद आपकी शॉप लाइव होगी।"
+                                        "रजिस्ट्रेशन सबमिट हुआ! Admin अनुमोदन के बाद आपकी शॉप लोकेशन के अनुसार लाइव होगी।"
                                     }
                                 )
                             }.onFailure { err ->
@@ -378,12 +471,14 @@ fun PrintMarketplaceScreen(
         }
     }
 
-    // Place Print Order Dialog with live Commission Split Preview
-    operatorToOrderFrom?.let { op ->
+    // Place Print Order Dialog with Self-Pickup / Local Delivery & Commission Split Preview
+    operatorToOrderFrom?.let { matched ->
         PlaceOrderDialog(
-            operator = op,
+            matched = matched,
             defaultName = currentUserDisplayName,
             defaultPhone = currentUserPhone,
+            defaultCity = userCity.ifBlank { matched.operator.city },
+            defaultPostalCode = userPostalCode,
             designTitle = activeDraft.title.ifBlank { "Custom Poster" },
             sizeSpec = activePrintSpec.sizeLabel,
             commissionPercent = commissionPercent,
@@ -391,7 +486,7 @@ fun PrintMarketplaceScreen(
             onSubmit = { name, phone, city, address, catId, qty, estTotal, notes ->
                 scope.launch {
                     repo.placePrintOrder(
-                        operator = op,
+                        operator = matched.operator,
                         customerName = name,
                         customerPhone = phone,
                         customerCity = city,
@@ -419,13 +514,17 @@ fun PrintMarketplaceScreen(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OperatorShopCard(
-    operator: PrintOperatorProfile,
+    matched: MatchedPrintOperator,
     onOrderClick: () -> Unit
 ) {
+    val operator = matched.operator
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+        border = BorderStroke(
+            width = if (matched.matchRank <= 2) 1.5.dp else 1.dp,
+            color = if (matched.matchRank <= 2) Color(0xFF15803D).copy(alpha = 0.55f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+        ),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -437,9 +536,34 @@ private fun OperatorShopCard(
                 Icon(Icons.Default.Verified, contentDescription = "Verified", tint = Color(0xFF15803D), modifier = Modifier.size(18.dp))
                 Text("★ ${operator.formattedRating()}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
             }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = if (matched.matchRank <= 3) Color(0xFF15803D).copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant
+                ) {
+                    Text(
+                        text = "📍 ${matched.badgeHindi}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (matched.matchRank <= 3) Color(0xFF166534) else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+                if (matched.supportsPickup) {
+                    Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f)) {
+                        Text("Pickup ₹0", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp))
+                    }
+                }
+                if (matched.supportsLocalDelivery) {
+                    Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)) {
+                        Text("Local Delivery", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp))
+                    }
+                }
+            }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Icon(Icons.Default.LocationOn, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("${operator.city}, ${operator.state} • ${operator.turnaroundText}", style = MaterialTheme.typography.bodySmall)
+                val pinSuffix = if (operator.pincode.isNotBlank()) " - ${operator.pincode}" else ""
+                Text("${operator.city}, ${operator.state}$pinSuffix • ${matched.displayTurnaround}", style = MaterialTheme.typography.bodySmall)
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 operator.serviceCategories().forEach { cat ->
@@ -447,6 +571,14 @@ private fun OperatorShopCard(
                         Text(cat.shortLabel, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
                     }
                 }
+            }
+            if (matched.cleanMachineDetails.isNotBlank()) {
+                Text(
+                    text = "मशीनें: ${matched.cleanMachineDetails}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2
+                )
             }
             if (operator.startingRateText.isNotBlank()) {
                 Text("दरें: ${operator.startingRateText}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
@@ -485,6 +617,9 @@ private fun CustomerOrderCard(
             }
             Text("शॉप: ${order.operatorName} • Qty: ${order.quantity}", style = MaterialTheme.typography.bodySmall)
             Text("राशि: ₹${order.estimatedTotalInr} (सुरक्षा कमीशन ${order.commissionPercent}%)", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+            if (order.deliveryAddress.isNotBlank()) {
+                Text("डिलीवरी/पिकअप: ${order.deliveryAddress}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             if (order.status == PrintOrderStatus.QUOTED) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = onAcceptQuote, modifier = Modifier.weight(1f)) {
@@ -507,6 +642,8 @@ private fun OperatorPortalSection(
     existingProfile: PrintOperatorProfile?,
     incomingOrders: List<PrintOrderRecord>,
     commissionPercent: Int,
+    defaultCountry: String,
+    onShowMessage: (String) -> Unit,
     onSaveProfile: (
         businessName: String,
         ownerName: String,
@@ -521,17 +658,54 @@ private fun OperatorPortalSection(
     ) -> Unit,
     onUpdateOrder: (orderId: String, newStatus: PrintOrderStatus, quoteAmount: Int?) -> Unit
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val initialStateCountry = remember(existingProfile?.state, defaultCountry) {
+        if (!existingProfile?.state.isNullOrBlank()) {
+            PrintLocationMatcher.parseStateAndCountry(existingProfile?.state.orEmpty())
+        } else {
+            "" to defaultCountry
+        }
+    }
+    val initialModes = remember(existingProfile?.turnaroundText) {
+        PrintLocationMatcher.parseFulfillmentModes(existingProfile?.turnaroundText.orEmpty())
+    }
     var businessName by remember(existingProfile?.businessName) { mutableStateOf(existingProfile?.businessName.orEmpty()) }
     var ownerName by remember(existingProfile?.ownerName) { mutableStateOf(existingProfile?.ownerName.orEmpty()) }
     var phone by remember(existingProfile?.phone) { mutableStateOf(existingProfile?.phone.orEmpty()) }
     var city by remember(existingProfile?.city) { mutableStateOf(existingProfile?.city.orEmpty()) }
-    var state by remember(existingProfile?.state) { mutableStateOf(existingProfile?.state.orEmpty()) }
+    var state by remember(existingProfile?.state) { mutableStateOf(initialStateCountry.first) }
+    var country by remember(existingProfile?.state, defaultCountry) { mutableStateOf(initialStateCountry.second) }
     var pincode by remember(existingProfile?.pincode) { mutableStateOf(existingProfile?.pincode.orEmpty()) }
     var rates by remember(existingProfile?.startingRateText) { mutableStateOf(existingProfile?.startingRateText.orEmpty().ifBlank { "₹12/sq.ft से शुरू" }) }
-    var turnaround by remember(existingProfile?.turnaroundText) { mutableStateOf(existingProfile?.turnaroundText.orEmpty().ifBlank { "24 घंटे" }) }
-    var machines by remember(existingProfile?.machineDetails) { mutableStateOf(existingProfile?.machineDetails.orEmpty()) }
+    var turnaround by remember(existingProfile?.turnaroundText) {
+        mutableStateOf(PrintLocationMatcher.stripTurnaroundModes(existingProfile?.turnaroundText.orEmpty()).ifBlank { "24 घंटे" })
+    }
+    var supportsPickup by remember(existingProfile?.turnaroundText) { mutableStateOf(initialModes.first) }
+    var supportsLocalDelivery by remember(existingProfile?.turnaroundText) { mutableStateOf(initialModes.second) }
+    var machines by remember(existingProfile?.machineDetails) {
+        mutableStateOf(PrintLocationMatcher.stripGeoTag(existingProfile?.machineDetails.orEmpty()))
+    }
+    var shopGeoPoint by remember(existingProfile?.machineDetails) {
+        mutableStateOf(PrintLocationMatcher.extractGeoTag(existingProfile?.machineDetails.orEmpty()))
+    }
     var selectedServices by remember(existingProfile?.serviceIds) {
         mutableStateOf(existingProfile?.serviceIds?.toSet() ?: setOf(PrintPartnerCategory.FLEX_BANNER.id))
+    }
+
+    val shopGpsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            val found = readLastKnownCoarseGeoPoint(context)
+            if (found != null) {
+                shopGeoPoint = found
+                onShowMessage("शॉप की GPS लोकेशन जुड़ गई ✓ अब Save बटन दबाएँ।")
+            } else {
+                onShowMessage("GPS सिग्नल अभी नहीं मिला — आप पिनकोड / ZIP कोड से भी मैच होंगे।")
+            }
+        } else {
+            onShowMessage("लोकेशन अनुमति नहीं मिली — पिनकोड / ZIP कोड जरूर भरें।")
+        }
     }
 
     Card(
@@ -563,9 +737,87 @@ private fun OperatorPortalSection(
                 OutlinedTextField(value = ownerName, onValueChange = { ownerName = it.take(80) }, label = { Text("मालिक का नाम") }, singleLine = true, modifier = Modifier.weight(1f))
                 OutlinedTextField(value = phone, onValueChange = { phone = it.take(20) }, label = { Text("WhatsApp फ़ोन *") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true, modifier = Modifier.weight(1f))
             }
+            Text("देश (Country):", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                PrintLocationMatcher.supportedCountries.forEach { c ->
+                    FilterChip(selected = country.equals(c, ignoreCase = true), onClick = { country = c }, label = { Text(c) })
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = city, onValueChange = { city = it.take(60) }, label = { Text("शहर *") }, singleLine = true, modifier = Modifier.weight(1f))
-                OutlinedTextField(value = state, onValueChange = { state = it.take(60) }, label = { Text("राज्य") }, singleLine = true, modifier = Modifier.weight(1f))
+                OutlinedTextField(value = city, onValueChange = { city = it.take(60) }, label = { Text("शहर / मार्केट *") }, singleLine = true, modifier = Modifier.weight(1f))
+                OutlinedTextField(value = state, onValueChange = { state = it.take(36) }, label = { Text("राज्य / Region") }, singleLine = true, modifier = Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = pincode,
+                    onValueChange = { pincode = PrintLocationMatcher.normalizePostalCode(it) },
+                    label = { Text("पिनकोड / ZIP / पोस्टकोड *") },
+                    placeholder = { Text("302001 / 75001") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("operator_pincode_input")
+                )
+                OutlinedTextField(
+                    value = turnaround,
+                    onValueChange = { turnaround = it.take(36) },
+                    label = { Text("डिलीवरी समय (24 घंटे)") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            OutlinedButton(
+                onClick = {
+                    val granted = ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.ACCESS_COARSE_LOCATION
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (granted) {
+                        val found = readLastKnownCoarseGeoPoint(context)
+                        if (found != null) {
+                            shopGeoPoint = found
+                            onShowMessage("शॉप लोकेशन कैप्चर हुई ✓")
+                        } else {
+                            onShowMessage("GPS उपलब्ध नहीं है — पिनकोड / ZIP जरूर भरें।")
+                        }
+                    } else {
+                        shopGpsLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("operator_save_gps_button")
+            ) {
+                Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = if (shopGeoPoint != null && shopGeoPoint!!.isValid()) {
+                        "शॉप की लाइव लोकेशन सेव है ✓ (अपडेट करें)"
+                    } else {
+                        "मेरी शॉप की लोकेशन जोड़ें (आस-पास के ग्राहक मिलेंगे)"
+                    },
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Text("डिलीवरी / पिकअप विकल्प:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = supportsPickup,
+                    onClick = {
+                        if (supportsPickup && !supportsLocalDelivery) return@FilterChip
+                        supportsPickup = !supportsPickup
+                    },
+                    label = { Text("दुकान से पिकअप (₹0)") }
+                )
+                FilterChip(
+                    selected = supportsLocalDelivery,
+                    onClick = {
+                        if (supportsLocalDelivery && !supportsPickup) return@FilterChip
+                        supportsLocalDelivery = !supportsLocalDelivery
+                    },
+                    label = { Text("लोकल डिलीवरी उपलब्ध") }
+                )
             }
             Text("उपलब्ध मशीनें / सेवाएँ चुनें:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -582,12 +834,17 @@ private fun OperatorPortalSection(
                 }
             }
             OutlinedTextField(value = rates, onValueChange = { rates = it.take(80) }, label = { Text("शुरुआती दरें") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = machines, onValueChange = { machines = it.take(220) }, label = { Text("मशीन विवरण (जैसे Solvent 10ft / Epson / Bambu 3D)") }, maxLines = 2, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = machines, onValueChange = { machines = it.take(180) }, label = { Text("मशीन विवरण (जैसे Solvent 10ft / Epson / Bambu 3D)") }, maxLines = 2, modifier = Modifier.fillMaxWidth())
 
             Button(
                 onClick = {
                     if (businessName.isNotBlank() && phone.length >= 7 && city.isNotBlank()) {
-                        onSaveProfile(businessName, ownerName, phone, city, state, pincode, selectedServices.toList(), rates, turnaround, machines)
+                        val encodedState = PrintLocationMatcher.encodeStateAndCountry(state, country)
+                        val encodedTurnaround = PrintLocationMatcher.encodeTurnaroundWithModes(turnaround, supportsPickup, supportsLocalDelivery)
+                        val encodedMachines = PrintLocationMatcher.encodeGeoIntoMachineDetails(machines, shopGeoPoint)
+                        onSaveProfile(businessName, ownerName, phone, city, encodedState, pincode, selectedServices.toList(), rates, encodedTurnaround, encodedMachines)
+                    } else {
+                        onShowMessage("कृपया शॉप का नाम, वैध फ़ोन और शहर ज़रूर भरें।")
                     }
                 },
                 modifier = Modifier
@@ -613,8 +870,11 @@ private fun OperatorPortalSection(
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("${order.designTitle} • ${order.status.labelHindi}", fontWeight = FontWeight.Bold)
                     Text("ग्राहक: ${order.customerName} (${order.customerPhone}) • ${order.customerCity}", style = MaterialTheme.typography.bodySmall)
+                    if (order.deliveryAddress.isNotBlank()) {
+                        Text("डिलीवरी/पिकअप: ${order.deliveryAddress}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     Text("साइज़: ${order.sizeSpec} • Qty: ${order.quantity}", style = MaterialTheme.typography.bodySmall)
-                    val split = PrintCommissionPolicy.calculateOrderSplit(quoteInput.toIntOrNull() ?: order.estimatedTotalInr, commissionPercent)
+                    val split = PrintCommissionPolicy.calculateOrderSplit(quoteInput.toIntOrNull() ?: order.estimatedTotalInr, order.commissionPercent)
                     Text(
                         "कुल: ₹${split.grossAmountInr} • प्लेटफ़ॉर्म शुल्क (${split.commissionPercent}%): ₹${split.commissionAmountInr} • आपका नेट: ₹${split.operatorPayoutInr}",
                         style = MaterialTheme.typography.labelMedium,
@@ -658,19 +918,28 @@ private fun OperatorPortalSection(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PlaceOrderDialog(
-    operator: PrintOperatorProfile,
+    matched: MatchedPrintOperator,
     defaultName: String,
     defaultPhone: String,
+    defaultCity: String,
+    defaultPostalCode: String,
     designTitle: String,
     sizeSpec: String,
     commissionPercent: Int,
     onDismiss: () -> Unit,
     onSubmit: (name: String, phone: String, city: String, address: String, catId: String, qty: Int, estTotal: Int, notes: String) -> Unit
 ) {
+    val operator = matched.operator
+    val initialMode = when {
+        matched.supportsPickup -> MarketplaceFulfillmentMode.SELF_PICKUP
+        else -> MarketplaceFulfillmentMode.LOCAL_DELIVERY
+    }
     var name by remember { mutableStateOf(defaultName) }
     var phone by remember { mutableStateOf(defaultPhone) }
-    var city by remember { mutableStateOf(operator.city) }
+    var city by remember { mutableStateOf(defaultCity) }
+    var postalCode by remember { mutableStateOf(defaultPostalCode.ifBlank { operator.pincode }) }
     var address by remember { mutableStateOf("") }
+    var fulfillmentMode by remember { mutableStateOf(initialMode) }
     var qtyText by remember { mutableStateOf("100") }
     var notes by remember { mutableStateOf("") }
     var selectedCat by remember { mutableStateOf(operator.serviceCategories().firstOrNull() ?: PrintPartnerCategory.FLEX_BANNER) }
@@ -687,21 +956,46 @@ private fun PlaceOrderDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("डिज़ाइन: $designTitle", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                Text("डिज़ाइन: $designTitle • 📍 ${matched.badgeHindi}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     operator.serviceCategories().forEach { cat ->
                         FilterChip(selected = selectedCat == cat, onClick = { selectedCat = cat }, label = { Text(cat.shortLabel) })
                     }
                 }
+                Text("डिलीवरी / पिकअप तरीका:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (matched.supportsPickup) {
+                        FilterChip(
+                            selected = fulfillmentMode == MarketplaceFulfillmentMode.SELF_PICKUP,
+                            onClick = { fulfillmentMode = MarketplaceFulfillmentMode.SELF_PICKUP },
+                            label = { Text(MarketplaceFulfillmentMode.SELF_PICKUP.shortLabel) }
+                        )
+                    }
+                    if (matched.supportsLocalDelivery) {
+                        FilterChip(
+                            selected = fulfillmentMode == MarketplaceFulfillmentMode.LOCAL_DELIVERY,
+                            onClick = { fulfillmentMode = MarketplaceFulfillmentMode.LOCAL_DELIVERY },
+                            label = { Text(MarketplaceFulfillmentMode.LOCAL_DELIVERY.shortLabel) }
+                        )
+                    }
+                }
                 OutlinedTextField(value = name, onValueChange = { name = it.take(80) }, label = { Text("आपका नाम *") }, singleLine = true)
                 OutlinedTextField(value = phone, onValueChange = { phone = it.take(20) }, label = { Text("मोबाइल / WhatsApp *") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true)
                 OutlinedTextField(value = city, onValueChange = { city = it.take(60) }, label = { Text("शहर *") }, singleLine = true)
-                OutlinedTextField(value = address, onValueChange = { address = it.take(220) }, label = { Text("डिलीवरी पता") }, maxLines = 2)
+                OutlinedTextField(
+                    value = postalCode,
+                    onValueChange = { postalCode = PrintLocationMatcher.normalizePostalCode(it) },
+                    label = { Text("पिनकोड / ZIP कोड") },
+                    singleLine = true
+                )
+                if (fulfillmentMode == MarketplaceFulfillmentMode.LOCAL_DELIVERY) {
+                    OutlinedTextField(value = address, onValueChange = { address = it.take(180) }, label = { Text("लोकल डिलीवरी पता") }, maxLines = 2)
+                }
                 OutlinedTextField(value = qtyText, onValueChange = { qtyText = it.filter(Char::isDigit).take(5) }, label = { Text("मात्रा (Qty)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
                 OutlinedTextField(value = notes, onValueChange = { notes = it.take(240) }, label = { Text("विशेष निर्देश (मटेरियल/फिनिश)") }, maxLines = 2)
                 HorizontalDivider()
                 Text(
-                    "अनुमानित कुल: ₹${split.grossAmountInr}\nप्लेटफ़ॉर्म सुरक्षा शुल्क (${split.commissionPercent}%): ₹${split.commissionAmountInr}\nऑपरेटर हिस्सा: ₹${split.operatorPayoutInr}",
+                    "अनुमानित कुल: ₹${split.grossAmountInr}\nप्लेटफ़ॉर्म सुरक्षा शुल्क (${split.commissionPercent}%): ₹${split.commissionAmountInr}\nऑपरेटर हिस्सा: ₹${split.operatorPayoutInr}\n${fulfillmentMode.labelHindi}",
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.Medium
                 )
@@ -711,7 +1005,12 @@ private fun PlaceOrderDialog(
             Button(
                 onClick = {
                     if (name.isNotBlank() && phone.length >= 7 && city.isNotBlank()) {
-                        onSubmit(name, phone, city, address, selectedCat.id, qty, estTotal, notes)
+                        val finalAddress = PrintLocationMatcher.formatDeliveryAddressPayload(
+                            mode = fulfillmentMode,
+                            rawAddress = address,
+                            postalCode = postalCode
+                        )
+                        onSubmit(name, phone, city, finalAddress, selectedCat.id, qty, estTotal, notes)
                     }
                 }
             ) { Text("ऑर्डर भेजें") }

@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -33,12 +35,15 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sms
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -47,6 +52,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -103,6 +109,9 @@ import com.example.auth.resendEmailVerification
 import com.example.auth.sendRegistrationPhoneOtp
 import com.example.auth.signInWithEmailPassword
 import com.example.auth.verifyEmailVerificationCodeInApp
+import com.example.model.OperatorPricingPolicy
+import com.example.model.PrintCommissionPolicy
+import com.example.model.UserAccountRole
 import com.google.firebase.Firebase
 import com.google.firebase.auth.PhoneAuthProvider
 import com.google.firebase.auth.auth
@@ -114,14 +123,19 @@ data class RegistrationProfileDraft(
     val shopName: String = "",
     val phoneNumber: String = "",
     val address: String = "",
-    val email: String = ""
+    val email: String = "",
+    val accountRole: UserAccountRole = UserAccountRole.CUSTOMER,
+    val city: String = "",
+    val deviceSeats: Int = 1
 ) {
     fun hasAnyField(): Boolean {
         return displayName.isNotBlank() ||
             shopName.isNotBlank() ||
             phoneNumber.isNotBlank() ||
             address.isNotBlank() ||
-            email.isNotBlank()
+            email.isNotBlank() ||
+            city.isNotBlank() ||
+            accountRole == UserAccountRole.PRINT_OPERATOR
     }
 }
 
@@ -137,6 +151,7 @@ private enum class RegistrationOtpMode {
     EMAIL_CODE_FALLBACK
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AuthScreen(
     onRegistrationFlowActiveChange: (Boolean) -> Unit = {},
@@ -155,11 +170,19 @@ fun AuthScreen(
     var isCheckingSession by remember { mutableStateOf(true) }
     var isSubmitting by remember { mutableStateOf(false) }
     var isGoogleSigningIn by remember { mutableStateOf(false) }
+    var activeGoogleRoleId by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var successMessage by remember { mutableStateOf<String?>(null) }
 
     // Register inputs
     var isRegisterMode by rememberSaveable { mutableStateOf(true) }
+    var selectedAccountRoleId by rememberSaveable { mutableStateOf(UserAccountRole.CUSTOMER.id) }
+    val selectedAccountRole = remember(selectedAccountRoleId) {
+        UserAccountRole.fromId(selectedAccountRoleId)
+    }
+    var registerShopName by rememberSaveable { mutableStateOf("") }
+    var registerCity by rememberSaveable { mutableStateOf("") }
+    var registerDeviceSeats by rememberSaveable { mutableIntStateOf(1) }
     var registerName by rememberSaveable { mutableStateOf("") }
     var selectedCountryIso by rememberSaveable { mutableStateOf(CountryPhoneCodes.defaultCountry.isoCode) }
     val selectedCountry = remember(selectedCountryIso) { CountryPhoneCodes.findByIso(selectedCountryIso) }
@@ -186,6 +209,10 @@ fun AuthScreen(
     var pendingPhoneE164 by remember { mutableStateOf("") }
     var pendingEmail by remember { mutableStateOf("") }
     var pendingPassword by remember { mutableStateOf("") }
+    var pendingRoleId by remember { mutableStateOf(UserAccountRole.CUSTOMER.id) }
+    var pendingShopName by remember { mutableStateOf("") }
+    var pendingCity by remember { mutableStateOf("") }
+    var pendingDeviceSeats by remember { mutableIntStateOf(1) }
 
     // Login inputs
     var loginEmail by rememberSaveable { mutableStateOf("") }
@@ -199,7 +226,12 @@ fun AuthScreen(
         onRegistrationProfileDraft(
             RegistrationProfileDraft(
                 displayName = pendingName,
-                phoneNumber = pendingPhoneDisplay
+                shopName = pendingShopName,
+                phoneNumber = pendingPhoneDisplay,
+                address = pendingCity,
+                accountRole = UserAccountRole.fromId(pendingRoleId),
+                city = pendingCity,
+                deviceSeats = pendingDeviceSeats
             )
         )
         onRegistrationFlowActiveChange(false)
@@ -211,6 +243,7 @@ fun AuthScreen(
         isResendingOtp = false
         isSubmitting = false
         isRegisterMode = false
+        selectedAccountRoleId = pendingRoleId
         loginEmail = pendingEmail
         loginPassword = ""
         registerPassword = ""
@@ -255,7 +288,9 @@ fun AuthScreen(
                 onAuthSuccess(
                     RegistrationProfileDraft(
                         displayName = profile.displayName,
-                        email = profile.email
+                        email = profile.email,
+                        accountRole = com.example.data.FirestoreDeviceSessionManager.readLocalRole(context),
+                        deviceSeats = com.example.data.FirestoreDeviceSessionManager.readLocalDeviceSeats(context)
                     )
                 )
             },
@@ -374,6 +409,143 @@ fun AuthScreen(
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1
                             )
+                        }
+                    }
+
+                    // Account Role Selector (Customer / Creator vs Print Operator / Partner)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = if (isRegisterMode) "आप किस रूप में रजिस्टर कर रहे हैं?" else "लॉगिन खाता प्रकार चुनें",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                UserAccountRole.CUSTOMER to Icons.Default.Person,
+                                UserAccountRole.PRINT_OPERATOR to Icons.Default.Print
+                            ).forEach { (role, icon) ->
+                                val selected = selectedAccountRole == role
+                                Surface(
+                                    onClick = { selectedAccountRoleId = role.id },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (selected) {
+                                        Color(0xFF991B1B).copy(alpha = 0.10f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                    },
+                                    border = BorderStroke(
+                                        width = if (selected) 2.dp else 1.dp,
+                                        color = if (selected) Color(0xFF991B1B) else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 66.dp)
+                                        .testTag("auth_role_${role.id}")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = icon,
+                                                contentDescription = role.shortLabel,
+                                                tint = if (selected) Color(0xFF991B1B) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text(
+                                                text = if (role == UserAccountRole.CUSTOMER) "ग्राहक (Customer)" else "प्रिंट ऑपरेटर / Partner",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (selected) Color(0xFF991B1B) else MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 2
+                                            )
+                                        }
+                                        Text(
+                                            text = if (role == UserAccountRole.CUSTOMER) {
+                                                "पोस्टर बनाएँ व प्रिंट ऑर्डर दें"
+                                            } else {
+                                                "पार्टनर शॉप जोड़ें व ऑर्डर पाएँ"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 2
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (isRegisterMode && selectedAccountRole == UserAccountRole.PRINT_OPERATOR) {
+                        Surface(
+                            color = Color(0xFFFEF3C7).copy(alpha = 0.45f),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, Color(0xFFD97706).copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "प्रिंट ऑपरेटर / पार्टनर विवरण (वैकल्पिक — बाद में भी बदल सकते हैं)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF92400E)
+                                )
+                                OutlinedTextField(
+                                    value = registerShopName,
+                                    onValueChange = { registerShopName = it.take(80) },
+                                    label = { Text("शॉप / फ्लेक्स / प्रेस नाम") },
+                                    leadingIcon = { Icon(Icons.Default.Storefront, contentDescription = null) },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("auth_operator_shop_input")
+                                )
+                                OutlinedTextField(
+                                    value = registerCity,
+                                    onValueChange = { registerCity = it.take(60) },
+                                    label = { Text("शहर / मार्केट का नाम") },
+                                    leadingIcon = { Icon(Icons.Default.LocationOn, contentDescription = null) },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("auth_operator_city_input")
+                                )
+                                Text(
+                                    text = "पार्टनर लॉगिन डिवाइस प्लान (1–5 डिवाइस):",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFF78350F)
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    for (seats in OperatorPricingPolicy.MIN_DEVICES..OperatorPricingPolicy.MAX_DEVICES) {
+                                        val monthly = OperatorPricingPolicy.calculateMonthlyInr(seats)
+                                        FilterChip(
+                                            selected = registerDeviceSeats == seats,
+                                            onClick = { registerDeviceSeats = seats },
+                                            label = { Text("$seats डिवाइस • ₹$monthly/माह") }
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "पारदर्शी कमीशन: Print Hub के ज़रिए मिले हर ऑर्डर पर डिफ़ॉल्ट ${PrintCommissionPolicy.DEFAULT_COMMISSION_PERCENT}% प्लेटफ़ॉर्म कमीशन लागू होता है (Admin द्वारा नियंत्रित, अधिकतम ${PrintCommissionPolicy.MAX_COMMISSION_PERCENT}%)।",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF78350F)
+                                )
+                            }
                         }
                     }
 
@@ -676,194 +848,355 @@ fun AuthScreen(
                         }
                     }
 
-                    // Main Submit Button (Register or Login)
-                    Button(
-                        onClick = {
+                    // Main Submit Action(s): In Register mode, always show BOTH clear role buttons directly here
+                    if (isRegisterMode) {
+                        val submitRegistrationForRole: (UserAccountRole) -> Unit = { targetRole ->
+                            selectedAccountRoleId = targetRole.id
                             errorMessage = null
                             successMessage = null
-                            if (isRegisterMode) {
-                                val cleanName = registerName.trim()
-                                val phoneDigits = registerPhone.filter { it.isDigit() }
-                                val cleanPhone = "${selectedCountry.dialCode} $phoneDigits".trim()
-                                val cleanEmail = registerEmail.trim()
+                            val cleanName = registerName.trim()
+                            val phoneDigits = registerPhone.filter { it.isDigit() }
+                            val cleanPhone = "${selectedCountry.dialCode} $phoneDigits".trim()
+                            val cleanEmail = registerEmail.trim()
 
-                                if (cleanName.isBlank()) {
+                            when {
+                                cleanName.isBlank() -> {
                                     errorMessage = "कृपया अपना पूरा नाम दर्ज करें।"
-                                    return@Button
                                 }
-                                if (phoneDigits.length < MIN_PHONE_DIGITS || phoneDigits.length > MAX_PHONE_DIGITS) {
+                                phoneDigits.length < MIN_PHONE_DIGITS || phoneDigits.length > MAX_PHONE_DIGITS -> {
                                     errorMessage = "कृपया वैध मोबाइल नंबर दर्ज करें।"
-                                    return@Button
                                 }
-                                if (!Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()) {
+                                !Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches() -> {
                                     errorMessage = "कृपया सही ईमेल आईडी दर्ज करें (उदा: rahul@gmail.com)।"
-                                    return@Button
                                 }
-                                if (registerPassword.length < MIN_PASSWORD_LENGTH) {
+                                registerPassword.length < MIN_PASSWORD_LENGTH -> {
                                     errorMessage = "पासवर्ड कम से कम $MIN_PASSWORD_LENGTH अक्षरों का होना चाहिए।"
-                                    return@Button
                                 }
-                                if (registerPassword.length > MAX_PASSWORD_LENGTH) {
+                                registerPassword.length > MAX_PASSWORD_LENGTH -> {
                                     errorMessage = "पासवर्ड अधिकतम $MAX_PASSWORD_LENGTH अक्षरों का हो सकता है।"
-                                    return@Button
                                 }
-                                if (registerPassword != registerConfirmPassword) {
+                                registerPassword != registerConfirmPassword -> {
                                     errorMessage = "पासवर्ड और कन्फर्म पासवर्ड मेल नहीं खा रहे हैं।"
-                                    return@Button
                                 }
+                                else -> {
+                                    val e164Phone = "${selectedCountry.dialCode}$phoneDigits"
+                                    pendingName = cleanName
+                                    pendingPhoneDisplay = cleanPhone
+                                    pendingPhoneE164 = e164Phone
+                                    pendingEmail = cleanEmail
+                                    pendingPassword = registerPassword
+                                    pendingRoleId = targetRole.id
+                                    pendingShopName = registerShopName.trim()
+                                    pendingCity = registerCity.trim()
+                                    pendingDeviceSeats = registerDeviceSeats
 
-                                val e164Phone = "${selectedCountry.dialCode}$phoneDigits"
-                                pendingName = cleanName
-                                pendingPhoneDisplay = cleanPhone
-                                pendingPhoneE164 = e164Phone
-                                pendingEmail = cleanEmail
-                                pendingPassword = registerPassword
-
-                                isSubmitting = true
-                                onRegistrationFlowActiveChange(true)
-                                sendRegistrationPhoneOtp(
-                                    context = context,
-                                    e164PhoneNumber = e164Phone,
-                                    onCodeSent = { verificationId, token ->
-                                        isSubmitting = false
-                                        phoneVerificationId = verificationId
-                                        phoneResendToken = token
-                                        otpInput = ""
-                                        otpDialogError = null
-                                        otpDialogInfo = "आपके नंबर $cleanPhone पर OTP भेजा गया है।"
-                                        otpResendCountdown = OTP_RESEND_SECONDS
-                                        otpMode = RegistrationOtpMode.PHONE_SMS_OTP
-                                    },
-                                    onAutoVerified = { credential ->
-                                        scope.launch {
-                                            val linkResult = completePhoneOtpRegistration(
-                                                credential = credential,
-                                                name = pendingName,
-                                                email = pendingEmail,
-                                                password = pendingPassword
-                                            )
+                                    isSubmitting = true
+                                    onRegistrationFlowActiveChange(true)
+                                    sendRegistrationPhoneOtp(
+                                        context = context,
+                                        e164PhoneNumber = e164Phone,
+                                        onCodeSent = { verificationId, token ->
                                             isSubmitting = false
-                                            linkResult.fold(
-                                                onSuccess = {
-                                                    finishOtpAndPromptLogin(
-                                                        "रजिस्ट्रेशन और OTP वेरीफिकेशन सफल! अब कृपया लॉगिन करें।"
-                                                    )
-                                                },
-                                                onFailure = { err ->
-                                                    onRegistrationFlowActiveChange(false)
-                                                    errorMessage = mapFirebaseAuthErrorMessage(
-                                                        err,
-                                                        "रजिस्ट्रेशन में समस्या आई। कृपया पुनः प्रयास करें।"
-                                                    )
-                                                }
-                                            )
-                                        }
-                                    },
-                                    onFailed = { err, isServerPhoneAuthUnavailable ->
-                                        if (isServerPhoneAuthUnavailable) {
+                                            phoneVerificationId = verificationId
+                                            phoneResendToken = token
+                                            otpInput = ""
+                                            otpDialogError = null
+                                            otpDialogInfo = "आपके नंबर $cleanPhone पर OTP भेजा गया है।"
+                                            otpResendCountdown = OTP_RESEND_SECONDS
+                                            otpMode = RegistrationOtpMode.PHONE_SMS_OTP
+                                        },
+                                        onAutoVerified = { credential ->
                                             scope.launch {
-                                                val fallbackResult = registerUserWithEmailPassword(
+                                                val linkResult = completePhoneOtpRegistration(
+                                                    credential = credential,
                                                     name = pendingName,
-                                                    phone = pendingPhoneDisplay,
                                                     email = pendingEmail,
                                                     password = pendingPassword
                                                 )
                                                 isSubmitting = false
-                                                fallbackResult.fold(
+                                                linkResult.fold(
                                                     onSuccess = {
-                                                        otpInput = ""
-                                                        otpDialogError = null
-                                                        otpDialogInfo = "वेरिफिकेशन कोड/लिंक $pendingEmail पर भेजा गया है।"
-                                                        otpResendCountdown = OTP_RESEND_SECONDS
-                                                        otpMode = RegistrationOtpMode.EMAIL_CODE_FALLBACK
+                                                        finishOtpAndPromptLogin(
+                                                            "रजिस्ट्रेशन और OTP वेरीफिकेशन सफल! अब कृपया लॉगिन करें।"
+                                                        )
                                                     },
-                                                    onFailure = { fallbackErr ->
+                                                    onFailure = { err ->
                                                         onRegistrationFlowActiveChange(false)
                                                         errorMessage = mapFirebaseAuthErrorMessage(
-                                                            fallbackErr,
+                                                            err,
                                                             "रजिस्ट्रेशन में समस्या आई। कृपया पुनः प्रयास करें।"
                                                         )
                                                     }
                                                 )
                                             }
-                                        } else {
-                                            isSubmitting = false
-                                            onRegistrationFlowActiveChange(false)
-                                            errorMessage = mapFirebaseAuthErrorMessage(
-                                                err,
-                                                "OTP भेजने में समस्या आई। कृपया मोबाइल नंबर जांचें।"
-                                            )
-                                        }
-                                    }
-                                )
-                            } else {
-                                // Login Mode
-                                val cleanEmail = loginEmail.trim()
-                                if (!Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()) {
-                                    errorMessage = "कृपया वैध ईमेल आईडी दर्ज करें।"
-                                    return@Button
-                                }
-                                if (loginPassword.isBlank()) {
-                                    errorMessage = "कृपया पासवर्ड दर्ज करें।"
-                                    return@Button
-                                }
-
-                                scope.launch {
-                                    isSubmitting = true
-                                    val result = signInWithEmailPassword(cleanEmail, loginPassword)
-                                    isSubmitting = false
-                                    result.fold(
-                                        onSuccess = { user ->
-                                            onAuthSuccess(
-                                                RegistrationProfileDraft(
-                                                    displayName = user.displayName.orEmpty(),
-                                                    email = user.email.orEmpty().ifBlank { cleanEmail }
-                                                )
-                                            )
                                         },
-                                        onFailure = { err ->
-                                            errorMessage = mapFirebaseAuthErrorMessage(
-                                                err,
-                                                "लॉगिन विफल रहा। कृपया पुनः प्रयास करें।"
-                                            )
+                                        onFailed = { err, isServerPhoneAuthUnavailable ->
+                                            if (isServerPhoneAuthUnavailable) {
+                                                scope.launch {
+                                                    val fallbackResult = registerUserWithEmailPassword(
+                                                        name = pendingName,
+                                                        phone = pendingPhoneDisplay,
+                                                        email = pendingEmail,
+                                                        password = pendingPassword
+                                                    )
+                                                    isSubmitting = false
+                                                    fallbackResult.fold(
+                                                        onSuccess = {
+                                                            otpInput = ""
+                                                            otpDialogError = null
+                                                            otpDialogInfo = "वेरिफिकेशन कोड/लिंक $pendingEmail पर भेजा गया है।"
+                                                            otpResendCountdown = OTP_RESEND_SECONDS
+                                                            otpMode = RegistrationOtpMode.EMAIL_CODE_FALLBACK
+                                                        },
+                                                        onFailure = { fallbackErr ->
+                                                            onRegistrationFlowActiveChange(false)
+                                                            errorMessage = mapFirebaseAuthErrorMessage(
+                                                                fallbackErr,
+                                                                "रजिस्ट्रेशन में समस्या आई। कृपया पुनः प्रयास करें।"
+                                                            )
+                                                        }
+                                                    )
+                                                }
+                                            } else {
+                                                isSubmitting = false
+                                                onRegistrationFlowActiveChange(false)
+                                                errorMessage = mapFirebaseAuthErrorMessage(
+                                                    err,
+                                                    "OTP भेजने में समस्या आई। कृपया मोबाइल नंबर जांचें।"
+                                                )
+                                            }
                                         }
                                     )
                                 }
                             }
-                        },
-                        enabled = !isSubmitting && !isGoogleSigningIn,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF991B1B),
-                            contentColor = Color.White
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 52.dp)
-                            .testTag("auth_submit_button")
-                    ) {
-                        if (isSubmitting) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(22.dp),
-                                color = Color.White,
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Icon(
-                                imageVector = if (isRegisterMode) Icons.Default.Person else Icons.Default.Lock,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = if (isRegisterMode) {
-                                    "रजिस्टर करें"
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val isCustomerSelected = selectedAccountRole == UserAccountRole.CUSTOMER
+                            val customerBtnColors = if (isCustomerSelected) {
+                                ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFF991B1B),
+                                    contentColor = Color.White
+                                )
+                            } else {
+                                ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    contentColor = Color(0xFF991B1B)
+                                )
+                            }
+                            val operatorBtnColors = if (!isCustomerSelected) {
+                                ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFF991B1B),
+                                    contentColor = Color.White
+                                )
+                            } else {
+                                ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    contentColor = Color(0xFF991B1B)
+                                )
+                            }
+
+                            Button(
+                                onClick = { submitRegistrationForRole(UserAccountRole.CUSTOMER) },
+                                enabled = !isSubmitting && !isGoogleSigningIn,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = customerBtnColors,
+                                border = if (isCustomerSelected) null else BorderStroke(1.5.dp, Color(0xFF991B1B)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp)
+                                    .testTag("auth_register_as_customer_button")
+                            ) {
+                                if (isSubmitting && isCustomerSelected) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(22.dp),
+                                        color = Color.White,
+                                        strokeWidth = 2.dp
+                                    )
                                 } else {
-                                    "पासवर्ड से लॉगिन करें"
-                                },
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
+                                    Icon(
+                                        imageVector = Icons.Default.Person,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "ग्राहक के रूप में रजिस्टर करें (Register as Customer)",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+
+                            Button(
+                                onClick = { submitRegistrationForRole(UserAccountRole.PRINT_OPERATOR) },
+                                enabled = !isSubmitting && !isGoogleSigningIn,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = operatorBtnColors,
+                                border = if (!isCustomerSelected) null else BorderStroke(1.5.dp, Color(0xFF991B1B)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp)
+                                    .testTag("auth_register_as_operator_button")
+                            ) {
+                                if (isSubmitting && !isCustomerSelected) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(22.dp),
+                                        color = Color.White,
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.Print,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "प्रिंट ऑपरेटर / पार्टनर के रूप में रजिस्टर करें",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        // Login Mode: Always show BOTH explicit role login buttons (Customer & Print Operator / Partner)
+                        val submitLoginForRole: (UserAccountRole) -> Unit = { targetRole ->
+                            selectedAccountRoleId = targetRole.id
+                            errorMessage = null
+                            successMessage = null
+                            val cleanEmail = loginEmail.trim()
+                            when {
+                                !Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches() -> {
+                                    errorMessage = "कृपया वैध ईमेल आईडी दर्ज करें।"
+                                }
+                                loginPassword.isBlank() -> {
+                                    errorMessage = "कृपया पासवर्ड दर्ज करें।"
+                                }
+                                else -> {
+                                    scope.launch {
+                                        isSubmitting = true
+                                        val result = signInWithEmailPassword(cleanEmail, loginPassword)
+                                        isSubmitting = false
+                                        result.fold(
+                                            onSuccess = { user ->
+                                                onAuthSuccess(
+                                                    RegistrationProfileDraft(
+                                                        displayName = user.displayName.orEmpty(),
+                                                        shopName = registerShopName.trim(),
+                                                        address = registerCity.trim(),
+                                                        email = user.email.orEmpty().ifBlank { cleanEmail },
+                                                        accountRole = targetRole,
+                                                        city = registerCity.trim(),
+                                                        deviceSeats = registerDeviceSeats
+                                                    )
+                                                )
+                                            },
+                                            onFailure = { err ->
+                                                errorMessage = mapFirebaseAuthErrorMessage(
+                                                    err,
+                                                    "लॉगिन विफल रहा। कृपया पुनः प्रयास करें।"
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val isCustomerSelected = selectedAccountRole == UserAccountRole.CUSTOMER
+                            val customerBtnColors = if (isCustomerSelected) {
+                                ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFF991B1B),
+                                    contentColor = Color.White
+                                )
+                            } else {
+                                ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    contentColor = Color(0xFF991B1B)
+                                )
+                            }
+                            val operatorBtnColors = if (!isCustomerSelected) {
+                                ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFF991B1B),
+                                    contentColor = Color.White
+                                )
+                            } else {
+                                ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    contentColor = Color(0xFF991B1B)
+                                )
+                            }
+
+                            Button(
+                                onClick = { submitLoginForRole(UserAccountRole.CUSTOMER) },
+                                enabled = !isSubmitting && !isGoogleSigningIn,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = customerBtnColors,
+                                border = if (isCustomerSelected) null else BorderStroke(1.5.dp, Color(0xFF991B1B)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp)
+                                    .testTag("auth_login_as_customer_button")
+                            ) {
+                                if (isSubmitting && isCustomerSelected) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(22.dp),
+                                        color = Color.White,
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.Person,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "ग्राहक के रूप में लॉगिन करें (Customer Login)",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+
+                            Button(
+                                onClick = { submitLoginForRole(UserAccountRole.PRINT_OPERATOR) },
+                                enabled = !isSubmitting && !isGoogleSigningIn,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = operatorBtnColors,
+                                border = if (!isCustomerSelected) null else BorderStroke(1.5.dp, Color(0xFF991B1B)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp)
+                                    .testTag("auth_login_as_operator_button")
+                            ) {
+                                if (isSubmitting && !isCustomerSelected) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(22.dp),
+                                        color = Color.White,
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.Print,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "प्रिंट ऑपरेटर / पार्टनर लॉगिन करें",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -877,80 +1210,145 @@ fun AuthScreen(
                     ) {
                         HorizontalDivider(modifier = Modifier.weight(1f))
                         Text(
-                            text = "या",
+                            text = "या Google से लॉगिन करें",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         HorizontalDivider(modifier = Modifier.weight(1f))
                     }
 
-                    // Google Sign-In 1-Tap Option
-                    Button(
-                        onClick = {
-                            errorMessage = null
-                            successMessage = null
-                            isGoogleSigningIn = true
-                            val capturedDraft = if (isRegisterMode) {
-                                val rawDigits = registerPhone.filter { it.isDigit() }
-                                RegistrationProfileDraft(
-                                    displayName = registerName.trim(),
-                                    phoneNumber = if (rawDigits.isNotBlank()) "${selectedCountry.dialCode} $rawDigits" else ""
-                                )
-                            } else {
-                                RegistrationProfileDraft()
-                            }
-                            onGoogleSignInClicked(
-                                context = context,
-                                credentialManager = credentialManager,
-                                onAuthSuccess = { profile ->
-                                    isGoogleSigningIn = false
-                                    onAuthSuccess(
-                                        capturedDraft.copy(
-                                            displayName = profile.displayName.ifBlank { capturedDraft.displayName },
-                                            email = profile.email
-                                        )
-                                    )
-                                },
-                                onAuthError = { msg ->
-                                    isGoogleSigningIn = false
-                                    errorMessage = msg
-                                },
-                                scope = scope,
-                                onAuthCancelled = {
-                                    isGoogleSigningIn = false
-                                    errorMessage = "Google साइन-इन रद्द हुआ या पूरा नहीं हो सका। यदि आपने बैक नहीं दबाया, तो फोन की Settings → Google → Sign in with Google प्रॉम्प्ट्स चालू करें और सुनिश्चित करें कि APK का SHA-1 मैच है।"
-                                }
-                            )
-                        },
-                        enabled = !isSubmitting && !isGoogleSigningIn,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF991B1B),
-                            contentColor = Color.White
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 52.dp)
-                            .testTag("google_sign_in_button")
-                    ) {
-                        if (isGoogleSigningIn) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(22.dp),
-                                color = Color.White,
-                                strokeWidth = 2.dp
+                    // Two explicit Google Sign-In options: Customer & Print Operator / Partner
+                    val startGoogleSignInForRole: (UserAccountRole) -> Unit = { targetRole ->
+                        selectedAccountRoleId = targetRole.id
+                        errorMessage = null
+                        successMessage = null
+                        isGoogleSigningIn = true
+                        activeGoogleRoleId = targetRole.id
+                        val capturedDraft = if (isRegisterMode) {
+                            val rawDigits = registerPhone.filter { it.isDigit() }
+                            RegistrationProfileDraft(
+                                displayName = registerName.trim(),
+                                shopName = registerShopName.trim(),
+                                phoneNumber = if (rawDigits.isNotBlank()) "${selectedCountry.dialCode} $rawDigits" else "",
+                                address = registerCity.trim(),
+                                accountRole = targetRole,
+                                city = registerCity.trim(),
+                                deviceSeats = registerDeviceSeats
                             )
                         } else {
-                            Icon(
-                                imageVector = Icons.Default.Lock,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp)
+                            RegistrationProfileDraft(
+                                accountRole = targetRole,
+                                deviceSeats = registerDeviceSeats
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Login with Google",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
+                        }
+                        onGoogleSignInClicked(
+                            context = context,
+                            credentialManager = credentialManager,
+                            onAuthSuccess = { profile ->
+                                isGoogleSigningIn = false
+                                activeGoogleRoleId = null
+                                onAuthSuccess(
+                                    capturedDraft.copy(
+                                        displayName = profile.displayName.ifBlank { capturedDraft.displayName },
+                                        email = profile.email
+                                    )
+                                )
+                            },
+                            onAuthError = { msg ->
+                                isGoogleSigningIn = false
+                                activeGoogleRoleId = null
+                                errorMessage = msg
+                            },
+                            scope = scope,
+                            onAuthCancelled = {
+                                isGoogleSigningIn = false
+                                activeGoogleRoleId = null
+                                errorMessage = "Google साइन-इन रद्द हुआ या पूरा नहीं हो सका। यदि आपने बैक नहीं दबाया, तो फोन की Settings → Google → Sign in with Google प्रॉम्प्ट्स चालू करें और सुनिश्चित करें कि APK का SHA-1 मैच है।"
+                            }
+                        )
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val isCustomerSelected = selectedAccountRole == UserAccountRole.CUSTOMER
+                        val googleCustomerBusy = isGoogleSigningIn && activeGoogleRoleId == UserAccountRole.CUSTOMER.id
+                        val googleOperatorBusy = isGoogleSigningIn && activeGoogleRoleId == UserAccountRole.PRINT_OPERATOR.id
+
+                        OutlinedButton(
+                            onClick = { startGoogleSignInForRole(UserAccountRole.CUSTOMER) },
+                            enabled = !isSubmitting && !isGoogleSigningIn,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(
+                                width = if (isCustomerSelected) 2.dp else 1.2.dp,
+                                color = Color(0xFF991B1B)
+                            ),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (isCustomerSelected) Color(0xFF991B1B).copy(alpha = 0.08f) else MaterialTheme.colorScheme.surface,
+                                contentColor = Color(0xFF991B1B)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 52.dp)
+                                .testTag("google_sign_in_customer_button")
+                        ) {
+                            if (googleCustomerBusy) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    color = Color(0xFF991B1B),
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.Person,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (isRegisterMode) "Google से ग्राहक लॉगिन / रजिस्टर" else "Google से ग्राहक लॉगिन",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = { startGoogleSignInForRole(UserAccountRole.PRINT_OPERATOR) },
+                            enabled = !isSubmitting && !isGoogleSigningIn,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(
+                                width = if (!isCustomerSelected) 2.dp else 1.2.dp,
+                                color = Color(0xFF991B1B)
+                            ),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (!isCustomerSelected) Color(0xFF991B1B).copy(alpha = 0.08f) else MaterialTheme.colorScheme.surface,
+                                contentColor = Color(0xFF991B1B)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 52.dp)
+                                .testTag("google_sign_in_operator_button")
+                        ) {
+                            if (googleOperatorBusy) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    color = Color(0xFF991B1B),
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.Print,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (isRegisterMode) "Google से प्रिंट ऑपरेटर / पार्टनर जुड़ें" else "Google से ऑपरेटर / पार्टनर लॉगिन",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
                         }
                     }
                 }

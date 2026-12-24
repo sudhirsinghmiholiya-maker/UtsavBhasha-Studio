@@ -91,6 +91,12 @@ fun AdminDualMarketPlansPanel(
     }
     var inrDodoId by remember(globalConfig.merchantUpiId) { mutableStateOf(globalConfig.merchantUpiId) }
     var usdDodoId by remember(globalConfig.dodoUsdPaymentId) { mutableStateOf(globalConfig.dodoUsdPaymentId) }
+    var inrCycleDodoIds by remember(globalConfig.extraFlagsJson) {
+        mutableStateOf(globalConfig.dodoInrCycleIds())
+    }
+    var usdCycleDodoIds by remember(globalConfig.extraFlagsJson) {
+        mutableStateOf(globalConfig.dodoUsdCycleIds())
+    }
     var verifyEndpointUrl by remember(globalConfig.extraFlagsJson) {
         mutableStateOf(globalConfig.dodoVerifyEndpointUrl())
     }
@@ -100,24 +106,27 @@ fun AdminDualMarketPlansPanel(
     val saveCurrentDualMarketConfig: () -> Unit = {
         val encoded = draftOverrides.encodeCompact()
         val trimmedVerifyUrl = verifyEndpointUrl.trim()
+        val candidateConfig = globalConfig
+            .copy(
+                marketMode = selectedMarketMode.id,
+                merchantUpiId = inrDodoId.trim(),
+                dodoUsdPaymentId = usdDodoId.trim(),
+                planPricingJson = encoded
+            )
+            .withDodoInrCycleIds(inrCycleDodoIds)
+            .withDodoUsdCycleIds(usdCycleDodoIds)
+            .withDodoVerifyEndpointUrl(trimmedVerifyUrl)
+            .withAppOperatingMode(selectedAppMode)
         when {
             encoded.length > 2000 ->
-                validationMessage = "कॉन्फ़िगरेशन बहुत बड़ा है। कृपया कुछ बदलाव रीसेट करें।"
+                validationMessage = "प्राइसिंग कॉन्फ़िगरेशन बहुत बड़ा है। कृपया कुछ बदलाव रीसेट करें।"
+            candidateConfig.extraFlagsJson.length >= 1980 ->
+                validationMessage = "अतिरिक्त कॉन्फ़िगरेशन सीमा (2000 अक्षर) भर गई है — कृपया छोटे keys रखें (जैसे str_1m:pdt_...) या कम IDs लिखें।"
             trimmedVerifyUrl.isNotBlank() && !AdminGlobalConfigState.isValidVerifyEndpointUrl(trimmedVerifyUrl) ->
                 validationMessage = "Server Verify URL केवल वैध HTTPS पता होना चाहिए (जैसे https://.../verifyDodoPayment)।"
             else -> {
                 validationMessage = null
-                onSaveGlobalConfig(
-                    globalConfig
-                        .copy(
-                            marketMode = selectedMarketMode.id,
-                            merchantUpiId = inrDodoId.trim(),
-                            dodoUsdPaymentId = usdDodoId.trim(),
-                            planPricingJson = encoded
-                        )
-                        .withDodoVerifyEndpointUrl(trimmedVerifyUrl)
-                        .withAppOperatingMode(selectedAppMode)
-                )
+                onSaveGlobalConfig(candidateConfig)
             }
         }
     }
@@ -472,9 +481,9 @@ fun AdminDualMarketPlansPanel(
                 OutlinedTextField(
                     value = inrDodoId,
                     onValueChange = { inrDodoId = it.take(300) },
-                    label = { Text("🇮🇳 INR Dodo Product / Collection ID (Max 300)") },
+                    label = { Text("🇮🇳 INR मुख्य/टियर Dodo ID (Max 300)") },
                     placeholder = { Text("pdc_xxx या trial:pdt_1;starter:pdt_2;standard:pdt_3;pro:pdt_4") },
-                    supportingText = { Text("${inrDodoId.length}/300 chars • India & Value Markets के लिए") },
+                    supportingText = { Text("${inrDodoId.length}/300 • एक ID या टियर-वाइज़ बैकअप मैप") },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -482,15 +491,39 @@ fun AdminDualMarketPlansPanel(
                 )
 
                 OutlinedTextField(
+                    value = inrCycleDodoIds,
+                    onValueChange = { inrCycleDodoIds = it.take(700) },
+                    label = { Text("🇮🇳 INR हर प्लान/अवधि (1m / 3m / 1y) Dodo IDs") },
+                    placeholder = { Text("trial_3m:pdt_...;starter_1m:pdt_...;starter_3m:pdt_...;starter_1y:pdt_...;standard_1m:pdt_...;standard_3m:pdt_...;standard_1y:pdt_...;pro_1m:pdt_...;pro_3m:pdt_...;pro_1y:pdt_...") },
+                    supportingText = { Text("${inrCycleDodoIds.length}/700 • ऊपर के टियर ID से पहले यही सटीक अवधि मैच होगी") },
+                    maxLines = 4,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("admin_dodo_inr_cycles_input")
+                )
+
+                OutlinedTextField(
                     value = usdDodoId,
                     onValueChange = { usdDodoId = it.take(300) },
-                    label = { Text("🌍 USD Dodo Product / Collection ID (Max 300)") },
+                    label = { Text("🌍 USD मुख्य/टियर Dodo ID (Max 300)") },
                     placeholder = { Text("pdc_xxx या trial:pdt_1;starter:pdt_2;standard:pdt_3;pro:pdt_4") },
-                    supportingText = { Text("${usdDodoId.length}/300 chars • खाली छोड़ने पर INR ID ही उपयोग होगा") },
+                    supportingText = { Text("${usdDodoId.length}/300 • खाली छोड़ने पर INR ID ही उपयोग होगा") },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("admin_dodo_usd_input")
+                )
+
+                OutlinedTextField(
+                    value = usdCycleDodoIds,
+                    onValueChange = { usdCycleDodoIds = it.take(700) },
+                    label = { Text("🌍 USD हर प्लान/अवधि (1m / 3m / 1y) Dodo IDs") },
+                    placeholder = { Text("trial_3m:pdt_...;starter_1m:pdt_...;starter_3m:pdt_...;starter_1y:pdt_...;pro_1y:pdt_...") },
+                    supportingText = { Text("${usdCycleDodoIds.length}/700 • ग्लोबल USD ग्राहकों के लिए सटीक प्लान मैप") },
+                    maxLines = 4,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("admin_dodo_usd_cycles_input")
                 )
 
                 OutlinedTextField(
@@ -505,14 +538,29 @@ fun AdminDualMarketPlansPanel(
                         .testTag("admin_dodo_verify_url_input")
                 )
 
-                val inrReady = SubscriptionPlanTier.paidTiers.all {
-                    com.example.model.MerchantUpiConfig.hasConfiguredTarget(inrDodoId, it)
+                val allPlanCyclePairs = listOf(
+                    SubscriptionPlanTier.TRIAL_297 to BillingCycle.THREE_MONTHS,
+                    SubscriptionPlanTier.STARTER to BillingCycle.ONE_MONTH,
+                    SubscriptionPlanTier.STARTER to BillingCycle.THREE_MONTHS,
+                    SubscriptionPlanTier.STARTER to BillingCycle.ONE_YEAR,
+                    SubscriptionPlanTier.STANDARD to BillingCycle.ONE_MONTH,
+                    SubscriptionPlanTier.STANDARD to BillingCycle.THREE_MONTHS,
+                    SubscriptionPlanTier.STANDARD to BillingCycle.ONE_YEAR,
+                    SubscriptionPlanTier.PRO_BUNDLE to BillingCycle.ONE_MONTH,
+                    SubscriptionPlanTier.PRO_BUNDLE to BillingCycle.THREE_MONTHS,
+                    SubscriptionPlanTier.PRO_BUNDLE to BillingCycle.ONE_YEAR
+                )
+                val combinedInr = listOf(inrCycleDodoIds, inrDodoId).filter { it.isNotBlank() }.joinToString(";")
+                val combinedUsd = listOf(usdCycleDodoIds, usdDodoId).filter { it.isNotBlank() }.joinToString(";").ifBlank { combinedInr }
+                val inrCoveredCount = allPlanCyclePairs.count { (t, c) ->
+                    com.example.model.MerchantUpiConfig.hasConfiguredTarget(combinedInr, t, c)
                 }
-                val usdReady = SubscriptionPlanTier.paidTiers.all {
-                    com.example.model.MerchantUpiConfig.hasConfiguredTarget(
-                        usdDodoId.ifBlank { inrDodoId },
-                        it
-                    )
+                val usdCoveredCount = allPlanCyclePairs.count { (t, c) ->
+                    com.example.model.MerchantUpiConfig.hasConfiguredTarget(combinedUsd, t, c)
+                }
+                val opIds = globalConfig.operatorDodoProductIds()
+                val opCoveredCount = (1..5).count { seats ->
+                    com.example.model.MerchantUpiConfig.hasConfiguredOperatorTarget(opIds, seats, 1)
                 }
                 Surface(
                     color = Color(0xFF15803D).copy(alpha = 0.09f),
@@ -537,7 +585,7 @@ fun AdminDualMarketPlansPanel(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = "सुरक्षा व लाइव लॉन्च स्थिति",
+                                text = "सुरक्षा व लाइव लॉन्च स्थिति (सभी प्लान)",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = Color(0xFF15803D)
@@ -548,11 +596,15 @@ fun AdminDualMarketPlansPanel(
                             style = MaterialTheme.typography.bodySmall
                         )
                         Text(
-                            text = "• INR Dodo IDs: ${if (inrReady) "सेट हैं ✓" else "अभी खाली हैं (Dodo से कॉपी करके पेस्ट करें)"}",
+                            text = "• INR ग्राहक प्लान (1m/3m/1y): $inrCoveredCount/10 सेट ${if (inrCoveredCount == 10) "✓" else "(Dodo से कॉपी कर पेस्ट करें)"}",
                             style = MaterialTheme.typography.bodySmall
                         )
                         Text(
-                            text = "• USD Dodo IDs: ${if (usdReady) "सेट हैं ✓" else "अभी खाली हैं"}",
+                            text = "• USD ग्राहक प्लान (1m/3m/1y): $usdCoveredCount/10 सेट ${if (usdCoveredCount == 10) "✓" else ""}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Text(
+                            text = "• प्रिंट ऑपरेटर प्लान (1–5 डिवाइस): $opCoveredCount/5 सेट (Print Hub टैब में एडिट करें)",
                             style = MaterialTheme.typography.bodySmall
                         )
                     }

@@ -83,6 +83,14 @@ async function applyVerifiedEntitlement({ eventId, eventType, data, db }) {
       });
     }
 
+    if (decision.action === "grant_operator" && decision.operatorFields) {
+      const opEntitlementRef = userRef.collection("operatorEntitlement").doc("active");
+      tx.set(opEntitlementRef, {
+        ...decision.operatorFields,
+        updatedAt: FieldValue.serverTimestamp(),
+      }, { merge: true });
+    }
+
     tx.set(receiptRef, {
       eventId: safeEventId,
       eventType: String(eventType || "").slice(0, 60),
@@ -91,6 +99,7 @@ async function applyVerifiedEntitlement({ eventId, eventType, data, db }) {
       status: String(decision.summary?.status || "unknown").slice(0, 40),
       tierId: String(decision.summary?.tier || "").slice(0, 30),
       cycleId: String(decision.summary?.cycle || "").slice(0, 10),
+      deviceSeats: Number(decision.summary?.deviceSeats || 0),
       periodEndMillis: Number(decision.summary?.periodEndMillis || 0),
       verifiedAt: FieldValue.serverTimestamp(),
     });

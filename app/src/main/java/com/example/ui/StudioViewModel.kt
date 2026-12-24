@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.billing.OccasionReminderScheduler
@@ -25,6 +26,7 @@ import com.example.data.UpcomingFestivalCalendar
 import com.example.data.UserAccountDoc
 import com.example.export.PosterBitmapRenderer
 import com.example.export.PosterVideoExporter
+import com.example.export.VideoExportOutcome
 import com.example.media.BackgroundRemoverHelper
 import com.example.model.ActiveSubscriptionState
 import com.example.model.AdminGlobalConfigState
@@ -140,6 +142,7 @@ data class StudioUiState(
     val isExporting: Boolean = false,
     val isExportingVideo: Boolean = false,
     val lastExportedVideoFile: File? = null,
+    val lastExportVideoOutcome: VideoExportOutcome? = null,
     val isBulkExporting: Boolean = false,
     val snackbarMessage: String? = null,
     val showLanguageSheet: Boolean = false,
@@ -1834,7 +1837,12 @@ class StudioViewModel @JvmOverloads constructor(
         }
     }
 
-    fun exportAnimatedReel(context: Context) {
+    fun exportAnimatedReel(
+        context: Context,
+        saveToGallery: Boolean = true,
+        customDestinationUri: Uri? = null,
+        directShareTarget: PosterBitmapRenderer.ShareTarget? = null
+    ) {
         val state = _uiState.value
         if (state.isExportingVideo) return
         val draftForReel = if (state.draft.animationStyle == PosterAnimationStyle.NONE) {
@@ -1846,24 +1854,78 @@ class StudioViewModel @JvmOverloads constructor(
             _uiState.update {
                 it.copy(
                     isExportingVideo = true,
-                    draft = draftForReel
+                    draft = draftForReel,
+                    lastExportVideoOutcome = null
                 )
             }
+            val shouldSaveGallery = saveToGallery && customDestinationUri == null && directShareTarget == null
             val result = withContext(Dispatchers.Default) {
                 PosterVideoExporter.exportAnimatedReel(
                     context = context,
                     draft = draftForReel,
-                    language = state.selectedLanguage
+                    language = state.selectedLanguage,
+                    saveToGallery = shouldSaveGallery
                 )
             }
+            val finalOutcome = result.mapCatching { outcome ->
+                if (customDestinationUri != null) {
+                    val customName = PosterVideoExporter.copyVideoToSafUri(
+                        context = context,
+                        mp4File = outcome.shareCacheFile,
+                        destinationUri = customDestinationUri
+                    ).getOrThrow()
+                    outcome.copy(
+                        galleryPath = "चुना गया फ़ोल्डर / $customName",
+                        savedToGallery = true
+                    )
+                } else {
+                    outcome
+                }
+            }
+
+            if (directShareTarget != null && finalOutcome.isSuccess) {
+                val outcome = finalOutcome.getOrThrow()
+                val aiCaption = if (state.generatedBundle != null && state.appliedToPoster) {
+                    state.generatedBundle.whatsappCaption
+                } else null
+                val caption = PosterBitmapRenderer.buildShareCaption(
+                    draft = draftForReel,
+                    aiWhatsappCaption = aiCaption
+                )
+                val shareRes = PosterVideoExporter.shareVideoReel(
+                    context = context,
+                    mp4File = outcome.shareCacheFile,
+                    caption = caption,
+                    title = draftForReel.title,
+                    target = directShareTarget
+                )
+                _uiState.update { current ->
+                    current.copy(
+                        isExportingVideo = false,
+                        lastExportedVideoFile = outcome.shareCacheFile,
+                        lastExportVideoOutcome = outcome,
+                        snackbarMessage = shareRes.fold(
+                            onSuccess = { it.statusMessage },
+                            onFailure = { "शेयर नहीं हो सका: ${it.localizedMessage ?: "कोई संगत ऐप नहीं मिला"}" }
+                        )
+                    )
+                }
+                return@launch
+            }
+
             _uiState.update { current ->
-                result.fold(
+                finalOutcome.fold(
                     onSuccess = { outcome ->
-                        val audioTag = if (outcome.hasAudio) " • Music/Voice Included 🎵" else ""
+                        val audioTag = when {
+                            outcome.hasVoice -> " • आवाज़ व संगीत शामिल 🎵"
+                            outcome.hasAudio -> " • संगीत शामिल 🎵"
+                            else -> ""
+                        }
                         current.copy(
                             isExportingVideo = false,
                             lastExportedVideoFile = outcome.shareCacheFile,
-                            snackbarMessage = "🎬 MP4 Reel saved (${outcome.widthPx}×${outcome.heightPx})$audioTag: ${outcome.galleryPath}"
+                            lastExportVideoOutcome = outcome,
+                            snackbarMessage = "🎬 MP4 Reel (${outcome.durationSeconds}s, ${outcome.widthPx}×${outcome.heightPx})$audioTag: ${outcome.galleryPath}"
                         )
                     },
                     onFailure = { err ->
@@ -1875,6 +1937,44 @@ class StudioViewModel @JvmOverloads constructor(
                 )
             }
         }
+    }
+
+    fun saveLastExportToSaf(context: Context, destinationUri: Uri) {
+        val state = _uiState.value
+        val file = state.lastExportVideoOutcome?.shareCacheFile
+            ?: state.lastExportedVideoFile
+            ?: return
+        if (!file.exists() || file.length() <= 0L) {
+            showMessage("वीडियो फ़ाइल उपलब्ध नहीं है — कृपया दोबारा Export करें।")
+            return
+        }
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                PosterVideoExporter.copyVideoToSafUri(context, file, destinationUri)
+            }
+            _uiState.update { current ->
+                res.fold(
+                    onSuccess = { displayName ->
+                        current.copy(
+                            lastExportVideoOutcome = current.lastExportVideoOutcome?.copy(
+                                galleryPath = "चुना गया फ़ोल्डर / $displayName",
+                                savedToGallery = true
+                            ),
+                            snackbarMessage = "✓ चुने गए फ़ोल्डर में सेव हुआ: $displayName"
+                        )
+                    },
+                    onFailure = { err ->
+                        current.copy(
+                            snackbarMessage = "फ़ोल्डर में सेव नहीं हुआ: ${err.localizedMessage ?: "Permission error"}"
+                        )
+                    }
+                )
+            }
+        }
+    }
+
+    fun dismissVideoExportOutcome() {
+        _uiState.update { it.copy(lastExportVideoOutcome = null) }
     }
 
     fun shareAnimatedReel(

@@ -108,6 +108,56 @@ function isAllowedDodoApiBaseUrl(urlStr) {
   }
 }
 
+function parseFlatStringJson(raw) {
+  if (!raw || typeof raw !== "string") return {};
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return {};
+  try {
+    const parsed = JSON.parse(trimmed);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function parsePlanKey(rawKey) {
+  const key = String(rawKey || "").trim().toLowerCase();
+  if (!key) return null;
+
+  // Print Operator multi-device plans: op1, op_2, op3_3m, operator_4d, operator_5d_1y
+  const opMatch = key.match(/^(?:op_?|operator_)([1-5])d?(?:_(1m|3m|1y))?$/);
+  if (opMatch) {
+    return {
+      kind: "operator",
+      deviceSeats: Number(opMatch[1]),
+      cycle: opMatch[2] || null,
+    };
+  }
+
+  // Exact customer tier + cycle: trial_3m, trial_297_3m, trial_5d, starter_1m, pro_bundle_1y
+  const custCycleMatch = key.match(/^(trial_297|trial|starter|standard|pro_bundle|pro|ultimate)_(1m|3m|1y|5d)$/);
+  if (custCycleMatch) {
+    const base = custCycleMatch[1];
+    const tier =
+      base === "trial" || base === "trial_297"
+        ? "trial_297"
+        : base === "pro" || base === "pro_bundle" || base === "ultimate"
+          ? "pro_bundle"
+          : base;
+    const cycle = tier === "trial_297" || custCycleMatch[2] === "5d" ? "3m" : custCycleMatch[2];
+    return { kind: "customer", tier, cycle };
+  }
+
+  // Legacy tier-only keys: trial, starter, standard, pro
+  if (key === "trial" || key === "trial_297") return { kind: "customer", tier: "trial_297", cycle: "3m" };
+  if (key === "starter") return { kind: "customer", tier: "starter", cycle: null };
+  if (key === "standard") return { kind: "customer", tier: "standard", cycle: null };
+  if (key === "pro" || key === "pro_bundle" || key === "ultimate") {
+    return { kind: "customer", tier: "pro_bundle", cycle: null };
+  }
+  return null;
+}
+
 function parseProductMapFromConfigString(raw) {
   const map = new Map();
   if (!raw || typeof raw !== "string") return map;
@@ -115,49 +165,79 @@ function parseProductMapFromConfigString(raw) {
   for (const entry of entries) {
     const sepIdx = entry.search(/[:=]/);
     if (sepIdx <= 0) continue;
-    const key = entry.slice(0, sepIdx).trim().toLowerCase();
+    const parsedKey = parsePlanKey(entry.slice(0, sepIdx));
     const productId = entry.slice(sepIdx + 1).trim();
-    if (!productId) continue;
-    let tier = null;
-    if (key === "trial" || key === "trial_297") tier = "trial_297";
-    else if (key === "starter") tier = "starter";
-    else if (key === "standard") tier = "standard";
-    else if (key === "pro" || key === "pro_bundle" || key === "ultimate") tier = "pro_bundle";
-    if (tier) {
-      map.set(productId, tier);
-    }
+    if (!productId || !parsedKey) continue;
+    map.set(productId, parsedKey);
   }
   return map;
 }
 
+function lookupProductEntry(productId, globalConfig) {
+  if (!productId || !globalConfig) return null;
+  const extra = parseFlatStringJson(globalConfig.extraFlagsJson);
+  const sources = [
+    extra.opDodo,
+    extra.dInrC,
+    extra.dUsdC,
+    globalConfig.merchantUpiId,
+    globalConfig.dodoUsdPaymentId,
+  ];
+  for (const raw of sources) {
+    const map = parseProductMapFromConfigString(raw);
+    if (map.has(productId)) return map.get(productId);
+  }
+  return null;
+}
+
 function resolveTierAndCycle(metadata, productId, globalConfig) {
   const meta = metadata && typeof metadata === "object" ? metadata : {};
-  let tier = String(meta.tier || meta.metadata_tier || "").trim().toLowerCase();
+  const roleMeta = String(meta.role || meta.metadata_role || "").trim().toLowerCase();
+  const planCombo = String(meta.plan || meta.metadata_plan || "").trim().toLowerCase();
+  const seatsMeta = Number(meta.device_seats || meta.metadata_device_seats || 0);
   let cycle = String(meta.cycle || meta.metadata_cycle || "").trim().toLowerCase();
 
-  const planCombo = String(meta.plan || meta.metadata_plan || "").trim().toLowerCase();
-  if ((!ALLOWED_TIERS.has(tier) || !ALLOWED_CYCLES.has(cycle)) && planCombo.includes("_")) {
-    const lastUnderscore = planCombo.lastIndexOf("_");
-    const comboTier = planCombo.slice(0, lastUnderscore);
-    const comboCycle = planCombo.slice(lastUnderscore + 1);
-    if (!ALLOWED_TIERS.has(tier) && ALLOWED_TIERS.has(comboTier)) tier = comboTier;
-    if (!ALLOWED_CYCLES.has(cycle) && ALLOWED_CYCLES.has(comboCycle)) cycle = comboCycle;
+  // Check operator plan from metadata first
+  const comboParsed = parsePlanKey(planCombo);
+  if (roleMeta === "print_operator" || comboParsed?.kind === "operator") {
+    const seats = Number.isFinite(seatsMeta) && seatsMeta >= 1 && seatsMeta <= 5
+      ? Math.round(seatsMeta)
+      : comboParsed?.deviceSeats || 0;
+    if (seats >= 1 && seats <= 5) {
+      const resolvedCycle = ALLOWED_CYCLES.has(cycle)
+        ? cycle
+        : (comboParsed?.cycle && ALLOWED_CYCLES.has(comboParsed.cycle) ? comboParsed.cycle : "1m");
+      return { kind: "operator", deviceSeats: seats, cycle: resolvedCycle };
+    }
   }
 
-  if (!ALLOWED_TIERS.has(tier) && productId && globalConfig) {
-    const inrMap = parseProductMapFromConfigString(globalConfig.merchantUpiId);
-    const usdMap = parseProductMapFromConfigString(globalConfig.dodoUsdPaymentId);
-    tier = inrMap.get(productId) || usdMap.get(productId) || "";
+  let tier = String(meta.tier || meta.metadata_tier || "").trim().toLowerCase();
+  if ((!ALLOWED_TIERS.has(tier) || !ALLOWED_CYCLES.has(cycle)) && comboParsed?.kind === "customer") {
+    if (!ALLOWED_TIERS.has(tier)) tier = comboParsed.tier;
+    if (!ALLOWED_CYCLES.has(cycle) && comboParsed.cycle) cycle = comboParsed.cycle;
+  }
+
+  // Fallback to product ID lookup in Admin's app_config/global (including extraFlagsJson maps)
+  const productEntry = lookupProductEntry(productId, globalConfig);
+  if (productEntry) {
+    if (productEntry.kind === "operator") {
+      const resolvedCycle = ALLOWED_CYCLES.has(cycle)
+        ? cycle
+        : (productEntry.cycle && ALLOWED_CYCLES.has(productEntry.cycle) ? productEntry.cycle : "1m");
+      return { kind: "operator", deviceSeats: productEntry.deviceSeats, cycle: resolvedCycle };
+    }
+    if (!ALLOWED_TIERS.has(tier)) tier = productEntry.tier;
+    if (!ALLOWED_CYCLES.has(cycle) && productEntry.cycle) cycle = productEntry.cycle;
   }
 
   if (!ALLOWED_TIERS.has(tier)) return null;
   if (!ALLOWED_CYCLES.has(cycle)) {
-    cycle = tier === "trial_297" ? "3m" : "3m";
+    cycle = "3m";
   }
   if (tier === "trial_297") {
     cycle = "3m";
   }
-  return { tier, cycle };
+  return { kind: "customer", tier, cycle };
 }
 
 function cycleDurationDays(tier, cycle) {
@@ -199,13 +279,44 @@ function computeEntitlementUpdate({
     if (!resolved) {
       return { action: "ignore", reason: "unrecognized_tier_or_product" };
     }
-    const { tier, cycle } = resolved;
-    const durationDays = cycleDurationDays(tier, cycle);
+
     const nextBillingTs = payload.next_billing_date ? Date.parse(payload.next_billing_date) : NaN;
     const baseStart =
       normalizedType === "subscription.renewed" && existingPeriodEnd > nowMillis
         ? existingPeriodEnd
         : nowMillis;
+
+    if (resolved.kind === "operator") {
+      const durationDays = cycleDurationDays("operator", resolved.cycle);
+      const computedEnd =
+        Number.isFinite(nextBillingTs) && nextBillingTs > nowMillis
+          ? nextBillingTs
+          : baseStart + durationDays * DAY_MS;
+      return {
+        action: "grant_operator",
+        fields: null,
+        operatorFields: {
+          roleId: "print_operator",
+          deviceSeats: resolved.deviceSeats,
+          billingCycleId: resolved.cycle,
+          periodEndMillis: Math.round(computedEnd),
+          mandateActive: normalizedType !== "payment.succeeded" || Boolean(payload.subscription_id),
+          mandateReference: referenceId,
+        },
+        summary: {
+          kind: "operator",
+          tier: `op_${resolved.deviceSeats}`,
+          cycle: resolved.cycle,
+          deviceSeats: resolved.deviceSeats,
+          periodEndMillis: Math.round(computedEnd),
+          referenceId,
+          status: "succeeded",
+        },
+      };
+    }
+
+    const { tier, cycle } = resolved;
+    const durationDays = cycleDurationDays(tier, cycle);
     const computedEnd =
       Number.isFinite(nextBillingTs) && nextBillingTs > nowMillis
         ? nextBillingTs
@@ -229,6 +340,7 @@ function computeEntitlementUpdate({
         mandateReference: referenceId,
       },
       summary: {
+        kind: "customer",
         tier,
         cycle,
         periodEndMillis: Math.round(computedEnd),
@@ -293,6 +405,7 @@ module.exports = {
   verifyStandardWebhookSignature,
   resolveDodoApiBaseUrl,
   isAllowedDodoApiBaseUrl,
+  parsePlanKey,
   parseProductMapFromConfigString,
   resolveTierAndCycle,
   computeEntitlementUpdate,

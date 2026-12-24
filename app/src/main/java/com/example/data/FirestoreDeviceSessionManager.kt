@@ -24,8 +24,14 @@ import java.util.UUID
  * and active multi-device login sessions inside Firestore (`users/{uid}/devices/{deviceId}`).
  */
 class FirestoreDeviceSessionManager(
-    private val db: FirebaseFirestore = FirebaseFirestore.getInstance()
+    private val db: FirebaseFirestore
 ) {
+    constructor(context: Context) : this(
+        FirebaseFirestore.getInstance(
+            FirestoreUserSyncRepository.resolveFirestoreDatabaseId(context)
+        )
+    )
+
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -118,5 +124,15 @@ class FirestoreDeviceSessionManager(
         private const val KEY_DEVICE_ID = "device_id"
         private const val KEY_ROLE = "account_role"
         private const val KEY_SEATS = "operator_device_seats"
+
+        fun readLocalRole(context: Context): UserAccountRole {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            return UserAccountRole.fromId(prefs.getString(KEY_ROLE, UserAccountRole.CUSTOMER.id))
+        }
+
+        fun readLocalDeviceSeats(context: Context): Int {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            return OperatorPricingPolicy.clampDevices(prefs.getInt(KEY_SEATS, 1))
+        }
     }
 }

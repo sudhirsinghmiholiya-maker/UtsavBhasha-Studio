@@ -1219,7 +1219,11 @@ object MerchantUpiConfig {
         }
     }
 
-    fun hasConfiguredTarget(configuredValue: String, tier: SubscriptionPlanTier): Boolean {
+    fun hasConfiguredTarget(
+        configuredValue: String,
+        tier: SubscriptionPlanTier,
+        cycle: BillingCycle? = null
+    ): Boolean {
         val raw = configuredValue.trim()
         if (raw.isBlank() ||
             raw.equals(PAYMENT_PROVIDER, ignoreCase = true) ||
@@ -1227,10 +1231,25 @@ object MerchantUpiConfig {
         ) {
             return false
         }
-        val selectedTarget = extractTierTarget(raw, tier) ?: return false
-        return selectedTarget.startsWith("https://", ignoreCase = true) ||
-            selectedTarget.startsWith("pdt_", ignoreCase = true) ||
-            selectedTarget.startsWith("pdc_", ignoreCase = true)
+        val selectedTarget = extractTierTarget(raw, tier, cycle) ?: return false
+        return isValidDodoTarget(selectedTarget)
+    }
+
+    fun hasConfiguredOperatorTarget(
+        configuredOperatorIds: String,
+        deviceCount: Int,
+        cycleMonths: Int = 1
+    ): Boolean {
+        val raw = configuredOperatorIds.trim()
+        if (raw.isBlank() || raw.contains("@upi", ignoreCase = true)) return false
+        val selected = extractOperatorTarget(raw, deviceCount, cycleMonths) ?: return false
+        return isValidDodoTarget(selected)
+    }
+
+    private fun isValidDodoTarget(target: String): Boolean {
+        return target.startsWith("https://", ignoreCase = true) ||
+            target.startsWith("pdt_", ignoreCase = true) ||
+            target.startsWith("pdc_", ignoreCase = true)
     }
 
     fun resolveDodoCheckoutUrl(
@@ -1251,14 +1270,8 @@ object MerchantUpiConfig {
             return null
         }
 
-        val selectedTarget = extractTierTarget(raw, tier) ?: return null
-        val baseUrl = when {
-            selectedTarget.startsWith("https://", ignoreCase = true) -> selectedTarget
-            selectedTarget.startsWith("pdt_", ignoreCase = true) ||
-                selectedTarget.startsWith("pdc_", ignoreCase = true) ->
-                "https://checkout.dodopayments.com/buy/$selectedTarget"
-            else -> return null
-        }
+        val selectedTarget = extractTierTarget(raw, tier, cycle) ?: return null
+        val baseUrl = toDodoBaseCheckoutUrl(selectedTarget) ?: return null
 
         val sep = if (baseUrl.contains("?")) "&" else "?"
         val params = buildList {
@@ -1275,6 +1288,7 @@ object MerchantUpiConfig {
             if (customerUid.isNotBlank()) {
                 add("metadata_firebase_uid=${java.net.URLEncoder.encode(customerUid.trim(), "UTF-8")}")
             }
+            add("metadata_role=customer")
             add("metadata_tier=${java.net.URLEncoder.encode(tier.id, "UTF-8")}")
             add("metadata_cycle=${java.net.URLEncoder.encode(cycle.id, "UTF-8")}")
             add("metadata_region=${java.net.URLEncoder.encode(pricingRegion.currencyCode, "UTF-8")}")
@@ -1283,35 +1297,186 @@ object MerchantUpiConfig {
         return "$baseUrl$sep${params.joinToString("&")}"
     }
 
-    private fun extractTierTarget(raw: String, tier: SubscriptionPlanTier): String? {
+    fun resolveOperatorDodoCheckoutUrl(
+        configuredOperatorIds: String,
+        deviceCount: Int,
+        cycleMonths: Int,
+        customerName: String = "",
+        customerEmail: String = "",
+        customerUid: String = "",
+        pricingRegion: PricingRegion = PricingRegion.INDIA_INR,
+        returnUrl: String = "utsavbhasha://checkout/return"
+    ): String? {
+        val raw = configuredOperatorIds.trim()
+        if (raw.isBlank() || raw.contains("@upi", ignoreCase = true)) return null
+        val safeSeats = OperatorPricingPolicy.clampDevices(deviceCount)
+        val cycleId = when (cycleMonths) {
+            3 -> "3m"
+            12 -> "1y"
+            else -> "1m"
+        }
+        val selectedTarget = extractOperatorTarget(raw, safeSeats, cycleMonths) ?: return null
+        val baseUrl = toDodoBaseCheckoutUrl(selectedTarget) ?: return null
+
+        val sep = if (baseUrl.contains("?")) "&" else "?"
+        val params = buildList {
+            add("quantity=1")
+            if (customerName.isNotBlank()) {
+                add("fullName=${java.net.URLEncoder.encode(customerName.trim(), "UTF-8")}")
+            }
+            if (customerEmail.isNotBlank()) {
+                add("email=${java.net.URLEncoder.encode(customerEmail.trim(), "UTF-8")}")
+            }
+            if (returnUrl.isNotBlank()) {
+                add("redirect_url=${java.net.URLEncoder.encode(returnUrl, "UTF-8")}")
+            }
+            if (customerUid.isNotBlank()) {
+                add("metadata_firebase_uid=${java.net.URLEncoder.encode(customerUid.trim(), "UTF-8")}")
+            }
+            add("metadata_role=print_operator")
+            add("metadata_device_seats=$safeSeats")
+            add("metadata_cycle=$cycleId")
+            add("metadata_region=${java.net.URLEncoder.encode(pricingRegion.currencyCode, "UTF-8")}")
+            add("metadata_plan=${java.net.URLEncoder.encode("op_${safeSeats}_${cycleId}", "UTF-8")}")
+        }
+        return "$baseUrl$sep${params.joinToString("&")}"
+    }
+
+    private fun toDodoBaseCheckoutUrl(selectedTarget: String): String? = when {
+        selectedTarget.startsWith("https://", ignoreCase = true) -> selectedTarget
+        selectedTarget.startsWith("pdt_", ignoreCase = true) ||
+            selectedTarget.startsWith("pdc_", ignoreCase = true) ->
+            "https://checkout.dodopayments.com/buy/$selectedTarget"
+        else -> null
+    }
+
+    private fun isDirectUrl(raw: String): Boolean =
+        raw.startsWith("https://", ignoreCase = true) || raw.startsWith("http://", ignoreCase = true)
+
+    private fun extractOperatorTarget(raw: String, deviceCount: Int, cycleMonths: Int): String? {
         if (!raw.contains(";") && !raw.contains(",")) {
+            if (isDirectUrl(raw) || (!raw.contains(":") && !raw.contains("="))) {
+                return raw.trim().takeIf { it.isNotBlank() }
+            }
+        }
+        val safeSeats = OperatorPricingPolicy.clampDevices(deviceCount)
+        val cycleId = when (cycleMonths) {
+            3 -> "3m"
+            12 -> "1y"
+            else -> "1m"
+        }
+        val exactCycleKeys = listOf(
+            "op${safeSeats}_$cycleId",
+            "op_${safeSeats}_$cycleId",
+            "operator_${safeSeats}d_$cycleId",
+            "operator_${safeSeats}_$cycleId"
+        )
+        val seatFallbackKeys = listOf(
+            "op$safeSeats",
+            "op_$safeSeats",
+            "operator_${safeSeats}d",
+            "operator_$safeSeats"
+        )
+        val entries = raw.split(';', ',')
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+
+        for (candidateSet in listOf(exactCycleKeys, seatFallbackKeys)) {
+            for (entry in entries) {
+                if (isDirectUrl(entry)) continue
+                val idx = entry.indexOfAny(charArrayOf(':', '='))
+                if (idx > 0) {
+                    val key = entry.substring(0, idx).trim().lowercase(Locale.ENGLISH)
+                    val value = entry.substring(idx + 1).trim()
+                    if (key in candidateSet && value.isNotBlank()) {
+                        return value
+                    }
+                }
+            }
+        }
+        return entries.firstOrNull { isDirectUrl(it) || (!it.contains(':') && !it.contains('=')) }
+            ?.takeIf { it.isNotBlank() }
+    }
+
+    private fun extractTierTarget(
+        raw: String,
+        tier: SubscriptionPlanTier,
+        cycle: BillingCycle? = null
+    ): String? {
+        if (!raw.contains(";") && !raw.contains(",")) {
+            if (isDirectUrl(raw)) {
+                return raw.trim().takeIf { it.isNotBlank() }
+            }
+            val idx = raw.indexOfAny(charArrayOf(':', '='))
+            if (idx > 0) {
+                val singleKey = raw.substring(0, idx).trim().lowercase(Locale.ENGLISH)
+                val singleVal = raw.substring(idx + 1).trim()
+                val tierKeys = tierKeyCandidates(tier)
+                val cycleKeys = cycle?.let { tierCycleKeyCandidates(tier, it) }.orEmpty()
+                return if (singleKey in cycleKeys || singleKey in tierKeys) {
+                    singleVal.takeIf { it.isNotBlank() }
+                } else {
+                    null
+                }
+            }
             return raw.trim().takeIf { it.isNotBlank() }
         }
         val entries = raw.split(';', ',')
             .map { it.trim() }
             .filter { it.isNotBlank() }
-        val keyCandidates = when (tier) {
-            SubscriptionPlanTier.TRIAL_297 -> listOf("trial", "trial_297")
-            SubscriptionPlanTier.STARTER -> listOf("starter")
-            SubscriptionPlanTier.STANDARD -> listOf("standard")
-            SubscriptionPlanTier.PRO_BUNDLE -> listOf("pro", "pro_bundle", "ultimate")
-            SubscriptionPlanTier.FREE -> listOf("free")
+        val cycleKeys = cycle?.let { tierCycleKeyCandidates(tier, it) }.orEmpty()
+        val tierKeys = tierKeyCandidates(tier)
+
+        // 1. Exact tier + cycle match (highest priority)
+        if (cycleKeys.isNotEmpty()) {
+            for (entry in entries) {
+                if (isDirectUrl(entry)) continue
+                val idx = entry.indexOfAny(charArrayOf(':', '='))
+                if (idx > 0) {
+                    val key = entry.substring(0, idx).trim().lowercase(Locale.ENGLISH)
+                    val value = entry.substring(idx + 1).trim()
+                    if (key in cycleKeys && value.isNotBlank()) {
+                        return value
+                    }
+                }
+            }
         }
+
+        // 2. Tier-level fallback match (backward compatible with trial/starter/standard/pro)
         for (entry in entries) {
+            if (isDirectUrl(entry)) continue
             val idx = entry.indexOfAny(charArrayOf(':', '='))
             if (idx > 0) {
                 val key = entry.substring(0, idx).trim().lowercase(Locale.ENGLISH)
                 val value = entry.substring(idx + 1).trim()
-                if (key in keyCandidates && value.isNotBlank()) {
+                if (key in tierKeys && value.isNotBlank()) {
                     return value
                 }
             }
         }
-        val fallback = entries.firstOrNull { !it.contains(':') && !it.contains('=') }
-            ?: entries.firstOrNull()?.let { entry ->
-                val idx = entry.indexOfAny(charArrayOf(':', '='))
-                if (idx > 0) entry.substring(idx + 1).trim() else entry
-            }
+
+        // 3. Unkeyed single collection ID / direct HTTPS URL fallback (e.g. pdc_xxx)
+        val fallback = entries.firstOrNull { isDirectUrl(it) || (!it.contains(':') && !it.contains('=')) }
         return fallback?.takeIf { it.isNotBlank() }
     }
+
+    private fun tierKeyCandidates(tier: SubscriptionPlanTier): List<String> = when (tier) {
+        SubscriptionPlanTier.TRIAL_297 -> listOf("trial", "trial_297")
+        SubscriptionPlanTier.STARTER -> listOf("starter")
+        SubscriptionPlanTier.STANDARD -> listOf("standard")
+        SubscriptionPlanTier.PRO_BUNDLE -> listOf("pro", "pro_bundle", "ultimate")
+        SubscriptionPlanTier.FREE -> listOf("free")
+    }
+
+    private fun tierCycleKeyCandidates(tier: SubscriptionPlanTier, cycle: BillingCycle): List<String> {
+        val c = cycle.id.lowercase(Locale.ENGLISH)
+        return when (tier) {
+            SubscriptionPlanTier.TRIAL_297 -> listOf("trial_$c", "trial_297_$c", "trial_5d")
+            SubscriptionPlanTier.STARTER -> listOf("starter_$c")
+            SubscriptionPlanTier.STANDARD -> listOf("standard_$c")
+            SubscriptionPlanTier.PRO_BUNDLE -> listOf("pro_$c", "pro_bundle_$c", "ultimate_$c")
+            SubscriptionPlanTier.FREE -> listOf("free_$c")
+        }
+    }
 }
+

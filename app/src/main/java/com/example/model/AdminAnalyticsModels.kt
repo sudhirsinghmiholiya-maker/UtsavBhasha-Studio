@@ -208,6 +208,52 @@ data class AdminGlobalConfigState(
         return copy(extraFlagsJson = encodeFlatStringJson(map).take(2000))
     }
 
+    fun dodoInrCycleIds(): String =
+        parseFlatStringJson(extraFlagsJson)["dInrC"].orEmpty().trim()
+
+    fun withDodoInrCycleIds(raw: String): AdminGlobalConfigState {
+        val trimmed = raw.trim().take(700)
+        val map = parseFlatStringJson(extraFlagsJson).toMutableMap()
+        if (trimmed.isBlank()) map.remove("dInrC") else map["dInrC"] = trimmed
+        return copy(extraFlagsJson = encodeFlatStringJson(map).take(2000))
+    }
+
+    fun dodoUsdCycleIds(): String =
+        parseFlatStringJson(extraFlagsJson)["dUsdC"].orEmpty().trim()
+
+    fun withDodoUsdCycleIds(raw: String): AdminGlobalConfigState {
+        val trimmed = raw.trim().take(700)
+        val map = parseFlatStringJson(extraFlagsJson).toMutableMap()
+        if (trimmed.isBlank()) map.remove("dUsdC") else map["dUsdC"] = trimmed
+        return copy(extraFlagsJson = encodeFlatStringJson(map).take(2000))
+    }
+
+    fun operatorDodoProductIds(): String =
+        parseFlatStringJson(extraFlagsJson)["opDodo"].orEmpty().trim()
+
+    fun withOperatorDodoProductIds(raw: String): AdminGlobalConfigState {
+        val trimmed = raw.trim().take(600)
+        val map = parseFlatStringJson(extraFlagsJson).toMutableMap()
+        if (trimmed.isBlank()) map.remove("opDodo") else map["opDodo"] = trimmed
+        return copy(extraFlagsJson = encodeFlatStringJson(map).take(2000))
+    }
+
+    /**
+     * Combines exact per-cycle product IDs (higher priority) with legacy tier-level IDs
+     * so all 1m / 3m / 1y plans resolve accurately without exceeding Firestore 300-char field caps.
+     */
+    fun effectiveCustomerDodoIds(region: PricingRegion): String {
+        val inrCycle = dodoInrCycleIds()
+        val inrBase = merchantUpiId.trim()
+        val inrCombined = listOf(inrCycle, inrBase).filter { it.isNotBlank() }.joinToString(";")
+        if (region == PricingRegion.INDIA_INR) return inrCombined
+
+        val usdCycle = dodoUsdCycleIds()
+        val usdBase = dodoUsdPaymentId.trim()
+        val usdCombined = listOf(usdCycle, usdBase).filter { it.isNotBlank() }.joinToString(";")
+        return usdCombined.ifBlank { inrCombined }
+    }
+
     companion object {
         fun isValidVerifyEndpointUrl(raw: String): Boolean {
             val trimmed = raw.trim()

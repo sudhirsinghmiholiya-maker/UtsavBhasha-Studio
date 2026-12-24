@@ -116,6 +116,8 @@ import com.example.ui.components.DigitalUpiQrDialog
 import com.example.ui.components.FestivalEffectsAndAnimationCard
 import com.example.ui.components.MultiProductOfferCard
 import com.example.ui.components.PosterPreviewCanvas
+import com.example.ui.components.ExportVideoCompleteDialog
+import com.example.ui.components.ExportVideoDestinationDialog
 import com.example.ui.components.QrSetupMode
 import com.example.ui.components.ReelMusicAndVoiceOverCard
 import com.example.ui.theme.InstagramMagenta
@@ -210,6 +212,10 @@ fun EditorScreen(
     onShareToTarget: (ShareTarget) -> Unit,
     onExportAnimatedReel: () -> Unit = {},
     onShareAnimatedReel: (ShareTarget) -> Unit = {},
+    lastExportVideoOutcome: com.example.export.VideoExportOutcome? = null,
+    onExportAnimatedReelWithOptions: (saveToGallery: Boolean, customSafUri: android.net.Uri?, shareTarget: ShareTarget?) -> Unit = { _, _, _ -> onExportAnimatedReel() },
+    onSaveVideoToSaf: (android.net.Uri) -> Unit = {},
+    onDismissVideoExportOutcome: () -> Unit = {},
     onOpenProUnlock: () -> Unit,
     onOpenLanguageSheet: () -> Unit = {},
     onConvertTemplateToLanguage: () -> Unit = {},
@@ -234,6 +240,28 @@ fun EditorScreen(
     var aiBackgroundUri by remember { mutableStateOf<String?>(null) }
     var printJobSpec by remember { mutableStateOf(com.example.model.PrintJobSpec()) }
     var studioGuides by remember { mutableStateOf(com.example.model.StudioGuideSettings()) }
+    var showVideoExportDestDialog by remember { mutableStateOf(false) }
+
+    val exportVideoSafLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("video/mp4")
+    ) { uri ->
+        if (uri != null) {
+            onExportAnimatedReelWithOptions(false, uri, null)
+        }
+    }
+
+    val saveCopySafLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("video/mp4")
+    ) { uri ->
+        if (uri != null) {
+            onSaveVideoToSaf(uri)
+        }
+    }
+
+    val suggestedVideoName = remember(draft.templateId, draft.title) {
+        val clean = draft.templateId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(28)
+        "UtsavBhasha_${clean}_${System.currentTimeMillis() % 10000}.mp4"
+    }
 
     val pushLayersWithHistory: (List<com.example.model.StudioCanvasLayer>) -> Unit = { updated ->
         undoHistory = (undoHistory + listOf(studioLayers)).takeLast(15)
@@ -325,7 +353,7 @@ fun EditorScreen(
                         onDownloadPoster = onDownloadPoster,
                         onMagicResizeAllPlatforms = onMagicResizeAllPlatforms,
                         onShareToTarget = onShareToTarget,
-                        onExportAnimatedReel = onExportAnimatedReel,
+                        onExportAnimatedReel = { showVideoExportDestDialog = true },
                         onShareAnimatedReel = onShareAnimatedReel,
                         onOpenProUnlock = onOpenProUnlock,
                         activeSide = activeCardSide,
@@ -413,7 +441,7 @@ fun EditorScreen(
                         onUpdateVoiceOverScript = onUpdateVoiceOverScript,
                         onSaveVoiceOverAudio = onSaveVoiceOverAudio,
                         onShowMessage = onShowMessage,
-                        onExportAnimatedReel = onExportAnimatedReel,
+                        onExportAnimatedReel = { showVideoExportDestDialog = true },
                         isExportingVideo = isExportingVideo,
                         onUpdateTheme = onUpdateTheme,
                         onUpdateFontStyle = onUpdateFontStyle,
@@ -545,7 +573,7 @@ fun EditorScreen(
                     onDownloadPoster = onDownloadPoster,
                     onMagicResizeAllPlatforms = onMagicResizeAllPlatforms,
                     onShareToTarget = onShareToTarget,
-                    onExportAnimatedReel = onExportAnimatedReel,
+                    onExportAnimatedReel = { showVideoExportDestDialog = true },
                     onShareAnimatedReel = onShareAnimatedReel,
                     onOpenProUnlock = onOpenProUnlock,
                     activeSide = activeCardSide,
@@ -710,7 +738,7 @@ fun EditorScreen(
                     onUpdateVoiceOverScript = onUpdateVoiceOverScript,
                     onSaveVoiceOverAudio = onSaveVoiceOverAudio,
                     onShowMessage = onShowMessage,
-                    onExportAnimatedReel = onExportAnimatedReel,
+                    onExportAnimatedReel = { showVideoExportDestDialog = true },
                     isExportingVideo = isExportingVideo,
                     onUpdateTheme = onUpdateTheme,
                     onUpdateFontStyle = onUpdateFontStyle,
@@ -759,6 +787,38 @@ fun EditorScreen(
                 onOpenCustomVisitingCard(qrUrl, qrLabel, shopName, phone, address)
             },
             onDismiss = { qrSetupDialogMode = null }
+        )
+    }
+
+    if (showVideoExportDestDialog) {
+        ExportVideoDestinationDialog(
+            isExporting = isExportingVideo,
+            hasAudio = draft.reelMusicTrack != ReelMusicTrack.NONE || draft.voiceOverMode != VoiceOverMode.NONE,
+            hasVoice = draft.voiceOverMode != VoiceOverMode.NONE,
+            onDismiss = { showVideoExportDestDialog = false },
+            onSaveToGallery = {
+                onExportAnimatedReelWithOptions(true, null, null)
+            },
+            onPickCustomFolder = {
+                exportVideoSafLauncher.launch(suggestedVideoName)
+            },
+            onDirectShare = { target ->
+                onExportAnimatedReelWithOptions(false, null, target)
+            }
+        )
+    }
+
+    lastExportVideoOutcome?.let { outcome ->
+        ExportVideoCompleteDialog(
+            outcome = outcome,
+            onDismiss = onDismissVideoExportOutcome,
+            onShare = { target ->
+                onShareAnimatedReel(target)
+            },
+            onSaveCopyToFolder = {
+                saveCopySafLauncher.launch(suggestedVideoName)
+            },
+            onShowMessage = onShowMessage
         )
     }
 }

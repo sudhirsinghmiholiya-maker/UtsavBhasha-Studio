@@ -26,18 +26,21 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -54,7 +57,8 @@ fun AdminMarketplacePanel(
     onSaveGlobalConfig: (AdminGlobalConfigState) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val repo = remember { FirestorePrintMarketplaceRepository() }
+    val context = LocalContext.current
+    val repo = remember(context) { FirestorePrintMarketplaceRepository(context.applicationContext) }
     val scope = rememberCoroutineScope()
     val allOperators by repo.observeAllOperatorsForAdmin().collectAsState(initial = emptyList())
     val allOrders by repo.observeAllOrdersForAdmin().collectAsState(initial = emptyList())
@@ -67,6 +71,9 @@ fun AdminMarketplacePanel(
     }
     var draftOpExtra by remember(globalConfig.extraFlagsJson) {
         mutableIntStateOf(globalConfig.operatorExtraDeviceInr())
+    }
+    var draftOpDodoIds by remember(globalConfig.extraFlagsJson) {
+        mutableStateOf(globalConfig.operatorDodoProductIds())
     }
     val totalGross = allOrders.sumOf { it.estimatedTotalInr }
     val totalCommission = allOrders.sumOf { it.commissionAmountInr }
@@ -128,12 +135,24 @@ fun AdminMarketplacePanel(
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF15803D)
                 )
+                OutlinedTextField(
+                    value = draftOpDodoIds,
+                    onValueChange = { draftOpDodoIds = it.take(600) },
+                    label = { Text("ऑपरेटर Dodo Product IDs (1–5 डिवाइस)") },
+                    placeholder = { Text("op1:pdt_...;op2:pdt_...;op3:pdt_...;op4:pdt_...;op5:pdt_... (या op1_3m:pdt_...)") },
+                    supportingText = { Text("${draftOpDodoIds.length}/600 • ऑपरेटर सीधे Dodo से अपना 1–5 डिवाइस प्लान खरीद सकेंगे") },
+                    maxLines = 3,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("admin_operator_dodo_ids_input")
+                )
                 Button(
                     onClick = {
                         onSaveGlobalConfig(
                             globalConfig
                                 .withPrintCommissionPercent(draftCommission)
                                 .withOperatorPricing(draftOpBase, draftOpExtra)
+                                .withOperatorDodoProductIds(draftOpDodoIds)
                         )
                     },
                     enabled = !isSavingConfig,
@@ -144,7 +163,7 @@ fun AdminMarketplacePanel(
                 ) {
                     Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("कमीशन व प्लान लाइव सेव करें ($draftCommission%)", fontWeight = FontWeight.Bold)
+                    Text("कमीशन व ऑपरेटर प्लान लाइव सेव करें ($draftCommission%)", fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -175,8 +194,11 @@ fun AdminMarketplacePanel(
                                     Text(op.businessName, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                                     Text(op.status.labelHindi, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                 }
-                                Text("${op.city}, ${op.state} • ${op.phone}", style = MaterialTheme.typography.bodySmall)
-                                Text("मशीन: ${op.machineDetails.ifBlank { op.serviceIds.joinToString(", ") }}", style = MaterialTheme.typography.labelSmall)
+                                val pinText = if (op.pincode.isNotBlank()) " - ${op.pincode}" else ""
+                                val hasGps = com.example.model.PrintLocationMatcher.extractGeoTag(op.machineDetails) != null
+                                val cleanMachines = com.example.model.PrintLocationMatcher.stripGeoTag(op.machineDetails)
+                                Text("${op.city}, ${op.state}$pinText • ${op.phone}${if (hasGps) " • GPS ✓" else ""}", style = MaterialTheme.typography.bodySmall)
+                                Text("मशीन: ${cleanMachines.ifBlank { op.serviceIds.joinToString(", ") }}", style = MaterialTheme.typography.labelSmall)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     if (op.status != PrintOperatorStatus.APPROVED) {
                                         Button(

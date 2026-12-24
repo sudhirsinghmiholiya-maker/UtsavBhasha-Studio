@@ -28,12 +28,15 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RecordVoiceOver
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -62,6 +65,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.media.LiveVoiceSpeaker
 import com.example.media.MicVoiceRecorder
 import com.example.media.ReelAudioPreviewPlayer
 import com.example.model.ParticleDensity
@@ -230,12 +234,20 @@ fun ReelMusicAndVoiceOverCard(
 
     var selectedCategoryFilter by remember { mutableStateOf<ReelMusicCategory?>(null) }
     var isPreviewPlaying by remember { mutableStateOf(false) }
+    var isVoiceGenerating by remember { mutableStateOf(false) }
+    var isLiveSpeaking by remember { mutableStateOf(false) }
+    var voiceStatusText by remember { mutableStateOf<String?>(null) }
+    var voiceErrorText by remember { mutableStateOf<String?>(null) }
+    var voiceElapsedSec by remember { mutableFloatStateOf(0f) }
+    var voiceTotalSec by remember { mutableFloatStateOf(0f) }
+    var showFullReelPreview by remember { mutableStateOf(false) }
     var isMicRecording by remember { mutableStateOf(false) }
     var micProgressSec by remember { mutableFloatStateOf(0f) }
 
     DisposableEffect(Unit) {
         onDispose {
             ReelAudioPreviewPlayer.stop()
+            LiveVoiceSpeaker.stop()
             MicVoiceRecorder.stopRecording()
         }
     }
@@ -498,11 +510,14 @@ fun ReelMusicAndVoiceOverCard(
                     val activeScript = draft.voiceOverScript.ifBlank { draft.defaultVoiceOverScript() }
                     OutlinedTextField(
                         value = activeScript,
-                        onValueChange = onUpdateVoiceOverScript,
+                        onValueChange = {
+                            onUpdateVoiceOverScript(it)
+                            voiceErrorText = null
+                        },
                         label = { Text("Spoken Greeting Script (${language.nativeName})") },
                         placeholder = { Text(draft.defaultVoiceOverScript()) },
                         minLines = 2,
-                        maxLines = 3,
+                        maxLines = 4,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("voiceover_script_input")
@@ -513,16 +528,178 @@ fun ReelMusicAndVoiceOverCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "वीडियो में ${language.nativeName} आवाज़ के साथ संगीत धीमा होकर बजेगा",
+                            text = "वीडियो लंबाई आवाज़ के हिसाब से 5–15 सेकंड तक अपने-आप सेट होगी",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f)
                         )
                         TextButton(
-                            onClick = { onUpdateVoiceOverScript(draft.defaultVoiceOverScript()) },
-                            modifier = Modifier.testTag("reset_voice_script_button")
+                            onClick = {
+                                onUpdateVoiceOverScript(draft.defaultVoiceOverScript())
+                                voiceStatusText = null
+                                voiceErrorText = null
+                            },
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("reset_voice_script_button")
                         ) {
                             Text("Sync Poster Text", fontSize = 12.sp)
+                        }
+                    }
+
+                    // Dedicated Generate & Listen box so user can hear & see generated voice
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.42f),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Button(
+                                    onClick = {
+                                        if (isPreviewPlaying || isVoiceGenerating || isLiveSpeaking) {
+                                            ReelAudioPreviewPlayer.stop()
+                                            LiveVoiceSpeaker.stop()
+                                            isPreviewPlaying = false
+                                            isVoiceGenerating = false
+                                            isLiveSpeaking = false
+                                            voiceStatusText = "रुका हुआ है"
+                                        } else {
+                                            isVoiceGenerating = true
+                                            voiceErrorText = null
+                                            voiceElapsedSec = 0f
+                                            voiceStatusText = "${language.nativeName} आवाज़ बन रही है..."
+                                            scope.launch {
+                                                ReelAudioPreviewPlayer.playPreview(
+                                                    context = context,
+                                                    draft = draft,
+                                                    language = language,
+                                                    voiceOnly = true,
+                                                    onPrepared = { resolved ->
+                                                        isVoiceGenerating = false
+                                                        voiceTotalSec = resolved.durationSeconds
+                                                        voiceStatusText = resolved.statusMessage
+                                                        if (resolved.voiceError != null && !resolved.hasVoice) {
+                                                            voiceErrorText = resolved.voiceError
+                                                        } else if (resolved.hasVoice) {
+                                                            isPreviewPlaying = true
+                                                        }
+                                                    },
+                                                    onProgress = { elapsed, total ->
+                                                        voiceElapsedSec = elapsed
+                                                        voiceTotalSec = total
+                                                    },
+                                                    onError = { err ->
+                                                        voiceErrorText = err
+                                                        isPreviewPlaying = false
+                                                        isVoiceGenerating = false
+                                                    },
+                                                    onComplete = {
+                                                        isPreviewPlaying = false
+                                                        isVoiceGenerating = false
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    },
+                                    enabled = !isMicRecording,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("generate_listen_voice_button")
+                                ) {
+                                    if (isVoiceGenerating) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                            color = MaterialTheme.colorScheme.onPrimary
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = if (isPreviewPlaying || isLiveSpeaking) Icons.Default.Stop else Icons.Default.PlayArrow,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = when {
+                                            isVoiceGenerating -> "आवाज़ बन रही..."
+                                            isPreviewPlaying || isLiveSpeaking -> "रोकें"
+                                            else -> "आवाज़ बनाएँ व सुनें"
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                OutlinedButton(
+                                    onClick = {
+                                        ReelAudioPreviewPlayer.stop()
+                                        isPreviewPlaying = false
+                                        isVoiceGenerating = false
+                                        if (isLiveSpeaking) {
+                                            LiveVoiceSpeaker.stop()
+                                            isLiveSpeaking = false
+                                        } else {
+                                            isLiveSpeaking = true
+                                            voiceErrorText = null
+                                            voiceStatusText = "लाइव स्पीकर से सुनाई जा रही है..."
+                                            LiveVoiceSpeaker.speak(
+                                                context = context,
+                                                text = activeScript,
+                                                language = language,
+                                                onFinished = {
+                                                    isLiveSpeaking = false
+                                                    voiceStatusText = "लाइव सुनना पूरा हुआ ✓"
+                                                },
+                                                onError = { err ->
+                                                    isLiveSpeaking = false
+                                                    voiceErrorText = err
+                                                }
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("speak_live_voice_button")
+                                ) {
+                                    Icon(
+                                        imageVector = if (isLiveSpeaking) Icons.Default.Stop else Icons.Default.VolumeUp,
+                                        contentDescription = "Speak live",
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(if (isLiveSpeaking) "रोकें" else "Live")
+                                }
+                            }
+
+                            VoiceWaveformBar(isActive = isPreviewPlaying || isLiveSpeaking || isVoiceGenerating)
+
+                            if (voiceTotalSec > 0f) {
+                                LinearProgressIndicator(
+                                    progress = { (voiceElapsedSec / voiceTotalSec).coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+
+                            val infoText = voiceErrorText ?: voiceStatusText
+                            if (!infoText.isNullOrBlank()) {
+                                Text(
+                                    text = infoText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (voiceErrorText != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
                         }
                     }
                 }
@@ -621,72 +798,86 @@ fun ReelMusicAndVoiceOverCard(
                 VoiceOverMode.NONE -> Unit
             }
 
-            // Live Audio Preview + Export Video Reel Bar
+            // Full Live Reel Preview (Video + Audio + Spoken Script) + Export/Share Destination Chooser
             val hasAnyAudio = draft.reelMusicTrack != ReelMusicTrack.NONE || draft.voiceOverMode != VoiceOverMode.NONE
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedButton(
                     onClick = {
-                        if (isPreviewPlaying) {
-                            ReelAudioPreviewPlayer.stop()
-                            isPreviewPlaying = false
-                        } else if (hasAnyAudio) {
-                            isPreviewPlaying = true
-                            scope.launch {
-                                ReelAudioPreviewPlayer.playPreview(
-                                    context = context,
-                                    draft = draft,
-                                    language = language,
-                                    onComplete = { isPreviewPlaying = false }
-                                )
-                            }
-                        } else {
-                            onShowMessage("पहले नीचे से Music या Voice-Over चुनें।")
-                        }
+                        ReelAudioPreviewPlayer.stop()
+                        LiveVoiceSpeaker.stop()
+                        isPreviewPlaying = false
+                        isLiveSpeaking = false
+                        isVoiceGenerating = false
+                        showFullReelPreview = true
                     },
                     enabled = !isMicRecording,
                     modifier = Modifier
-                        .weight(1f)
+                        .fillMaxWidth()
                         .height(48.dp)
                         .testTag("preview_reel_audio_button")
                 ) {
                     Icon(
-                        imageVector = if (isPreviewPlaying) Icons.Default.Stop else Icons.Default.PlayArrow,
+                        imageVector = Icons.Default.PlayArrow,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
-                    Spacer(modifier = Modifier.width(5.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (isPreviewPlaying) "Stop Audio" else "Preview Audio",
+                        text = if (hasAnyAudio) "वीडियो + आवाज़ प्रीव्यू देखें" else "वीडियो एनीमेशन प्रीव्यू देखें",
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                FilledTonalButton(
-                    onClick = onExportVideoWithAudio,
+                Button(
+                    onClick = {
+                        ReelAudioPreviewPlayer.stop()
+                        LiveVoiceSpeaker.stop()
+                        isPreviewPlaying = false
+                        isLiveSpeaking = false
+                        onExportVideoWithAudio()
+                    },
                     enabled = !isExportingVideo && !isMicRecording,
                     modifier = Modifier
-                        .weight(1.15f)
+                        .fillMaxWidth()
                         .height(48.dp)
                         .testTag("export_video_with_audio_button")
                 ) {
-                    Icon(
-                        imageVector = if (hasAnyAudio) Icons.Default.GraphicEq else Icons.Default.VideoLibrary,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
+                    if (isExportingVideo) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                    } else {
+                        Icon(
+                            imageVector = if (hasAnyAudio) Icons.Default.GraphicEq else Icons.Default.Share,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (isExportingVideo) "Rendering..." else if (hasAnyAudio) "Export Video + Audio" else "Export Video",
+                        text = if (isExportingVideo) "MP4 तैयार हो रहा है..." else "Export / Share Video (कहाँ सेव करें चुनें)",
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
         }
+    }
+
+    if (showFullReelPreview) {
+        ReelVideoPreviewDialog(
+            draft = draft,
+            language = language,
+            onDismiss = { showFullReelPreview = false },
+            onOpenExportSheet = onExportVideoWithAudio,
+            onShowMessage = onShowMessage
+        )
     }
 }
 

@@ -1954,7 +1954,237 @@ class ExampleUnitTest {
             com.example.model.AiQuotaDecisionEngine.checkBgImageUsage(false, true, cfg, paidCapped)
         )
     }
+
+    @Test
+    fun `All-plan Dodo per-cycle lookup, operator multi-device checkout, and role draft work accurately`() {
+        val cfg = com.example.model.AdminGlobalConfigState(
+            merchantUpiId = "starter:pdt_str_base;pro:pdt_pro_base"
+        )
+            .withDodoInrCycleIds("starter_1m:pdt_str_1m;starter_1y:pdt_str_1y;pro_3m:pdt_pro_3m")
+            .withDodoUsdCycleIds("pro_1y:pdt_usd_pro_1y")
+            .withOperatorDodoProductIds("op1:pdt_op1;op3_3m:pdt_op3_3m;op5:pdt_op5")
+
+        val inrIds = cfg.effectiveCustomerDodoIds(PricingRegion.INDIA_INR)
+        // Exact per-cycle ID wins over tier-level fallback
+        val str1mUrl = com.example.model.MerchantUpiConfig.resolveDodoCheckoutUrl(
+            configuredValue = inrIds,
+            tier = SubscriptionPlanTier.STARTER,
+            cycle = BillingCycle.ONE_MONTH,
+            customerUid = "u_inr",
+            pricingRegion = PricingRegion.INDIA_INR
+        )!!
+        assertTrue(str1mUrl.startsWith("https://checkout.dodopayments.com/buy/pdt_str_1m"))
+        assertTrue(str1mUrl.contains("metadata_role=customer"))
+        assertTrue(str1mUrl.contains("metadata_plan=starter_1m"))
+
+        // Falls back cleanly to tier-level ID when cycle-specific ID is absent
+        val str3mUrl = com.example.model.MerchantUpiConfig.resolveDodoCheckoutUrl(
+            configuredValue = inrIds,
+            tier = SubscriptionPlanTier.STARTER,
+            cycle = BillingCycle.THREE_MONTHS,
+            customerUid = "u_inr",
+            pricingRegion = PricingRegion.INDIA_INR
+        )!!
+        assertTrue(str3mUrl.startsWith("https://checkout.dodopayments.com/buy/pdt_str_base"))
+
+        // USD exact cycle ID resolves properly
+        val usdPro1yUrl = com.example.model.MerchantUpiConfig.resolveDodoCheckoutUrl(
+            configuredValue = cfg.effectiveCustomerDodoIds(PricingRegion.GLOBAL_USD),
+            tier = SubscriptionPlanTier.PRO_BUNDLE,
+            cycle = BillingCycle.ONE_YEAR,
+            customerUid = "u_usd",
+            pricingRegion = PricingRegion.GLOBAL_USD
+        )!!
+        assertTrue(usdPro1yUrl.startsWith("https://checkout.dodopayments.com/buy/pdt_usd_pro_1y"))
+
+        // Print Operator multi-device Dodo checkout (exact cycle + seat fallback)
+        val op3Url = com.example.model.MerchantUpiConfig.resolveOperatorDodoCheckoutUrl(
+            configuredOperatorIds = cfg.operatorDodoProductIds(),
+            deviceCount = 3,
+            cycleMonths = 3,
+            customerUid = "u_op3"
+        )!!
+        assertTrue(op3Url.startsWith("https://checkout.dodopayments.com/buy/pdt_op3_3m"))
+        assertTrue(op3Url.contains("metadata_role=print_operator"))
+        assertTrue(op3Url.contains("metadata_device_seats=3"))
+        assertTrue(op3Url.contains("metadata_cycle=3m"))
+        assertTrue(op3Url.contains("metadata_plan=op_3_3m"))
+
+        val op5Fallback = com.example.model.MerchantUpiConfig.resolveOperatorDodoCheckoutUrl(
+            configuredOperatorIds = cfg.operatorDodoProductIds(),
+            deviceCount = 5,
+            cycleMonths = 12,
+            customerUid = "u_op5"
+        )!!
+        assertTrue(op5Fallback.startsWith("https://checkout.dodopayments.com/buy/pdt_op5"))
+        assertTrue(op5Fallback.contains("metadata_device_seats=5"))
+        assertTrue(op5Fallback.contains("metadata_cycle=1y"))
+
+        assertTrue(com.example.model.MerchantUpiConfig.hasConfiguredOperatorTarget(cfg.operatorDodoProductIds(), 1, 1))
+        assertFalse(com.example.model.MerchantUpiConfig.hasConfiguredOperatorTarget(cfg.operatorDodoProductIds(), 2, 1))
+
+        // RegistrationProfileDraft keeps role selection and triggers hasAnyField() for operators
+        val opDraft = com.example.ui.screens.RegistrationProfileDraft(
+            accountRole = com.example.model.UserAccountRole.PRINT_OPERATOR,
+            city = "Jaipur",
+            deviceSeats = 3
+        )
+        assertTrue(opDraft.hasAnyField())
+        assertEquals(com.example.model.UserAccountRole.PRINT_OPERATOR, opDraft.accountRole)
+        assertEquals(3, opDraft.deviceSeats)
+
+        val defaultDraft = com.example.ui.screens.RegistrationProfileDraft()
+        assertEquals(com.example.model.UserAccountRole.CUSTOMER, defaultDraft.accountRole)
+        assertFalse(defaultDraft.hasAnyField())
+
+        // Locked commission math stays accurate for operator order quotes
+        val split = com.example.model.PrintCommissionPolicy.calculateOrderSplit(1000, 12)
+        assertEquals(120, split.commissionAmountInr)
+        assertEquals(880, split.operatorPayoutInr)
+    }
+
+    @Test
+    fun `PrintLocationMatcher handles global postal codes, GPS tags, fulfillment modes, and proximity ranking`() {
+        // 1. Postal/ZIP normalization & compact comparison (India, USA, UK)
+        assertEquals("302001", com.example.model.PrintLocationMatcher.normalizePostalCode(" 302001 "))
+        assertEquals("75001", com.example.model.PrintLocationMatcher.normalizePostalCode("75001"))
+        assertEquals("SW1A 1AA", com.example.model.PrintLocationMatcher.normalizePostalCode("sw1a 1aa!@#"))
+        assertEquals("SW1A1AA", com.example.model.PrintLocationMatcher.compactPostal("sw1a-1aa"))
+        assertEquals("123456789012", com.example.model.PrintLocationMatcher.normalizePostalCode("1234567890123456"))
+
+        // 2. State + Country round-trip inside existing state field
+        val encState = com.example.model.PrintLocationMatcher.encodeStateAndCountry("Rajasthan", "India")
+        assertEquals("Rajasthan, India", encState)
+        assertEquals("Rajasthan" to "India", com.example.model.PrintLocationMatcher.parseStateAndCountry(encState))
+        val ukEnc = com.example.model.PrintLocationMatcher.encodeStateAndCountry("", "UK")
+        assertEquals("UK", ukEnc)
+        assertEquals("" to "UK", com.example.model.PrintLocationMatcher.parseStateAndCountry(ukEnc))
+        assertEquals("Texas" to "USA", com.example.model.PrintLocationMatcher.parseStateAndCountry("Texas, USA"))
+        assertEquals("Maharashtra" to "India", com.example.model.PrintLocationMatcher.parseStateAndCountry("Maharashtra"))
+
+        // 3. GPS tag encode/extract/strip strictly within 220-char Firestore limit
+        val jaipur = com.example.model.GeoPoint(26.9124, 75.7873)
+        val longDetails = "Eco-solvent flex printer ".repeat(15)
+        val encodedDetails = com.example.model.PrintLocationMatcher.encodeGeoIntoMachineDetails(longDetails, jaipur)
+        assertTrue(encodedDetails.length <= 220)
+        val extracted = com.example.model.PrintLocationMatcher.extractGeoTag(encodedDetails)
+        assertNotNull(extracted)
+        assertEquals(26.9124, extracted!!.lat, 0.001)
+        assertEquals(75.7873, extracted.lng, 0.001)
+        assertFalse(com.example.model.PrintLocationMatcher.stripGeoTag(encodedDetails).contains("[loc:"))
+
+        // 4. Turnaround fulfillment modes encode/parse/strip
+        val tBoth = com.example.model.PrintLocationMatcher.encodeTurnaroundWithModes("24 घंटे", true, true)
+        assertEquals(true to true, com.example.model.PrintLocationMatcher.parseFulfillmentModes(tBoth))
+        assertEquals("24 घंटे", com.example.model.PrintLocationMatcher.stripTurnaroundModes(tBoth))
+
+        val tPickup = com.example.model.PrintLocationMatcher.encodeTurnaroundWithModes("Same Day", true, false)
+        assertEquals(true to false, com.example.model.PrintLocationMatcher.parseFulfillmentModes(tPickup))
+        assertEquals("Same Day", com.example.model.PrintLocationMatcher.stripTurnaroundModes(tPickup))
+
+        val tLocal = com.example.model.PrintLocationMatcher.encodeTurnaroundWithModes("12 घंटे", false, true)
+        assertEquals(false to true, com.example.model.PrintLocationMatcher.parseFulfillmentModes(tLocal))
+        assertEquals("12 घंटे", com.example.model.PrintLocationMatcher.stripTurnaroundModes(tLocal))
+
+        // 5. Haversine distance sanity (Jaipur to Delhi ~ 230–250 km; same spot ~ 0 km)
+        val delhi = com.example.model.GeoPoint(28.6139, 77.2090)
+        assertEquals(0.0, com.example.model.PrintLocationMatcher.haversineKm(jaipur, jaipur), 0.001)
+        val jdKm = com.example.model.PrintLocationMatcher.haversineKm(jaipur, delhi)
+        assertTrue("Expected Jaipur-Delhi ~235km, got $jdKm", jdKm in 225.0..260.0)
+
+        // 6. Operator ranking order: exact postal > GPS <=25km > postal prefix > same city > same country > other
+        val ops = listOf(
+            com.example.model.PrintOperatorProfile(
+                operatorId = "op_global",
+                businessName = "London Press",
+                city = "London",
+                state = "UK",
+                pincode = "SW1A 1AA",
+                completedOrders = 500
+            ),
+            com.example.model.PrintOperatorProfile(
+                operatorId = "op_country",
+                businessName = "Mumbai Prints",
+                city = "Mumbai",
+                state = "Maharashtra, India",
+                pincode = "400001",
+                completedOrders = 400
+            ),
+            com.example.model.PrintOperatorProfile(
+                operatorId = "op_city",
+                businessName = "Jaipur City Press",
+                city = "Jaipur",
+                state = "Rajasthan, India",
+                pincode = "303001",
+                completedOrders = 300
+            ),
+            com.example.model.PrintOperatorProfile(
+                operatorId = "op_prefix",
+                businessName = "Jaipur Zone Press",
+                city = "Sanganer",
+                state = "Rajasthan, India",
+                pincode = "302029",
+                completedOrders = 200
+            ),
+            com.example.model.PrintOperatorProfile(
+                operatorId = "op_gps_near",
+                businessName = "Nearby GPS Press",
+                city = "Jaipur",
+                state = "Rajasthan, India",
+                pincode = "304001",
+                machineDetails = com.example.model.PrintLocationMatcher.encodeGeoIntoMachineDetails(
+                    "HP Latex",
+                    com.example.model.GeoPoint(26.9500, 75.8000)
+                ),
+                completedOrders = 100
+            ),
+            com.example.model.PrintOperatorProfile(
+                operatorId = "op_exact_pin",
+                businessName = "Exact Pin Press",
+                city = "Jaipur",
+                state = "Rajasthan, India",
+                pincode = "302001",
+                completedOrders = 10
+            )
+        )
+
+        val ranked = com.example.model.PrintLocationMatcher.matchAndSortOperators(
+            operators = ops,
+            userCity = "Jaipur",
+            userPostalCode = "302001",
+            userCountry = "India",
+            userGeo = jaipur,
+            selectedCategory = null,
+            query = ""
+        )
+        assertEquals(
+            listOf("op_exact_pin", "op_gps_near", "op_prefix", "op_city", "op_country", "op_global"),
+            ranked.map { it.operator.operatorId }
+        )
+        assertEquals(0, ranked[0].matchRank)
+        assertTrue(ranked[0].badgeHindi.contains("पिनकोड"))
+        assertEquals(1, ranked[1].matchRank)
+        assertNotNull(ranked[1].distanceKm)
+        assertFalse(ranked[1].cleanMachineDetails.contains("[loc:"))
+
+        // 7. Delivery address payload formatting stays within 220-char Firestore rule
+        val pickupPayload = com.example.model.PrintLocationMatcher.formatDeliveryAddressPayload(
+            mode = com.example.model.MarketplaceFulfillmentMode.SELF_PICKUP,
+            rawAddress = "Ignored shop address",
+            postalCode = "302001"
+        )
+        assertEquals("SELF PICKUP • PIN: 302001", pickupPayload)
+
+        val localPayload = com.example.model.PrintLocationMatcher.formatDeliveryAddressPayload(
+            mode = com.example.model.MarketplaceFulfillmentMode.LOCAL_DELIVERY,
+            rawAddress = "Shop 12, Johari Bazar ".repeat(15),
+            postalCode = "sw1a 1aa"
+        )
+        assertTrue(localPayload.startsWith("LOCAL DELIVERY: "))
+        assertTrue(localPayload.length <= 220)
+    }
 }
+
 
 
 

@@ -1,5 +1,6 @@
 package com.example.data
 
+import android.content.Context
 import android.util.Log
 import com.example.model.PrintCommissionPolicy
 import com.example.model.PrintOperatorProfile
@@ -29,8 +30,14 @@ import java.util.UUID
  *   all devices (phone, tablet, web operator portal).
  */
 class FirestorePrintMarketplaceRepository(
-    private val db: FirebaseFirestore = FirebaseFirestore.getInstance()
+    private val db: FirebaseFirestore
 ) {
+    constructor(context: Context) : this(
+        FirebaseFirestore.getInstance(
+            FirestoreUserSyncRepository.resolveFirestoreDatabaseId(context)
+        )
+    )
+
     private val operatorsCol get() = db.collection("print_operators")
     private val ordersCol get() = db.collection("print_orders")
 

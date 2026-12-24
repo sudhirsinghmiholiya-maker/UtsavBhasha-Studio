@@ -37,12 +37,38 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
+enum class ReelExportDestination(
+    val id: String,
+    val title: String,
+    val subtitle: String
+) {
+    GALLERY(
+        id = "gallery",
+        title = "फ़ोन गैलरी (Movies)",
+        subtitle = "Movies/UtsavBhasha Studio में सेव करें"
+    ),
+    CUSTOM_FOLDER(
+        id = "custom_folder",
+        title = "फ़ोल्डर खुद चुनें (Save As)",
+        subtitle = "अपनी पसंद के फ़ोल्डर, SD कार्ड या नाम से सेव करें"
+    ),
+    DIRECT_SHARE_ONLY(
+        id = "direct_share",
+        title = "सीधे शेयर करें (WhatsApp / अन्य)",
+        subtitle = "गैलरी में कॉपी बनाए बिना सीधे शेयर शीट खोलें"
+    )
+}
+
 data class VideoExportOutcome(
     val galleryPath: String,
     val shareCacheFile: File,
     val widthPx: Int,
     val heightPx: Int,
-    val hasAudio: Boolean = false
+    val hasAudio: Boolean = false,
+    val hasVoice: Boolean = false,
+    val durationSeconds: Int = 5,
+    val fileSizeBytes: Long = shareCacheFile.length(),
+    val savedToGallery: Boolean = true
 )
 
 /**
@@ -60,7 +86,8 @@ object PosterVideoExporter {
     suspend fun exportAnimatedReel(
         context: Context,
         draft: PosterDraft,
-        language: StudioLanguage
+        language: StudioLanguage,
+        saveToGallery: Boolean = true
     ): Result<VideoExportOutcome> = runCatching {
         val (videoW, videoH) = resolveEvenVideoDimensions(
             draft.resolvedWidthPx(),
@@ -87,11 +114,14 @@ object PosterVideoExporter {
 
         val wantsAudio = draft.reelMusicTrack != ReelMusicTrack.NONE ||
             draft.voiceOverMode != VoiceOverMode.NONE
-        val mixedAudioPcm = if (wantsAudio) {
-            ReelAudioEngine.resolveReelMixedAudioPcm(context, draft, language)
+        val resolvedAudio = if (wantsAudio) {
+            ReelAudioEngine.resolveReelAudioDetailed(context, draft, language)
         } else {
             null
         }
+        val mixedAudioPcm = resolvedAudio?.mixedPcm
+        val targetDurationSec = (resolvedAudio?.videoDurationSeconds ?: DURATION_SECONDS)
+            .coerceIn(DURATION_SECONDS, ReelAudioEngine.MAX_REEL_DURATION_SECONDS)
 
         val shareDir = File(context.cacheDir, "shared_posters").apply { mkdirs() }
         pruneOldVideos(shareDir, keepLatest = 3)
@@ -113,6 +143,7 @@ object PosterVideoExporter {
                 bgColorArgb = draft.effectiveTheme().gradientStart.value.toInt(),
                 width = videoW,
                 height = videoH,
+                durationSeconds = targetDurationSec,
                 outFile = videoEncodeFile
             )
             if (mixedAudioPcm != null) {
@@ -136,18 +167,26 @@ object PosterVideoExporter {
             }
         }
 
-        val galleryPath = saveMp4FileToGallery(
-            context = context,
-            mp4File = outFile,
-            filenamePrefix = "UtsavBhasha_Reel_${draft.templateId}"
-        )
+        val galleryPath = if (saveToGallery) {
+            saveMp4FileToGallery(
+                context = context,
+                mp4File = outFile,
+                filenamePrefix = "UtsavBhasha_Reel_${draft.templateId}"
+            )
+        } else {
+            "Cache (Direct Share Only)"
+        }
 
         VideoExportOutcome(
             galleryPath = galleryPath,
             shareCacheFile = outFile,
             widthPx = videoW,
             heightPx = videoH,
-            hasAudio = hasAudioTrack
+            hasAudio = hasAudioTrack,
+            hasVoice = hasAudioTrack && (resolvedAudio?.hasVoice == true),
+            durationSeconds = targetDurationSec,
+            fileSizeBytes = outFile.length(),
+            savedToGallery = saveToGallery
         )
     }
 
@@ -172,6 +211,7 @@ object PosterVideoExporter {
         bgColorArgb: Int,
         width: Int,
         height: Int,
+        durationSeconds: Int = DURATION_SECONDS,
         outFile: File
     ) {
         val format = MediaFormat.createVideoFormat(MIME_TYPE, width, height).apply {
@@ -198,8 +238,9 @@ object PosterVideoExporter {
             muxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
             val bufferInfo = MediaCodec.BufferInfo()
 
-            for (frameIndex in 0 until TOTAL_FRAMES) {
-                val progress = frameIndex.toFloat() / TOTAL_FRAMES.toFloat()
+            val totalFrames = (FPS * durationSeconds).coerceAtLeast(TOTAL_FRAMES)
+            for (frameIndex in 0 until totalFrames) {
+                val progress = frameIndex.toFloat() / totalFrames.toFloat()
                 val canvas = inputSurface.lockCanvas(null)
                 try {
                     drawAnimatedFrame(
@@ -569,6 +610,52 @@ object PosterVideoExporter {
             mp4File.copyTo(dest, overwrite = true)
             dest.absolutePath
         }
+    }
+
+    fun copyVideoToSafUri(
+        context: Context,
+        mp4File: File,
+        destinationUri: Uri
+    ): Result<String> = runCatching {
+        context.contentResolver.openOutputStream(destinationUri)?.use { out ->
+            FileInputStream(mp4File).use { input ->
+                input.copyTo(out)
+            }
+        } ?: error("चुने गए फ़ोल्डर में फ़ाइल लिखने की अनुमति नहीं मिली।")
+        val displayName = runCatching {
+            context.contentResolver.query(
+                destinationUri,
+                arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) cursor.getString(idx) else null
+                } else null
+            }
+        }.getOrNull()
+        displayName?.takeIf { it.isNotBlank() }
+            ?: destinationUri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+            ?: "UtsavBhasha_Reel.mp4"
+    }
+
+    fun openVideoPreview(
+        context: Context,
+        mp4File: File
+    ): Result<Unit> = runCatching {
+        val uri: Uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            mp4File
+        )
+        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "video/mp4")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(Intent.createChooser(viewIntent, "वीडियो चलाकर देखें"))
     }
 
     fun shareVideoReel(

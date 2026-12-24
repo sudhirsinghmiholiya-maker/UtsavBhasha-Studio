@@ -182,6 +182,10 @@ class MainActivity : ComponentActivity() {
             var pendingOnboardingProfile by remember {
                 mutableStateOf<RegistrationProfileDraft?>(null)
             }
+            var roleSyncNonce by remember { mutableStateOf(0) }
+            val rootDeviceSessionMgr = remember(context) {
+                com.example.data.FirestoreDeviceSessionManager(context.applicationContext)
+            }
 
             if (firebaseAuth == null) {
                 var showFallbackAuthScreen by remember { mutableStateOf(false) }
@@ -216,12 +220,18 @@ class MainActivity : ComponentActivity() {
                     )
                     LaunchedEffect(pendingOnboardingProfile) {
                         val pending = pendingOnboardingProfile ?: return@LaunchedEffect
+                        rootDeviceSessionMgr.setLocalRole(context, pending.accountRole)
+                        rootDeviceSessionMgr.setLocalDeviceSeats(context, pending.deviceSeats)
+                        roleSyncNonce += 1
                         localViewModel.applyRegistrationProfileIfProvided(
                             displayName = pending.displayName,
                             shopName = pending.shopName,
                             phoneNumber = pending.phoneNumber,
-                            address = pending.address
+                            address = pending.address.ifBlank { pending.city }
                         )
+                        if (pending.accountRole == com.example.model.UserAccountRole.PRINT_OPERATOR) {
+                            localViewModel.showMessage("प्रिंट ऑपरेटर मोड चालू ✓ अपनी शॉप जोड़ने के लिए Print Hub → ऑपरेटर खोलें।")
+                        }
                         pendingOnboardingProfile = null
                     }
                     val state by localViewModel.uiState.collectAsStateWithLifecycle()
@@ -232,6 +242,7 @@ class MainActivity : ComponentActivity() {
                             fallbackDisplayName = localSignedInName,
                             isSignedIn = localSignedInEmail.isNotBlank(),
                             isEmailVerified = localSignedInEmail.isNotBlank(),
+                            roleSyncNonce = roleSyncNonce,
                             onSignInClick = { showFallbackAuthScreen = true },
                             onSignOut = {
                                 localSignedInEmail = ""
@@ -321,12 +332,25 @@ class MainActivity : ComponentActivity() {
                         )
                         LaunchedEffect(user.uid, pendingOnboardingProfile) {
                             val pending = pendingOnboardingProfile ?: return@LaunchedEffect
+                            rootDeviceSessionMgr.setLocalRole(context, pending.accountRole)
+                            rootDeviceSessionMgr.setLocalDeviceSeats(context, pending.deviceSeats)
+                            roleSyncNonce += 1
+                            runCatching {
+                                rootDeviceSessionMgr.registerCurrentDevice(
+                                    context = context,
+                                    role = pending.accountRole,
+                                    maxAllowedDevices = pending.deviceSeats
+                                )
+                            }
                             studioViewModel.applyRegistrationProfileIfProvided(
                                 displayName = pending.displayName,
                                 shopName = pending.shopName,
                                 phoneNumber = pending.phoneNumber,
-                                address = pending.address
+                                address = pending.address.ifBlank { pending.city }
                             )
+                            if (pending.accountRole == com.example.model.UserAccountRole.PRINT_OPERATOR) {
+                                studioViewModel.showMessage("प्रिंट ऑपरेटर मोड चालू ✓ अपनी शॉप जोड़ने के लिए Print Hub → ऑपरेटर खोलें।")
+                            }
                             pendingOnboardingProfile = null
                         }
                         val state by studioViewModel.uiState.collectAsStateWithLifecycle()
@@ -338,6 +362,7 @@ class MainActivity : ComponentActivity() {
                                 isSignedIn = true,
                                 isEmailVerified = user.isEmailVerified,
                                 isEmailPasswordUser = isEmailPasswordUser(user),
+                                roleSyncNonce = roleSyncNonce,
                                 onSignOut = {
                                     studioViewModel.clearLocalSubscriptionSession()
                                     signOutUser(
@@ -376,6 +401,7 @@ fun UtsavBhashaApp(
     isSignedIn: Boolean = false,
     isEmailVerified: Boolean = true,
     isEmailPasswordUser: Boolean = false,
+    roleSyncNonce: Int = 0,
     onSignInClick: () -> Unit = {},
     onSignOut: () -> Unit = {},
     launchedTemplateId: String? = null,
@@ -542,9 +568,11 @@ fun UtsavBhashaApp(
     val isAdminVerified = isSignedIn &&
         AdminAccessPolicy.isVerifiedAdmin(resolvedTopEmail, isEmailVerified) &&
         adminIntegrityReport.isTrusted
-    val deviceSessionMgr = remember { com.example.data.FirestoreDeviceSessionManager() }
-    var currentAccountRole by remember { mutableStateOf(deviceSessionMgr.getLocalRole(context)) }
-    var currentDeviceSeats by remember { androidx.compose.runtime.mutableIntStateOf(deviceSessionMgr.getLocalDeviceSeats(context)) }
+    val deviceSessionMgr = remember(context) {
+        com.example.data.FirestoreDeviceSessionManager(context.applicationContext)
+    }
+    var currentAccountRole by remember(roleSyncNonce) { mutableStateOf(deviceSessionMgr.getLocalRole(context)) }
+    var currentDeviceSeats by remember(roleSyncNonce) { androidx.compose.runtime.mutableIntStateOf(deviceSessionMgr.getLocalDeviceSeats(context)) }
     val isPrintOperatorUnlocked = isAdminVerified || currentAccountRole == com.example.model.UserAccountRole.PRINT_OPERATOR
     val aiQuotaConfig = globalConfig.parsedAiQuotaConfig()
     var aiUsageSnapshot by remember { mutableStateOf(com.example.data.AiQuotaTracker.snapshot(context)) }
@@ -1183,6 +1211,17 @@ fun UtsavBhashaApp(
                                     onShareToTarget = { target -> viewModel.sharePoster(context, target) },
                                     onExportAnimatedReel = { viewModel.exportAnimatedReel(context) },
                                     onShareAnimatedReel = { target -> viewModel.shareAnimatedReel(context, target) },
+                                    lastExportVideoOutcome = state.lastExportVideoOutcome,
+                                    onExportAnimatedReelWithOptions = { saveToGallery, customSafUri, shareTarget ->
+                                        viewModel.exportAnimatedReel(
+                                            context = context,
+                                            saveToGallery = saveToGallery,
+                                            customDestinationUri = customSafUri,
+                                            directShareTarget = shareTarget
+                                        )
+                                    },
+                                    onSaveVideoToSaf = { uri -> viewModel.saveLastExportToSaf(context, uri) },
+                                    onDismissVideoExportOutcome = viewModel::dismissVideoExportOutcome,
                                     onOpenProUnlock = { viewModel.setProUnlockSheetVisible(true) },
                                     onOpenLanguageSheet = { viewModel.setLanguageSheetVisible(true) },
                                     onConvertTemplateToLanguage = { viewModel.convertActiveTemplateToLanguage() },
@@ -1346,6 +1385,8 @@ fun UtsavBhashaApp(
                                     commissionPercent = state.globalAppConfig.printCommissionPercent(),
                                     operatorBaseMonthlyInr = state.globalAppConfig.operatorBaseMonthlyInr(),
                                     operatorExtraDeviceInr = state.globalAppConfig.operatorExtraDeviceInr(),
+                                    operatorDodoProductIds = state.globalAppConfig.operatorDodoProductIds(),
+                                    currentUserEmail = resolvedTopEmail,
                                     currentRole = currentAccountRole,
                                     currentDeviceSeats = currentDeviceSeats,
                                     onRoleAndSeatsSaved = { role, seats ->
@@ -1559,11 +1600,7 @@ fun UtsavBhashaApp(
 
     state.pendingPlanMandate?.let { pending ->
         val customerName = state.userAccount?.displayName?.ifBlank { fallbackDisplayName } ?: fallbackDisplayName
-        val regionPaymentId = if (pending.region == com.example.model.PricingRegion.GLOBAL_USD) {
-            globalConfig.dodoUsdPaymentId.ifBlank { globalConfig.merchantUpiId }
-        } else {
-            globalConfig.merchantUpiId
-        }
+        val regionPaymentId = globalConfig.effectiveCustomerDodoIds(pending.region)
         val customerUid = state.userAccount?.userId?.ifBlank {
             com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
         } ?: com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid.orEmpty()

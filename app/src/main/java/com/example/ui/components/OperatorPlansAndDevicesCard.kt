@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Devices
+import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material3.Button
@@ -27,6 +30,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,7 +49,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.FirestoreDeviceSessionManager
+import com.example.model.MerchantUpiConfig
 import com.example.model.OperatorPricingPolicy
+import com.example.model.PricingRegion
 import com.example.model.UserAccountRole
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
@@ -63,6 +69,9 @@ fun OperatorPlansAndDevicesCard(
     baseMonthlyInr: Int,
     extraPerDeviceInr: Int,
     commissionPercent: Int,
+    operatorDodoProductIds: String = "",
+    customerName: String = "",
+    customerEmail: String = "",
     isSignedIn: Boolean,
     onRoleAndSeatsSaved: (UserAccountRole, Int) -> Unit,
     onShowMessage: (String) -> Unit,
@@ -70,7 +79,7 @@ fun OperatorPlansAndDevicesCard(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val sessionMgr = remember { FirestoreDeviceSessionManager() }
+    val sessionMgr = remember(context) { FirestoreDeviceSessionManager(context.applicationContext) }
     val uid = remember(isSignedIn) {
         runCatching { Firebase.auth.currentUser?.uid.orEmpty() }.getOrDefault("")
     }
@@ -188,6 +197,46 @@ fun OperatorPlansAndDevicesCard(
                             color = Color(0xFF065F46)
                         )
                     }
+                }
+
+                val operatorCheckoutUrl = remember(operatorDodoProductIds, draftSeats, selectedMonths, customerName, customerEmail, uid) {
+                    MerchantUpiConfig.resolveOperatorDodoCheckoutUrl(
+                        configuredOperatorIds = operatorDodoProductIds,
+                        deviceCount = draftSeats,
+                        cycleMonths = selectedMonths,
+                        customerName = customerName,
+                        customerEmail = customerEmail,
+                        customerUid = uid,
+                        pricingRegion = PricingRegion.INDIA_INR
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        if (operatorCheckoutUrl == null) {
+                            onShowMessage("ऑपरेटर Dodo Product ID अभी Admin पैनल → Print Hub में सेट नहीं है।")
+                        } else {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(operatorCheckoutUrl)))
+                            }.onFailure {
+                                onShowMessage("ब्राउज़र चेकआउट खोलने में समस्या आई।")
+                            }
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("operator_dodo_checkout_button")
+                ) {
+                    Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (operatorCheckoutUrl != null) {
+                            "Dodo से ऑपरेटर प्लान पे करें (₹$totalCycleInr)"
+                        } else {
+                            "Dodo ऑपरेटर पेमेंट (Admin ID लंबित)"
+                        },
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
 

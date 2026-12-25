@@ -47,8 +47,19 @@ class FirestoreDeviceSessionManager(
     fun getLocalRole(context: Context): UserAccountRole =
         UserAccountRole.fromId(prefs(context).getString(KEY_ROLE, UserAccountRole.CUSTOMER.id))
 
-    fun setLocalRole(context: Context, role: UserAccountRole) {
-        prefs(context).edit().putString(KEY_ROLE, role.id).apply()
+    fun setLocalRole(context: Context, role: UserAccountRole, markConfirmed: Boolean = true) {
+        val editor = prefs(context).edit().putString(KEY_ROLE, role.id)
+        if (markConfirmed) {
+            editor.putBoolean(KEY_ROLE_CONFIRMED, true)
+        }
+        editor.apply()
+    }
+
+    fun hasConfirmedRole(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_ROLE_CONFIRMED, false)
+
+    fun clearRoleConfirmation(context: Context) {
+        prefs(context).edit().putBoolean(KEY_ROLE_CONFIRMED, false).apply()
     }
 
     fun getLocalDeviceSeats(context: Context): Int =
@@ -123,11 +134,17 @@ class FirestoreDeviceSessionManager(
         private const val PREFS_NAME = "utsav_device_role_prefs"
         private const val KEY_DEVICE_ID = "device_id"
         private const val KEY_ROLE = "account_role"
+        private const val KEY_ROLE_CONFIRMED = "account_role_confirmed"
         private const val KEY_SEATS = "operator_device_seats"
 
         fun readLocalRole(context: Context): UserAccountRole {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             return UserAccountRole.fromId(prefs.getString(KEY_ROLE, UserAccountRole.CUSTOMER.id))
+        }
+
+        fun readHasConfirmedRole(context: Context): Boolean {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            return prefs.getBoolean(KEY_ROLE_CONFIRMED, false)
         }
 
         fun readLocalDeviceSeats(context: Context): Int {

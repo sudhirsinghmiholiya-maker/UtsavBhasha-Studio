@@ -133,6 +133,7 @@ import com.example.data.StudioPreferencesRepository
 import com.example.model.ExportImageFormat
 import com.example.ui.AiDesignerViewModel
 import com.example.ui.screens.AiDesignerScreen
+import kotlinx.coroutines.launch
 import com.example.ui.theme.UtsavBhashaTheme
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
@@ -220,7 +221,11 @@ class MainActivity : ComponentActivity() {
                     )
                     LaunchedEffect(pendingOnboardingProfile) {
                         val pending = pendingOnboardingProfile ?: return@LaunchedEffect
-                        rootDeviceSessionMgr.setLocalRole(context, pending.accountRole)
+                        rootDeviceSessionMgr.setLocalRole(
+                            context = context,
+                            role = pending.accountRole,
+                            markConfirmed = pending.isRoleExplicitlyChosen
+                        )
                         rootDeviceSessionMgr.setLocalDeviceSeats(context, pending.deviceSeats)
                         roleSyncNonce += 1
                         localViewModel.applyRegistrationProfileIfProvided(
@@ -247,6 +252,7 @@ class MainActivity : ComponentActivity() {
                             onSignOut = {
                                 localSignedInEmail = ""
                                 localSignedInName = ""
+                                rootDeviceSessionMgr.clearRoleConfirmation(context)
                                 localViewModel.clearLocalSubscriptionSession()
                                 signOutUser(
                                     credentialManager = credentialManager,
@@ -300,6 +306,7 @@ class MainActivity : ComponentActivity() {
                                 emailVerifiedNonce += 1
                             },
                             onSignOut = {
+                                rootDeviceSessionMgr.clearRoleConfirmation(context)
                                 signOutUser(
                                     credentialManager = credentialManager,
                                     scope = scope
@@ -332,7 +339,11 @@ class MainActivity : ComponentActivity() {
                         )
                         LaunchedEffect(user.uid, pendingOnboardingProfile) {
                             val pending = pendingOnboardingProfile ?: return@LaunchedEffect
-                            rootDeviceSessionMgr.setLocalRole(context, pending.accountRole)
+                            rootDeviceSessionMgr.setLocalRole(
+                                context = context,
+                                role = pending.accountRole,
+                                markConfirmed = pending.isRoleExplicitlyChosen
+                            )
                             rootDeviceSessionMgr.setLocalDeviceSeats(context, pending.deviceSeats)
                             roleSyncNonce += 1
                             runCatching {
@@ -364,6 +375,7 @@ class MainActivity : ComponentActivity() {
                                 isEmailPasswordUser = isEmailPasswordUser(user),
                                 roleSyncNonce = roleSyncNonce,
                                 onSignOut = {
+                                    rootDeviceSessionMgr.clearRoleConfirmation(context)
                                     studioViewModel.clearLocalSubscriptionSession()
                                     signOutUser(
                                         credentialManager = credentialManager,
@@ -572,6 +584,9 @@ fun UtsavBhashaApp(
         com.example.data.FirestoreDeviceSessionManager(context.applicationContext)
     }
     var currentAccountRole by remember(roleSyncNonce) { mutableStateOf(deviceSessionMgr.getLocalRole(context)) }
+    var hasConfirmedAccountRole by remember(roleSyncNonce, isSignedIn) { mutableStateOf(deviceSessionMgr.hasConfirmedRole(context)) }
+    var showRoleChooserDialog by remember { mutableStateOf(false) }
+    val appScope = rememberCoroutineScope()
     var currentDeviceSeats by remember(roleSyncNonce) { androidx.compose.runtime.mutableIntStateOf(deviceSessionMgr.getLocalDeviceSeats(context)) }
     val isPrintOperatorUnlocked = isAdminVerified || currentAccountRole == com.example.model.UserAccountRole.PRINT_OPERATOR
     val aiQuotaConfig = globalConfig.parsedAiQuotaConfig()
@@ -609,8 +624,8 @@ fun UtsavBhashaApp(
     var showLoginCelebrationDialog by remember { mutableStateOf(false) }
     var hasCelebratedThisSession by rememberSaveable(accountEmail) { mutableStateOf(false) }
 
-    LaunchedEffect(isSignedIn) {
-        if (isSignedIn && !hasCelebratedThisSession) {
+    LaunchedEffect(isSignedIn, hasConfirmedAccountRole) {
+        if (isSignedIn && hasConfirmedAccountRole && !hasCelebratedThisSession) {
             hasCelebratedThisSession = true
             showLoginCelebrationDialog = true
         }
@@ -1758,6 +1773,50 @@ fun UtsavBhashaApp(
                             text = "Gmail: ${resolvedEmail.ifBlank { "Google Account Connected" }}",
                             style = MaterialTheme.typography.bodyMedium
                         )
+                        Surface(
+                            color = if (currentAccountRole == com.example.model.UserAccountRole.PRINT_OPERATOR) {
+                                Color(0xFFFEF3C7)
+                            } else {
+                                Color(0xFF991B1B).copy(alpha = 0.08f)
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (currentAccountRole == com.example.model.UserAccountRole.PRINT_OPERATOR) {
+                                    Color(0xFFD97706).copy(alpha = 0.6f)
+                                } else {
+                                    Color(0xFF991B1B).copy(alpha = 0.35f)
+                                }
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "यूज़र टाइप: ${currentAccountRole.shortLabel}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (currentAccountRole == com.example.model.UserAccountRole.PRINT_OPERATOR) {
+                                        Color(0xFF92400E)
+                                    } else {
+                                        Color(0xFF991B1B)
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(
+                                    onClick = {
+                                        showAccountDialog = false
+                                        showRoleChooserDialog = true
+                                    },
+                                    modifier = Modifier.testTag("account_dialog_change_role_button")
+                                ) {
+                                    Text("बदलें", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
                         Text(
                             text = "आपका डेटा, प्लान और Brand Kit सुरक्षित रूप से क्लाउड से सिंक हैं। दूसरा Gmail अकाउंट चुनने के लिए नीचे साइन आउट करें।",
                             style = MaterialTheme.typography.bodySmall,
@@ -1835,6 +1894,37 @@ fun UtsavBhashaApp(
                     }
                 }
             }
+        )
+    }
+
+    val mustPromptRoleSelection = isSignedIn && !hasConfirmedAccountRole
+    if (mustPromptRoleSelection || showRoleChooserDialog) {
+        com.example.ui.components.UserTypeSelectionDialog(
+            currentRole = if (hasConfirmedAccountRole) currentAccountRole else null,
+            dismissible = !mustPromptRoleSelection,
+            onSelectRole = { pickedRole ->
+                deviceSessionMgr.setLocalRole(context, pickedRole, markConfirmed = true)
+                currentAccountRole = pickedRole
+                hasConfirmedAccountRole = true
+                showRoleChooserDialog = false
+                if (isSignedIn) {
+                    appScope.launch {
+                        runCatching {
+                            deviceSessionMgr.registerCurrentDevice(
+                                context = context,
+                                role = pickedRole,
+                                maxAllowedDevices = currentDeviceSeats
+                            )
+                        }
+                    }
+                }
+                if (pickedRole == com.example.model.UserAccountRole.PRINT_OPERATOR) {
+                    viewModel.showMessage("प्रिंट ऑपरेटर / पार्टनर मोड चालू ✓ अपनी शॉप जोड़ने के लिए Print Hub → ऑपरेटर खोलें।")
+                } else {
+                    viewModel.showMessage("ग्राहक मोड चालू ✓ पोस्टर बनाएँ व नज़दीकी प्रिंटर से ऑर्डर दें।")
+                }
+            },
+            onDismiss = { showRoleChooserDialog = false }
         )
     }
 }

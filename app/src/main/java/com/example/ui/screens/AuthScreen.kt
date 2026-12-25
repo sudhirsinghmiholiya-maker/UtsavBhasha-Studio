@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.util.Patterns
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -112,6 +113,7 @@ import com.example.auth.verifyEmailVerificationCodeInApp
 import com.example.model.OperatorPricingPolicy
 import com.example.model.PrintCommissionPolicy
 import com.example.model.UserAccountRole
+import com.example.ui.components.UserTypeSelectionCards
 import com.google.firebase.Firebase
 import com.google.firebase.auth.PhoneAuthProvider
 import com.google.firebase.auth.auth
@@ -126,7 +128,8 @@ data class RegistrationProfileDraft(
     val email: String = "",
     val accountRole: UserAccountRole = UserAccountRole.CUSTOMER,
     val city: String = "",
-    val deviceSeats: Int = 1
+    val deviceSeats: Int = 1,
+    val isRoleExplicitlyChosen: Boolean = true
 ) {
     fun hasAnyField(): Boolean {
         return displayName.isNotBlank() ||
@@ -174,7 +177,8 @@ fun AuthScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var successMessage by remember { mutableStateOf<String?>(null) }
 
-    // Register inputs
+    // Step 1: Always explicitly ask User Type (Customer vs Print Operator / Partner) first
+    var hasPickedRoleStep by rememberSaveable { mutableStateOf(false) }
     var isRegisterMode by rememberSaveable { mutableStateOf(true) }
     var selectedAccountRoleId by rememberSaveable { mutableStateOf(UserAccountRole.CUSTOMER.id) }
     val selectedAccountRole = remember(selectedAccountRoleId) {
@@ -242,6 +246,7 @@ fun AuthScreen(
         isVerifyingOtp = false
         isResendingOtp = false
         isSubmitting = false
+        hasPickedRoleStep = true
         isRegisterMode = false
         selectedAccountRoleId = pendingRoleId
         loginEmail = pendingEmail
@@ -290,7 +295,8 @@ fun AuthScreen(
                         displayName = profile.displayName,
                         email = profile.email,
                         accountRole = com.example.data.FirestoreDeviceSessionManager.readLocalRole(context),
-                        deviceSeats = com.example.data.FirestoreDeviceSessionManager.readLocalDeviceSeats(context)
+                        deviceSeats = com.example.data.FirestoreDeviceSessionManager.readLocalDeviceSeats(context),
+                        isRoleExplicitlyChosen = com.example.data.FirestoreDeviceSessionManager.readHasConfirmedRole(context)
                     )
                 )
             },
@@ -365,6 +371,12 @@ fun AuthScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
+            BackHandler(enabled = hasPickedRoleStep && otpMode == RegistrationOtpMode.NONE && !showForgotPasswordDialog && !showCountryPicker) {
+                hasPickedRoleStep = false
+                errorMessage = null
+                successMessage = null
+            }
+
             Card(
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -375,6 +387,102 @@ fun AuthScreen(
                     modifier = Modifier.padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    if (!hasPickedRoleStep) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = "पहले अपना यूज़र टाइप चुनें",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text(
+                                text = "यह ऐप दो तरह के यूज़र के लिए बनाया गया है — आप ग्राहक हैं या प्रिंट ऑपरेटर / पार्टनर?",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            UserTypeSelectionCards(
+                                selectedRole = null,
+                                onSelectRole = { pickedRole ->
+                                    selectedAccountRoleId = pickedRole.id
+                                    hasPickedRoleStep = true
+                                    errorMessage = null
+                                    successMessage = null
+                                },
+                                isForAuthStep = true,
+                                customerTestTag = "auth_step_pick_customer",
+                                operatorTestTag = "auth_step_pick_operator"
+                            )
+                            if (!isFirebaseReady && onContinueWithoutLogin != null) {
+                                Spacer(modifier = Modifier.height(2.dp))
+                                OutlinedButton(
+                                    onClick = onContinueWithoutLogin,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("auth_step_continue_guest")
+                                ) {
+                                    Text(
+                                        text = "बिना लॉगिन के स्टूडियो खोलें",
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                    // Selected User Type header banner with 1-tap Change button
+                    Surface(
+                        color = if (selectedAccountRole == UserAccountRole.CUSTOMER) {
+                            Color(0xFF991B1B).copy(alpha = 0.08f)
+                        } else {
+                            Color(0xFFFEF3C7).copy(alpha = 0.65f)
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(
+                            1.2.dp,
+                            if (selectedAccountRole == UserAccountRole.CUSTOMER) Color(0xFF991B1B).copy(alpha = 0.5f) else Color(0xFFD97706).copy(alpha = 0.7f)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (selectedAccountRole == UserAccountRole.CUSTOMER) Icons.Default.Person else Icons.Default.Print,
+                                contentDescription = selectedAccountRole.shortLabel,
+                                tint = if (selectedAccountRole == UserAccountRole.CUSTOMER) Color(0xFF991B1B) else Color(0xFFB45309),
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = if (selectedAccountRole == UserAccountRole.CUSTOMER) {
+                                    "ग्राहक / यूज़र (Customer)"
+                                } else {
+                                    "प्रिंट ऑपरेटर / Partner"
+                                },
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (selectedAccountRole == UserAccountRole.CUSTOMER) Color(0xFF991B1B) else Color(0xFF92400E),
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = {
+                                    hasPickedRoleStep = false
+                                    errorMessage = null
+                                    successMessage = null
+                                },
+                                modifier = Modifier.testTag("auth_change_role_button")
+                            ) {
+                                Text("बदलें", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
                     SingleChoiceSegmentedButtonRow(
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -1350,6 +1458,7 @@ fun AuthScreen(
                                 )
                             }
                         }
+                    }
                     }
                 }
             }

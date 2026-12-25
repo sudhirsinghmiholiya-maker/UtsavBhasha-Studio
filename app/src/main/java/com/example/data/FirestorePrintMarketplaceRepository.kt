@@ -30,25 +30,28 @@ import java.util.UUID
  *   all devices (phone, tablet, web operator portal).
  */
 class FirestorePrintMarketplaceRepository(
-    private val db: FirebaseFirestore
+    private val db: FirebaseFirestore?
 ) {
     constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            FirestoreUserSyncRepository.resolveFirestoreDatabaseId(context)
-        )
+        runCatching {
+            FirebaseFirestore.getInstance(
+                FirestoreUserSyncRepository.resolveFirestoreDatabaseId(context)
+            )
+        }.getOrNull()
     )
 
-    private val operatorsCol get() = db.collection("print_operators")
-    private val ordersCol get() = db.collection("print_orders")
+    private val operatorsCol get() = db?.collection("print_operators")
+    private val ordersCol get() = db?.collection("print_orders")
 
     fun observeApprovedOperators(): Flow<List<PrintOperatorProfile>> = flow {
-        val currentUser = Firebase.auth.currentUser
-        if (currentUser == null) {
+        val currentUser = runCatching { Firebase.auth.currentUser }.getOrNull()
+        val col = operatorsCol
+        if (currentUser == null || col == null) {
             emit(emptyList())
             return@flow
         }
         emitAll(
-            operatorsCol
+            col
                 .whereEqualTo("status", PrintOperatorStatus.APPROVED.id)
                 .snapshots()
                 .map { snap ->
@@ -63,12 +66,13 @@ class FirestorePrintMarketplaceRepository(
     }
 
     fun observeMyOperatorProfile(uid: String): Flow<PrintOperatorProfile?> = flow {
-        if (uid.isBlank()) {
+        val col = operatorsCol
+        if (uid.isBlank() || col == null) {
             emit(null)
             return@flow
         }
         emitAll(
-            operatorsCol.document(uid)
+            col.document(uid)
                 .snapshots()
                 .map { doc -> if (doc.exists()) doc.toOperatorProfile() else null }
                 .catch { err ->
@@ -79,8 +83,13 @@ class FirestorePrintMarketplaceRepository(
     }
 
     fun observeAllOperatorsForAdmin(): Flow<List<PrintOperatorProfile>> = flow {
+        val col = operatorsCol
+        if (col == null) {
+            emit(emptyList())
+            return@flow
+        }
         emitAll(
-            operatorsCol
+            col
                 .snapshots()
                 .map { snap ->
                     snap.documents.mapNotNull { it.toOperatorProfile() }
@@ -114,6 +123,7 @@ class FirestorePrintMarketplaceRepository(
         machineDetails: String,
         existingStatus: PrintOperatorStatus? = null
     ): Result<Unit> = runCatching {
+        val col = operatorsCol ?: error("Firebase डेटाबेस उपलब्ध नहीं है।")
         val user = Firebase.auth.currentUser ?: error("कृपया पहले Google से लॉगिन करें।")
         val now = Timestamp.now()
         val safeServices = serviceIds.filter { it.isNotBlank() }.distinct().take(7)
@@ -143,7 +153,7 @@ class FirestorePrintMarketplaceRepository(
             "updatedAt" to now
         )
         if (existingStatus == null) {
-            operatorsCol.document(user.uid).set(payload).await()
+            col.document(user.uid).set(payload).await()
         } else {
             val updateFields = mapOf(
                 "businessName" to payload["businessName"],
@@ -158,7 +168,7 @@ class FirestorePrintMarketplaceRepository(
                 "machineDetails" to payload["machineDetails"],
                 "updatedAt" to now
             )
-            operatorsCol.document(user.uid).set(updateFields, SetOptions.merge()).await()
+            col.document(user.uid).set(updateFields, SetOptions.merge()).await()
         }
     }
 
@@ -166,7 +176,8 @@ class FirestorePrintMarketplaceRepository(
         operatorId: String,
         newStatus: PrintOperatorStatus
     ): Result<Unit> = runCatching {
-        operatorsCol.document(operatorId)
+        val col = operatorsCol ?: error("Firebase डेटाबेस उपलब्ध नहीं है।")
+        col.document(operatorId)
             .update(
                 mapOf(
                     "status" to newStatus.id,
@@ -177,12 +188,13 @@ class FirestorePrintMarketplaceRepository(
     }
 
     fun observeCustomerOrders(uid: String): Flow<List<PrintOrderRecord>> = flow {
-        if (uid.isBlank()) {
+        val col = ordersCol
+        if (uid.isBlank() || col == null) {
             emit(emptyList())
             return@flow
         }
         emitAll(
-            ordersCol
+            col
                 .whereEqualTo("customerUid", uid)
                 .snapshots()
                 .map { snap ->
@@ -197,12 +209,13 @@ class FirestorePrintMarketplaceRepository(
     }
 
     fun observeOperatorOrders(operatorUid: String): Flow<List<PrintOrderRecord>> = flow {
-        if (operatorUid.isBlank()) {
+        val col = ordersCol
+        if (operatorUid.isBlank() || col == null) {
             emit(emptyList())
             return@flow
         }
         emitAll(
-            ordersCol
+            col
                 .whereEqualTo("operatorUid", operatorUid)
                 .snapshots()
                 .map { snap ->
@@ -217,8 +230,13 @@ class FirestorePrintMarketplaceRepository(
     }
 
     fun observeAllOrdersForAdmin(): Flow<List<PrintOrderRecord>> = flow {
+        val col = ordersCol
+        if (col == null) {
+            emit(emptyList())
+            return@flow
+        }
         emitAll(
-            ordersCol
+            col
                 .snapshots()
                 .map { snap ->
                     snap.documents.mapNotNull { it.toOrderRecord() }
@@ -245,6 +263,7 @@ class FirestorePrintMarketplaceRepository(
         commissionPercent: Int,
         notes: String
     ): Result<String> = runCatching {
+        val col = ordersCol ?: error("Firebase डेटाबेस उपलब्ध नहीं है।")
         val user = Firebase.auth.currentUser ?: error("ऑर्डर लगाने के लिए पहले Google से लॉगिन करें।")
         val orderId = "ord_${UUID.randomUUID().toString().replace("-", "").take(16)}"
         val split = PrintCommissionPolicy.calculateOrderSplit(estimatedTotalInr, commissionPercent)
@@ -271,7 +290,7 @@ class FirestorePrintMarketplaceRepository(
             "createdAt" to now,
             "updatedAt" to now
         )
-        ordersCol.document(orderId).set(payload).await()
+        col.document(orderId).set(payload).await()
         orderId
     }
 
@@ -281,6 +300,7 @@ class FirestorePrintMarketplaceRepository(
         quotedTotalInr: Int? = null,
         commissionPercent: Int? = null
     ): Result<Unit> = runCatching {
+        val col = ordersCol ?: error("Firebase डेटाबेस उपलब्ध नहीं है।")
         val updates = linkedMapOf<String, Any>(
             "status" to newStatus.id,
             "updatedAt" to Timestamp.now()
@@ -291,7 +311,7 @@ class FirestorePrintMarketplaceRepository(
             updates["commissionAmountInr"] = split.commissionAmountInr
             updates["operatorPayoutInr"] = split.operatorPayoutInr
         }
-        ordersCol.document(orderId).update(updates).await()
+        col.document(orderId).update(updates).await()
     }
 
     private fun DocumentSnapshot.toOperatorProfile(): PrintOperatorProfile? = runCatching {

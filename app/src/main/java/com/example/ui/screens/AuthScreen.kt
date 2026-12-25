@@ -1407,6 +1407,15 @@ fun AuthScreen(
                     }
                 }
             }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                text = "v${com.example.BuildConfig.VERSION_NAME} (${com.example.BuildConfig.VERSION_CODE})",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color(0xFFFDE68A).copy(alpha = 0.7f),
+                textAlign = TextAlign.Center
+            )
         }
     }
 

@@ -178,4 +178,13 @@ class ExampleRobolectricTest {
         assertEquals(UserAccountRole.PRINT_OPERATOR, FirestoreDeviceSessionManager.readLocalRole(context))
         assertEquals(3, FirestoreDeviceSessionManager.readLocalDeviceSeats(context))
     }
+
+    @Test
+    fun `MainActivity launches cleanly without crashing`() {
+        val controller = org.robolectric.Robolectric.buildActivity(MainActivity::class.java)
+            .create()
+            .start()
+            .resume()
+        assertNotNull(controller.get())
+    }
 }

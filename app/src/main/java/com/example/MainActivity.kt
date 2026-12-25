@@ -1616,9 +1616,10 @@ fun UtsavBhashaApp(
     state.pendingPlanMandate?.let { pending ->
         val customerName = state.userAccount?.displayName?.ifBlank { fallbackDisplayName } ?: fallbackDisplayName
         val regionPaymentId = globalConfig.effectiveCustomerDodoIds(pending.region)
-        val customerUid = state.userAccount?.userId?.ifBlank {
+        val fallbackFirebaseUid = runCatching {
             com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
-        } ?: com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
+        }.getOrDefault("")
+        val customerUid = state.userAccount?.userId?.ifBlank { fallbackFirebaseUid } ?: fallbackFirebaseUid
         PlanUpiPaymentDialog(
             tier = pending.tier,
             cycle = pending.cycle,

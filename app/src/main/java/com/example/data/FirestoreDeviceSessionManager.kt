@@ -24,12 +24,14 @@ import java.util.UUID
  * and active multi-device login sessions inside Firestore (`users/{uid}/devices/{deviceId}`).
  */
 class FirestoreDeviceSessionManager(
-    private val db: FirebaseFirestore
+    private val db: FirebaseFirestore?
 ) {
     constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            FirestoreUserSyncRepository.resolveFirestoreDatabaseId(context)
-        )
+        runCatching {
+            FirebaseFirestore.getInstance(
+                FirestoreUserSyncRepository.resolveFirestoreDatabaseId(context)
+            )
+        }.getOrNull()
     )
 
     private fun prefs(context: Context) =
@@ -66,12 +68,13 @@ class FirestoreDeviceSessionManager(
     }
 
     fun observeActiveDevices(uid: String): Flow<List<ActiveDeviceSession>> = flow {
-        if (uid.isBlank()) {
+        val activeDb = db
+        if (uid.isBlank() || activeDb == null) {
             emit(emptyList())
             return@flow
         }
         emitAll(
-            db.collection("users").document(uid).collection("devices")
+            activeDb.collection("users").document(uid).collection("devices")
                 .snapshots()
                 .map { snap ->
                     snap.documents.mapNotNull { doc ->
@@ -100,9 +103,11 @@ class FirestoreDeviceSessionManager(
         role: UserAccountRole,
         maxAllowedDevices: Int
     ): Result<Unit> = runCatching {
-        val user = FirebaseAuth.getInstance().currentUser ?: error("कृपया पहले Google से लॉगिन करें।")
+        val activeDb = db ?: error("Firebase डेटाबेस अभी उपलब्ध नहीं है।")
+        val user = runCatching { FirebaseAuth.getInstance().currentUser }.getOrNull()
+            ?: error("कृपया पहले Google से लॉगिन करें।")
         val deviceId = getOrCreateDeviceId(context)
-        val col = db.collection("users").document(user.uid).collection("devices")
+        val col = activeDb.collection("users").document(user.uid).collection("devices")
         val existingSnap = col.get().await()
         val safeMax = OperatorPricingPolicy.clampDevices(maxAllowedDevices)
         val alreadyRegistered = existingSnap.documents.any { it.id == deviceId }
@@ -121,8 +126,9 @@ class FirestoreDeviceSessionManager(
     }
 
     suspend fun removeDevice(uid: String, deviceId: String): Result<Unit> = runCatching {
+        val activeDb = db ?: return@runCatching
         if (uid.isBlank() || deviceId.isBlank()) return@runCatching
-        db.collection("users").document(uid).collection("devices").document(deviceId).delete().await()
+        activeDb.collection("users").document(uid).collection("devices").document(deviceId).delete().await()
     }
 
     companion object {

@@ -48,18 +48,14 @@ class FirestoreDeviceSessionManager(
         UserAccountRole.fromId(prefs(context).getString(KEY_ROLE, UserAccountRole.CUSTOMER.id))
 
     fun setLocalRole(context: Context, role: UserAccountRole, markConfirmed: Boolean = true) {
-        val editor = prefs(context).edit().putString(KEY_ROLE, role.id)
-        if (markConfirmed) {
-            editor.putBoolean(KEY_ROLE_CONFIRMED, true)
-        }
-        editor.apply()
+        saveExplicitAuthRoleSync(context, role, getLocalDeviceSeats(context), markConfirmed)
     }
 
     fun hasConfirmedRole(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_ROLE_CONFIRMED, false)
+        readHasConfirmedRole(context)
 
     fun clearRoleConfirmation(context: Context) {
-        prefs(context).edit().putBoolean(KEY_ROLE_CONFIRMED, false).apply()
+        clearRoleConfirmationSync(context)
     }
 
     fun getLocalDeviceSeats(context: Context): Int =
@@ -150,6 +146,25 @@ class FirestoreDeviceSessionManager(
         fun readLocalDeviceSeats(context: Context): Int {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             return OperatorPricingPolicy.clampDevices(prefs.getInt(KEY_SEATS, 1))
+        }
+
+        fun saveExplicitAuthRoleSync(
+            context: Context,
+            role: UserAccountRole,
+            seats: Int,
+            markConfirmed: Boolean = true
+        ) {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.edit()
+                .putString(KEY_ROLE, role.id)
+                .putInt(KEY_SEATS, OperatorPricingPolicy.clampDevices(seats))
+                .putBoolean(KEY_ROLE_CONFIRMED, markConfirmed)
+                .commit()
+        }
+
+        fun clearRoleConfirmationSync(context: Context) {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.edit().putBoolean(KEY_ROLE_CONFIRMED, false).commit()
         }
     }
 }

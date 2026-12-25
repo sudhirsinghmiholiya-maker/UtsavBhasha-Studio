@@ -179,7 +179,7 @@ fun AuthScreen(
 
     // Step 1: Always explicitly ask User Type (Customer vs Print Operator / Partner) first
     var hasPickedRoleStep by rememberSaveable { mutableStateOf(false) }
-    var isRegisterMode by rememberSaveable { mutableStateOf(true) }
+    var isRegisterMode by rememberSaveable { mutableStateOf(false) }
     var selectedAccountRoleId by rememberSaveable { mutableStateOf(UserAccountRole.CUSTOMER.id) }
     val selectedAccountRole = remember(selectedAccountRoleId) {
         UserAccountRole.fromId(selectedAccountRoleId)
@@ -285,26 +285,31 @@ fun AuthScreen(
     }
 
     LaunchedEffect(Unit) {
-        attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = { profile ->
-                isCheckingSession = false
-                onAuthSuccess(
-                    RegistrationProfileDraft(
-                        displayName = profile.displayName,
-                        email = profile.email,
-                        accountRole = com.example.data.FirestoreDeviceSessionManager.readLocalRole(context),
-                        deviceSeats = com.example.data.FirestoreDeviceSessionManager.readLocalDeviceSeats(context),
-                        isRoleExplicitlyChosen = com.example.data.FirestoreDeviceSessionManager.readHasConfirmedRole(context)
+        val hasConfirmedRole = com.example.data.FirestoreDeviceSessionManager.readHasConfirmedRole(context)
+        if (hasConfirmedRole) {
+            attemptAutoSignIn(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = { profile ->
+                    isCheckingSession = false
+                    onAuthSuccess(
+                        RegistrationProfileDraft(
+                            displayName = profile.displayName,
+                            email = profile.email,
+                            accountRole = com.example.data.FirestoreDeviceSessionManager.readLocalRole(context),
+                            deviceSeats = com.example.data.FirestoreDeviceSessionManager.readLocalDeviceSeats(context),
+                            isRoleExplicitlyChosen = true
+                        )
                     )
-                )
-            },
-            onUnauthenticated = {
-                isCheckingSession = false
-            },
-            scope = scope
-        )
+                },
+                onUnauthenticated = {
+                    isCheckingSession = false
+                },
+                scope = scope
+            )
+        } else {
+            isCheckingSession = false
+        }
     }
 
     Box(
@@ -325,15 +330,14 @@ fun AuthScreen(
         Column(
             modifier = Modifier
                 .widthIn(max = 520.dp)
-                .fillMaxSize()
+                .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box(
                 modifier = Modifier
-                    .size(68.dp)
+                    .size(52.dp)
                     .clip(CircleShape)
                     .background(
                         Brush.radialGradient(
@@ -346,30 +350,28 @@ fun AuthScreen(
                     imageVector = Icons.Default.Palette,
                     contentDescription = "UtsavBhasha Studio Logo",
                     tint = Color(0xFF5A0D18),
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier.size(28.dp)
                 )
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             Text(
                 text = "UtsavBhasha Studio",
-                style = MaterialTheme.typography.headlineMedium,
+                style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.ExtraBold,
                 color = Color(0xFFFFF8EB),
                 textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.height(2.dp))
-
             Text(
-                text = "27 भाषाओं में पोस्टर, बधाई कार्ड व ब्रांडिंग स्टूडियो",
-                style = MaterialTheme.typography.bodyMedium,
+                text = "27 भाषाओं में पोस्टर, कार्ड व प्रिंट मार्केटप्लेस",
+                style = MaterialTheme.typography.bodySmall,
                 color = Color(0xFFFDE68A),
                 textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             BackHandler(enabled = hasPickedRoleStep && otpMode == RegistrationOtpMode.NONE && !showForgotPasswordDialog && !showCountryPicker) {
                 hasPickedRoleStep = false
@@ -378,14 +380,14 @@ fun AuthScreen(
             }
 
             Card(
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(22.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
-                    modifier = Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     if (!hasPickedRoleStep) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -517,78 +519,6 @@ fun AuthScreen(
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1
                             )
-                        }
-                    }
-
-                    // Account Role Selector (Customer / Creator vs Print Operator / Partner)
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = if (isRegisterMode) "आप किस रूप में रजिस्टर कर रहे हैं?" else "लॉगिन खाता प्रकार चुनें",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            listOf(
-                                UserAccountRole.CUSTOMER to Icons.Default.Person,
-                                UserAccountRole.PRINT_OPERATOR to Icons.Default.Print
-                            ).forEach { (role, icon) ->
-                                val selected = selectedAccountRole == role
-                                Surface(
-                                    onClick = { selectedAccountRoleId = role.id },
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = if (selected) {
-                                        Color(0xFF991B1B).copy(alpha = 0.10f)
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                                    },
-                                    border = BorderStroke(
-                                        width = if (selected) 2.dp else 1.dp,
-                                        color = if (selected) Color(0xFF991B1B) else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 66.dp)
-                                        .testTag("auth_role_${role.id}")
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(10.dp),
-                                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = icon,
-                                                contentDescription = role.shortLabel,
-                                                tint = if (selected) Color(0xFF991B1B) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Text(
-                                                text = if (role == UserAccountRole.CUSTOMER) "ग्राहक (Customer)" else "प्रिंट ऑपरेटर / Partner",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (selected) Color(0xFF991B1B) else MaterialTheme.colorScheme.onSurface,
-                                                maxLines = 2
-                                            )
-                                        }
-                                        Text(
-                                            text = if (role == UserAccountRole.CUSTOMER) {
-                                                "पोस्टर बनाएँ व प्रिंट ऑर्डर दें"
-                                            } else {
-                                                "पार्टनर शॉप जोड़ें व ऑर्डर पाएँ"
-                                            },
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 2
-                                        )
-                                    }
-                                }
-                            }
                         }
                     }
 
@@ -1185,6 +1115,12 @@ fun AuthScreen(
                                     errorMessage = "कृपया पासवर्ड दर्ज करें।"
                                 }
                                 else -> {
+                                    com.example.data.FirestoreDeviceSessionManager.saveExplicitAuthRoleSync(
+                                        context = context,
+                                        role = targetRole,
+                                        seats = registerDeviceSeats,
+                                        markConfirmed = true
+                                    )
                                     scope.launch {
                                         isSubmitting = true
                                         val result = signInWithEmailPassword(cleanEmail, loginPassword)
@@ -1204,6 +1140,7 @@ fun AuthScreen(
                                                 )
                                             },
                                             onFailure = { err ->
+                                                com.example.data.FirestoreDeviceSessionManager.clearRoleConfirmationSync(context)
                                                 errorMessage = mapFirebaseAuthErrorMessage(
                                                     err,
                                                     "लॉगिन विफल रहा। कृपया पुनः प्रयास करें।"
@@ -1349,6 +1286,12 @@ fun AuthScreen(
                                 deviceSeats = registerDeviceSeats
                             )
                         }
+                        com.example.data.FirestoreDeviceSessionManager.saveExplicitAuthRoleSync(
+                            context = context,
+                            role = targetRole,
+                            seats = registerDeviceSeats,
+                            markConfirmed = true
+                        )
                         onGoogleSignInClicked(
                             context = context,
                             credentialManager = credentialManager,
@@ -1363,12 +1306,14 @@ fun AuthScreen(
                                 )
                             },
                             onAuthError = { msg ->
+                                com.example.data.FirestoreDeviceSessionManager.clearRoleConfirmationSync(context)
                                 isGoogleSigningIn = false
                                 activeGoogleRoleId = null
                                 errorMessage = msg
                             },
                             scope = scope,
                             onAuthCancelled = {
+                                com.example.data.FirestoreDeviceSessionManager.clearRoleConfirmationSync(context)
                                 isGoogleSigningIn = false
                                 activeGoogleRoleId = null
                                 errorMessage = "Google साइन-इन रद्द हुआ या पूरा नहीं हो सका। यदि आपने बैक नहीं दबाया, तो फोन की Settings → Google → Sign in with Google प्रॉम्प्ट्स चालू करें और सुनिश्चित करें कि APK का SHA-1 मैच है।"

@@ -283,15 +283,11 @@ class MainActivity : ComponentActivity() {
                                 holdAuthScreenForRegistrationOtp = active
                             },
                             onRegistrationProfileDraft = { draft ->
-                                if (draft.hasAnyField()) {
-                                    pendingOnboardingProfile = draft
-                                }
+                                pendingOnboardingProfile = draft
                             },
                             onAuthSuccess = { draft ->
                                 holdAuthScreenForRegistrationOtp = false
-                                if (draft.hasAnyField()) {
-                                    pendingOnboardingProfile = draft
-                                }
+                                pendingOnboardingProfile = draft
                             }
                         )
                     }
@@ -583,8 +579,12 @@ fun UtsavBhashaApp(
     val deviceSessionMgr = remember(context) {
         com.example.data.FirestoreDeviceSessionManager(context.applicationContext)
     }
-    var currentAccountRole by remember(roleSyncNonce) { mutableStateOf(deviceSessionMgr.getLocalRole(context)) }
-    var hasConfirmedAccountRole by remember(roleSyncNonce, isSignedIn) { mutableStateOf(deviceSessionMgr.hasConfirmedRole(context)) }
+    var currentAccountRole by remember(roleSyncNonce, isSignedIn, accountEmail) {
+        mutableStateOf(deviceSessionMgr.getLocalRole(context))
+    }
+    var hasConfirmedAccountRole by remember(roleSyncNonce, isSignedIn, accountEmail) {
+        mutableStateOf(deviceSessionMgr.hasConfirmedRole(context))
+    }
     var showRoleChooserDialog by remember { mutableStateOf(false) }
     val appScope = rememberCoroutineScope()
     var currentDeviceSeats by remember(roleSyncNonce) { androidx.compose.runtime.mutableIntStateOf(deviceSessionMgr.getLocalDeviceSeats(context)) }
@@ -1652,7 +1652,9 @@ fun UtsavBhashaApp(
         )
     }
 
-    if (state.showWelcomeGreeting) {
+    val mustPromptRoleSelection = !hasConfirmedAccountRole
+
+    if (state.showWelcomeGreeting && !mustPromptRoleSelection) {
         WelcomeGreetingDialog(
             welcomeSoundEnabled = state.preferences.welcomeSoundEnabled,
             occasionRemindersEnabled = state.preferences.occasionRemindersEnabled,
@@ -1897,7 +1899,6 @@ fun UtsavBhashaApp(
         )
     }
 
-    val mustPromptRoleSelection = isSignedIn && !hasConfirmedAccountRole
     if (mustPromptRoleSelection || showRoleChooserDialog) {
         com.example.ui.components.UserTypeSelectionDialog(
             currentRole = if (hasConfirmedAccountRole) currentAccountRole else null,

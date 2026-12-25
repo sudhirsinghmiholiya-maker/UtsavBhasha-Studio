@@ -1,16 +1,30 @@
 package com.example
 
 import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.FirestoreDeviceSessionManager
 import com.example.data.StudioPreferencesRepository
 import com.example.data.TemplateCatalog
 import com.example.export.QrCodeGenerator
 import com.example.model.PosterAnimationStyle
 import com.example.model.SavedPosterDraft
 import com.example.model.StudioLanguage
+import com.example.model.UserAccountRole
+import com.example.ui.components.UserTypeSelectionDialog
+import com.example.ui.screens.AuthScreen
+import com.example.ui.theme.UtsavBhashaTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -19,6 +33,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class ExampleRobolectricTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
 
     @Test
     fun `read string from context`() {
@@ -94,5 +111,71 @@ class ExampleRobolectricTest {
         )
         assertNotNull(bitmap)
         assertEquals(280, bitmap!!.width)
+    }
+
+    @Test
+    fun `AuthScreen asks user type first and displays both Customer and Print Operator login options`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        FirestoreDeviceSessionManager.clearRoleConfirmationSync(context)
+
+        composeRule.setContent {
+            UtsavBhashaTheme(language = StudioLanguage.HINDI) {
+                AuthScreen(
+                    onContinueWithoutLogin = {},
+                    onAuthSuccess = {}
+                )
+            }
+        }
+
+        // Step 1: Must explicitly prompt Customer vs Print Operator first
+        composeRule.onNodeWithText("पहले अपना यूज़र टाइप चुनें").assertIsDisplayed()
+        composeRule.onNodeWithTag("auth_step_pick_customer").assertIsDisplayed()
+        composeRule.onNodeWithTag("auth_step_pick_operator").assertIsDisplayed()
+
+        // Selecting Print Operator reveals Step 2 with Login mode & BOTH login buttons
+        composeRule.onNodeWithTag("auth_step_pick_operator").performClick()
+        composeRule.onNodeWithTag("auth_change_role_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("auth_login_as_customer_button").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("auth_login_as_operator_button").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("google_sign_in_customer_button").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("google_sign_in_operator_button").performScrollTo().assertIsDisplayed()
+
+        // Tapping "बदलें" returns cleanly to Step 1 user-type prompt
+        composeRule.onNodeWithTag("auth_change_role_button").performScrollTo().performClick()
+        composeRule.onNodeWithText("पहले अपना यूज़र टाइप चुनें").assertIsDisplayed()
+    }
+
+    @Test
+    fun `UserTypeSelectionDialog and sync role persistence confirm chosen account role`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        FirestoreDeviceSessionManager.clearRoleConfirmationSync(context)
+        assertFalse(FirestoreDeviceSessionManager.readHasConfirmedRole(context))
+
+        var picked: UserAccountRole? = null
+        composeRule.setContent {
+            UtsavBhashaTheme(language = StudioLanguage.HINDI) {
+                UserTypeSelectionDialog(
+                    currentRole = null,
+                    dismissible = false,
+                    onSelectRole = { role -> picked = role },
+                    onDismiss = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("dialog_role_chooser_customer").assertIsDisplayed()
+        composeRule.onNodeWithTag("dialog_role_chooser_operator").assertIsDisplayed()
+        composeRule.onNodeWithTag("dialog_role_chooser_operator").performClick()
+        assertEquals(UserAccountRole.PRINT_OPERATOR, picked)
+
+        FirestoreDeviceSessionManager.saveExplicitAuthRoleSync(
+            context = context,
+            role = UserAccountRole.PRINT_OPERATOR,
+            seats = 3,
+            markConfirmed = true
+        )
+        assertTrue(FirestoreDeviceSessionManager.readHasConfirmedRole(context))
+        assertEquals(UserAccountRole.PRINT_OPERATOR, FirestoreDeviceSessionManager.readLocalRole(context))
+        assertEquals(3, FirestoreDeviceSessionManager.readLocalDeviceSeats(context))
     }
 }

@@ -147,7 +147,7 @@ fun OperatorPlansAndDevicesCard(
             if (draftRole == UserAccountRole.PRINT_OPERATOR) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
                 Text(
-                    text = "प्रिंट ऑपरेटर / पार्टनर लॉगिन प्लान चुनें (कमीशन: $commissionPercent%)",
+                    text = "स्टूडियो व एडवांस टूल्स प्लान (ऑर्डर लेना 100% फ्री • कमीशन: $commissionPercent%)",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold
                 )

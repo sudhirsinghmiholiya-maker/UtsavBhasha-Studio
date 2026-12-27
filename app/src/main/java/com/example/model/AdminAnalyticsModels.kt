@@ -193,6 +193,21 @@ data class AdminGlobalConfigState(
         return copy(extraFlagsJson = encodeFlatStringJson(map).take(2000))
     }
 
+    fun operatorStudioFreeForAll(): Boolean {
+        val raw = parseFlatStringJson(extraFlagsJson)["opFree"].orEmpty().trim()
+        return raw == "1" || raw.equals("true", ignoreCase = true)
+    }
+
+    fun withOperatorStudioFreeForAll(freeForAll: Boolean): AdminGlobalConfigState {
+        val map = parseFlatStringJson(extraFlagsJson).toMutableMap()
+        if (freeForAll) {
+            map["opFree"] = "1"
+        } else {
+            map.remove("opFree")
+        }
+        return copy(extraFlagsJson = encodeFlatStringJson(map).take(2000))
+    }
+
     fun parsedAiQuotaConfig(): AiQuotaControlConfig =
         AiQuotaControlConfig.decodeCompact(parseFlatStringJson(extraFlagsJson)["aiQ"])
 

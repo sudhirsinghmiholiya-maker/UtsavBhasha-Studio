@@ -335,6 +335,9 @@ service cloud.firestore {
              data.status is string && data.status in ['pending', 'approved', 'suspended'] &&
              data.completedOrders is int && data.completedOrders >= 0 &&
              data.ratingTenths is int && data.ratingTenths >= 10 && data.ratingTenths <= 50 &&
+             (!('customCommissionPercent' in data) || (data.customCommissionPercent is int && data.customCommissionPercent >= -1 && data.customCommissionPercent <= 35)) &&
+             (!('studioPlanActive' in data) || data.studioPlanActive is bool) &&
+             (!('studioPlanSeats' in data) || (data.studioPlanSeats is int && data.studioPlanSeats >= 1 && data.studioPlanSeats <= 5)) &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
@@ -392,6 +395,8 @@ service cloud.firestore {
              data.commissionAmountInr + data.operatorPayoutInr == data.estimatedTotalInr &&
              data.notes is string && data.notes.size() <= 300 &&
              data.status is string && data.status in ['pending', 'quoted', 'accepted', 'printing', 'ready', 'completed', 'cancelled'] &&
+             (!('settlementStatus' in data) || data.settlementStatus in ['pending', 'paid']) &&
+             (!('settledAtMillis' in data) || (data.settledAtMillis is int && data.settledAtMillis >= 0)) &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 

@@ -222,6 +222,7 @@ fun EditorScreen(
     onOpenPrintMarketplace: () -> Unit = {},
     isPrintOperatorUnlocked: Boolean = false,
     isVerifiedAdmin: Boolean = false,
+    operatorCommissionPercent: Int = com.example.model.PrintCommissionPolicy.DEFAULT_COMMISSION_PERCENT,
     aiQuotaConfig: com.example.model.AiQuotaControlConfig = com.example.model.AiQuotaControlConfig.DEFAULT,
     onWatchRewardedAdForAiBonus: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -611,6 +612,7 @@ fun EditorScreen(
                     printSpec = printJobSpec,
                     guides = studioGuides,
                     isPrintOperatorUnlocked = isPrintOperatorUnlocked,
+                    operatorCommissionPercent = operatorCommissionPercent,
                     onChangeActiveSide = { activeCardSide = it },
                     onUpdateBackDraft = { backCardDraft = it },
                     onAddLayer = { kind, text ->

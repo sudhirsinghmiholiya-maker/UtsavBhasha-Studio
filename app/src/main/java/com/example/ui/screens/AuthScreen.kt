@@ -560,7 +560,7 @@ fun AuthScreen(
                                         .testTag("auth_operator_city_input")
                                 )
                                 Text(
-                                    text = "पार्टनर लॉगिन डिवाइस प्लान (1–5 डिवाइस):",
+                                    text = "ऑर्डर लेना 100% फ्री (₹0/माह)! नीचे का डिवाइस प्लान केवल स्टूडियो व एडवांस डिज़ाइन टूल्स के लिए है:",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = Color(0xFF78350F)
@@ -579,7 +579,7 @@ fun AuthScreen(
                                     }
                                 }
                                 Text(
-                                    text = "पारदर्शी कमीशन: Print Hub के ज़रिए मिले हर ऑर्डर पर डिफ़ॉल्ट ${PrintCommissionPolicy.DEFAULT_COMMISSION_PERCENT}% प्लेटफ़ॉर्म कमीशन लागू होता है (Admin द्वारा नियंत्रित, अधिकतम ${PrintCommissionPolicy.MAX_COMMISSION_PERCENT}%)।",
+                                    text = "पारदर्शी कमीशन: Print Hub से मिले हर ऑर्डर पर डिफ़ॉल्ट ${PrintCommissionPolicy.DEFAULT_COMMISSION_PERCENT}% प्लेटफ़ॉर्म कमीशन लागू होता है (Admin द्वारा नियंत्रित, अधिकतम ${PrintCommissionPolicy.MAX_COMMISSION_PERCENT}%)।",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Color(0xFF78350F)
                                 )

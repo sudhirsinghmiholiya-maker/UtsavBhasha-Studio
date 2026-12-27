@@ -77,9 +77,9 @@ fun UserTypeSelectionCards(
             icon = Icons.Default.Print,
             title = "प्रिंट ऑपरेटर / पार्टनर (Print Operator)",
             subtitle = if (isForAuthStep) {
-                "अपनी प्रिंटिंग शॉप जोड़ें, पिनकोड/GPS सेट करें और लोकल ऑर्डर पाएँ"
+                "ऑर्डर लेना 100% फ्री (15% कमीशन)। बैनर स्टूडियो व AI टूल्स के लिए पेड प्लान"
             } else {
-                "अपनी शॉप मैनेज करें, ऑर्डर स्वीकार करें और कम कमीशन पर कमाएँ"
+                "फ्री में शॉप जोड़कर ऑर्डर पाएँ (15% कमीशन) • स्टूडियो के लिए पेड प्लान"
             },
             actionHint = if (isForAuthStep) "ऑपरेटर / पार्टनर लॉगिन / रजिस्टर →" else "प्रिंट ऑपरेटर के रूप में चुनें",
             accentColor = BrandGoldAccent,

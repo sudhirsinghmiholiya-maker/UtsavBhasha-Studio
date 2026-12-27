@@ -18,7 +18,7 @@ enum class UserAccountRole(
         id = "print_operator",
         labelHindi = "प्रिंट ऑपरेटर / पार्टनर (Service Provider)",
         shortLabel = "Operator",
-        descriptionHindi = "फ्लेक्स, प्रेस, कार्ड व 3D प्रिंट के लिए पूरा प्रो स्टूडियो, RIP PDF व डायरेक्ट प्रिंटिंग।"
+        descriptionHindi = "ऑर्डर लेना 100% फ्री (15% कमीशन)। स्टूडियो, बैनर एडिटर व RIP PDF के लिए पेड प्लान।"
     );
 
     companion object {
@@ -259,6 +259,16 @@ enum class PrintOrderStatus(val id: String, val labelHindi: String) {
     }
 }
 
+enum class PrintSettlementStatus(val id: String, val labelHindi: String) {
+    PENDING("pending", "पेआउट बाकी"),
+    PAID("paid", "भुगतान पूर्ण ✓");
+
+    companion object {
+        fun fromId(id: String?): PrintSettlementStatus =
+            entries.firstOrNull { it.id.equals(id?.trim(), ignoreCase = true) } ?: PENDING
+    }
+}
+
 data class PrintOperatorProfile(
     val operatorId: String = "",
     val ownerUid: String = "",
@@ -275,6 +285,9 @@ data class PrintOperatorProfile(
     val status: PrintOperatorStatus = PrintOperatorStatus.PENDING,
     val completedOrders: Int = 0,
     val ratingTenths: Int = 50,
+    val customCommissionPercent: Int? = null,
+    val studioPlanActive: Boolean = false,
+    val studioPlanSeats: Int = 1,
     val updatedAtMillis: Long = 0L
 ) {
     fun serviceCategories(): List<PrintPartnerCategory> =
@@ -283,6 +296,15 @@ data class PrintOperatorProfile(
     fun formattedRating(): String {
         val safe = ratingTenths.coerceIn(10, 50)
         return "${safe / 10}.${safe % 10}"
+    }
+
+    fun effectiveCommissionPercent(globalDefaultPercent: Int): Int {
+        val custom = customCommissionPercent
+        return if (custom != null && custom >= PrintCommissionPolicy.MIN_COMMISSION_PERCENT) {
+            PrintCommissionPolicy.clampPercent(custom)
+        } else {
+            PrintCommissionPolicy.clampPercent(globalDefaultPercent)
+        }
     }
 }
 
@@ -305,6 +327,8 @@ data class PrintOrderRecord(
     val operatorPayoutInr: Int = 0,
     val notes: String = "",
     val status: PrintOrderStatus = PrintOrderStatus.PENDING,
+    val settlementStatus: PrintSettlementStatus = PrintSettlementStatus.PENDING,
+    val settledAtMillis: Long = 0L,
     val createdAtMillis: Long = 0L,
     val updatedAtMillis: Long = 0L
 ) {
@@ -318,9 +342,19 @@ data class OrderPriceSplit(
     val operatorPayoutInr: Int
 )
 
+data class OperatorPayoutSummary(
+    val totalOrders: Int = 0,
+    val completedOrders: Int = 0,
+    val grossCompletedInr: Int = 0,
+    val commissionCompletedInr: Int = 0,
+    val netPayoutCompletedInr: Int = 0,
+    val pendingSettlementInr: Int = 0,
+    val paidSettlementInr: Int = 0
+)
+
 object PrintCommissionPolicy {
-    // Maximum allowed platform commission set as default per owner instruction (35%)
-    const val DEFAULT_COMMISSION_PERCENT = 35
+    // Free-to-join operator model with 15% default commission (Admin can adjust 0%..35% globally or per operator)
+    const val DEFAULT_COMMISSION_PERCENT = 15
     const val MIN_COMMISSION_PERCENT = 0
     const val MAX_COMMISSION_PERCENT = 35
 
@@ -337,6 +371,37 @@ object PrintCommissionPolicy {
             commissionPercent = safePct,
             commissionAmountInr = commission,
             operatorPayoutInr = payout
+        )
+    }
+
+    fun summarizePayouts(orders: List<PrintOrderRecord>): OperatorPayoutSummary {
+        var completedCount = 0
+        var grossCompleted = 0
+        var commissionCompleted = 0
+        var netCompleted = 0
+        var pendingSettlement = 0
+        var paidSettlement = 0
+        orders.forEach { order ->
+            if (order.status == PrintOrderStatus.COMPLETED) {
+                completedCount += 1
+                grossCompleted += order.estimatedTotalInr
+                commissionCompleted += order.commissionAmountInr
+                netCompleted += order.operatorPayoutInr
+                if (order.settlementStatus == PrintSettlementStatus.PAID) {
+                    paidSettlement += order.operatorPayoutInr
+                } else {
+                    pendingSettlement += order.operatorPayoutInr
+                }
+            }
+        }
+        return OperatorPayoutSummary(
+            totalOrders = orders.size,
+            completedOrders = completedCount,
+            grossCompletedInr = grossCompleted,
+            commissionCompletedInr = commissionCompleted,
+            netPayoutCompletedInr = netCompleted,
+            pendingSettlementInr = pendingSettlement,
+            paidSettlementInr = paidSettlement
         )
     }
 

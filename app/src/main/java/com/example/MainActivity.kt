@@ -588,7 +588,26 @@ fun UtsavBhashaApp(
     var showRoleChooserDialog by remember { mutableStateOf(false) }
     val appScope = rememberCoroutineScope()
     var currentDeviceSeats by remember(roleSyncNonce) { androidx.compose.runtime.mutableIntStateOf(deviceSessionMgr.getLocalDeviceSeats(context)) }
-    val isPrintOperatorUnlocked = isAdminVerified || currentAccountRole == com.example.model.UserAccountRole.PRINT_OPERATOR
+    val marketplaceRepo = remember(context) {
+        com.example.data.FirestorePrintMarketplaceRepository(context.applicationContext)
+    }
+    val signedInUidForRole = remember(isSignedIn, state.userAccount?.userId) {
+        state.userAccount?.userId?.ifBlank {
+            runCatching { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid.orEmpty() }.getOrDefault("")
+        } ?: runCatching { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid.orEmpty() }.getOrDefault("")
+    }
+    val myOperatorProfile by remember(marketplaceRepo, signedInUidForRole) {
+        marketplaceRepo.observeMyOperatorProfile(signedInUidForRole)
+    }.collectAsStateWithLifecycle(initialValue = null)
+    val isOperatorRole = currentAccountRole == com.example.model.UserAccountRole.PRINT_OPERATOR
+    val isOperatorStudioFreeGlobal = globalConfig.operatorStudioFreeForAll()
+    val isOperatorStudioUnlocked = isAdminVerified ||
+        isPromoFreeAll ||
+        (isOperatorRole && (isOperatorStudioFreeGlobal || myOperatorProfile?.studioPlanActive == true || activeSub.isProAccessActive()))
+    val isOperatorLockedOutOfStudio = isOperatorRole && !isOperatorStudioUnlocked
+    val isPrintOperatorUnlocked = isAdminVerified || isOperatorStudioUnlocked
+    val operatorEffectiveCommission = myOperatorProfile?.effectiveCommissionPercent(globalConfig.printCommissionPercent())
+        ?: globalConfig.printCommissionPercent()
     val aiQuotaConfig = globalConfig.parsedAiQuotaConfig()
     var aiUsageSnapshot by remember { mutableStateOf(com.example.data.AiQuotaTracker.snapshot(context)) }
     val watchRewardedForAiBonus: (onGranted: () -> Unit) -> Unit = { onGranted ->
@@ -730,6 +749,16 @@ fun UtsavBhashaApp(
             }
             launchSingleTop = true
             restoreState = true
+        }
+    }
+
+    var hasAutoRoutedFreeOperator by rememberSaveable(accountEmail, currentAccountRole.id) {
+        mutableStateOf(false)
+    }
+    LaunchedEffect(hasConfirmedAccountRole, isOperatorLockedOutOfStudio, launchedTemplateId) {
+        if (hasConfirmedAccountRole && isOperatorLockedOutOfStudio && !hasAutoRoutedFreeOperator && launchedTemplateId.isNullOrBlank()) {
+            hasAutoRoutedFreeOperator = true
+            navigateTo(ROUTE_PRINT_HUB)
         }
     }
 
@@ -1139,6 +1168,21 @@ fun UtsavBhashaApp(
                             }
 
                             composable(ROUTE_STUDIO) {
+                                if (isOperatorLockedOutOfStudio) {
+                                    com.example.ui.components.OperatorStudioPaywallCard(
+                                        featureTitle = "प्रो बैनर व प्रिंट स्टूडियो",
+                                        commissionPercent = operatorEffectiveCommission,
+                                        baseMonthlyInr = globalConfig.operatorBaseMonthlyInr(),
+                                        extraPerDeviceInr = globalConfig.operatorExtraDeviceInr(),
+                                        operatorDodoProductIds = globalConfig.operatorDodoProductIds(),
+                                        currentSeats = myOperatorProfile?.studioPlanSeats ?: currentDeviceSeats,
+                                        customerName = state.userAccount?.displayName.orEmpty().ifBlank { fallbackDisplayName },
+                                        customerEmail = resolvedTopEmail,
+                                        customerUid = signedInUidForRole,
+                                        onOpenPrintHubOrders = { navigateTo(ROUTE_PRINT_HUB) },
+                                        onShowMessage = viewModel::showMessage
+                                    )
+                                } else {
                                 EditorScreen(
                                     draft = state.draft,
                                     language = state.selectedLanguage,
@@ -1243,9 +1287,11 @@ fun UtsavBhashaApp(
                                     onOpenPrintMarketplace = { navigateTo(ROUTE_PRINT_HUB) },
                                     isPrintOperatorUnlocked = isPrintOperatorUnlocked,
                                     isVerifiedAdmin = isAdminVerified,
+                                    operatorCommissionPercent = operatorEffectiveCommission,
                                     aiQuotaConfig = aiQuotaConfig,
                                     onWatchRewardedAdForAiBonus = { watchRewardedForAiBonus {} }
                                 )
+                                }
                             }
 
                             composable(ROUTE_BRAND_KIT) {
@@ -1404,6 +1450,7 @@ fun UtsavBhashaApp(
                                     currentUserEmail = resolvedTopEmail,
                                     currentRole = currentAccountRole,
                                     currentDeviceSeats = currentDeviceSeats,
+                                    operatorStudioFreeForAll = isOperatorStudioFreeGlobal,
                                     onRoleAndSeatsSaved = { role, seats ->
                                         currentAccountRole = role
                                         currentDeviceSeats = seats
@@ -1419,6 +1466,21 @@ fun UtsavBhashaApp(
                             }
 
                             composable(ROUTE_AI_DESIGNER) {
+                                if (isOperatorLockedOutOfStudio) {
+                                    com.example.ui.components.OperatorStudioPaywallCard(
+                                        featureTitle = "AI डिज़ाइनर व एडवांस टूल्स",
+                                        commissionPercent = operatorEffectiveCommission,
+                                        baseMonthlyInr = globalConfig.operatorBaseMonthlyInr(),
+                                        extraPerDeviceInr = globalConfig.operatorExtraDeviceInr(),
+                                        operatorDodoProductIds = globalConfig.operatorDodoProductIds(),
+                                        currentSeats = myOperatorProfile?.studioPlanSeats ?: currentDeviceSeats,
+                                        customerName = state.userAccount?.displayName.orEmpty().ifBlank { fallbackDisplayName },
+                                        customerEmail = resolvedTopEmail,
+                                        customerUid = signedInUidForRole,
+                                        onOpenPrintHubOrders = { navigateTo(ROUTE_PRINT_HUB) },
+                                        onShowMessage = viewModel::showMessage
+                                    )
+                                } else {
                                 val aiDesignerViewModel: AiDesignerViewModel = viewModel(
                                     key = "ai_designer_vm",
                                     factory = viewModelFactory {
@@ -1504,6 +1566,7 @@ fun UtsavBhashaApp(
                                     onOpenUpgradeSheet = { viewModel.setProUnlockSheetVisible(true) },
                                     onShowToast = viewModel::showMessage
                                 )
+                                }
                             }
                         }
                     }

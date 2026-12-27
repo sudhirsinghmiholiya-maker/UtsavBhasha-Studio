@@ -527,6 +527,110 @@ object ProPrintEngine {
         context.startActivity(chooser)
     }
 
+    /**
+     * Generates a press-ready N-Up Gang Sheet PDF tiling multiple copies of the design
+     * onto A4 / A3 / 12x18 / SRA3 13x19 / 18x24 sheets with crop marks & job slug.
+     */
+    fun exportGangSheetPdf(
+        context: Context,
+        draft: PosterDraft,
+        language: StudioLanguage,
+        spec: PrintJobSpec,
+        imposition: com.example.model.ImpositionPlan,
+        gapMm: Float,
+        aiBackgroundUri: String?,
+        layers: List<StudioCanvasLayer>
+    ): File {
+        val rawBmp = renderCompositeBitmap(
+            context = context,
+            draft = draft,
+            language = language,
+            aiBackgroundUri = aiBackgroundUri,
+            layers = layers,
+            sideIsBack = false
+        )
+        val cellBmp = if (imposition.rotated90) {
+            val matrix = Matrix().apply { postRotate(90f) }
+            val rotated = Bitmap.createBitmap(rawBmp, 0, 0, rawBmp.width, rawBmp.height, matrix, true)
+            if (rotated != rawBmp) rawBmp.recycle()
+            rotated
+        } else {
+            rawBmp
+        }
+
+        val ptsPerIn = 72f
+        val sheetW = (imposition.sheet.widthInches * ptsPerIn).roundToInt()
+        val sheetH = (imposition.sheet.heightInches * ptsPerIn).roundToInt()
+        val marginPts = 0.25f * ptsPerIn
+        val gapPts = (gapMm.coerceIn(0f, 12f) / 25.4f) * ptsPerIn
+        val itemW = (imposition.itemWidthInches * ptsPerIn).coerceAtLeast(24f)
+        val itemH = (imposition.itemHeightInches * ptsPerIn).coerceAtLeast(24f)
+
+        val totalGridW = imposition.columns * itemW + (imposition.columns - 1).coerceAtLeast(0) * gapPts
+        val totalGridH = imposition.rows * itemH + (imposition.rows - 1).coerceAtLeast(0) * gapPts
+        val scale = minOf(
+            1f,
+            ((sheetW - marginPts * 2f) / totalGridW).coerceAtLeast(0.1f),
+            ((sheetH - marginPts * 2f - 18f) / totalGridH).coerceAtLeast(0.1f)
+        )
+        val drawItemW = itemW * scale
+        val drawItemH = itemH * scale
+        val drawGap = gapPts * scale
+        val gridW = imposition.columns * drawItemW + (imposition.columns - 1).coerceAtLeast(0) * drawGap
+        val gridH = imposition.rows * drawItemH + (imposition.rows - 1).coerceAtLeast(0) * drawGap
+        val startX = (sheetW - gridW) / 2f
+        val startY = ((sheetH - 18f) - gridH) / 2f
+
+        val pdf = PdfDocument()
+        val pageInfo = PdfDocument.PageInfo.Builder(sheetW, sheetH, 1).create()
+        val page = pdf.startPage(pageInfo)
+        val canvas = page.canvas
+        canvas.drawColor(Color.WHITE)
+
+        val cropPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK
+            strokeWidth = 0.6f
+        }
+        val filterPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+
+        for (r in 0 until imposition.rows) {
+            for (c in 0 until imposition.columns) {
+                val left = startX + c * (drawItemW + drawGap)
+                val top = startY + r * (drawItemH + drawGap)
+                val rect = RectF(left, top, left + drawItemW, top + drawItemH)
+                canvas.drawBitmap(cellBmp, null, rect, filterPaint)
+                // Corner crop ticks
+                val t = 6f
+                canvas.drawLine(left - t, top, left - 1.5f, top, cropPaint)
+                canvas.drawLine(left, top - t, left, top - 1.5f, cropPaint)
+                canvas.drawLine(left + drawItemW + 1.5f, top, left + drawItemW + t, top, cropPaint)
+                canvas.drawLine(left + drawItemW, top - t, left + drawItemW, top - 1.5f, cropPaint)
+                canvas.drawLine(left - t, top + drawItemH, left - 1.5f, top + drawItemH, cropPaint)
+                canvas.drawLine(left, top + drawItemH + 1.5f, left, top + drawItemH + t, cropPaint)
+                canvas.drawLine(left + drawItemW + 1.5f, top + drawItemH, left + drawItemW + t, top + drawItemH, cropPaint)
+                canvas.drawLine(left + drawItemW, top + drawItemH + 1.5f, left + drawItemW, top + drawItemH + t, cropPaint)
+            }
+        }
+
+        val slugPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF334155.toInt()
+            textSize = 7.5f
+            textAlign = Paint.Align.CENTER
+        }
+        val slug = "GANG SHEET ${imposition.sheet.label} • ${imposition.copiesPerSheet}-Up (${imposition.columns}×${imposition.rows}${if (imposition.rotated90) " Rot90" else ""}) • Waste ${imposition.wastePercent}% • ${spec.dpiPreset.label} • ${draft.title.take(28)}"
+        canvas.drawText(slug, sheetW / 2f, sheetH - 7f, slugPaint)
+
+        pdf.finishPage(page)
+        cellBmp.recycle()
+
+        val outDir = File(context.cacheDir, "print_exports").apply { mkdirs() }
+        val safeTitle = draft.title.ifBlank { "utsav_gang" }.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(24)
+        val outFile = File(outDir, "${safeTitle}_${imposition.sheet.id}_${imposition.copiesPerSheet}up.pdf")
+        FileOutputStream(outFile).use { pdf.writeTo(it) }
+        pdf.close()
+        return outFile
+    }
+
     private fun decodeUriBitmap(context: Context, uriString: String, maxSide: Int): Bitmap? = runCatching {
         val uri = Uri.parse(uriString)
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

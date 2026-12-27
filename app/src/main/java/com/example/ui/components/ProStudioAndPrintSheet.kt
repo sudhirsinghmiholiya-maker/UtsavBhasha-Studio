@@ -384,6 +384,7 @@ fun ProStudioAndPrintCard(
     isPaidForAi: Boolean = false,
     isVerifiedAdmin: Boolean = false,
     quotaConfig: com.example.model.AiQuotaControlConfig = com.example.model.AiQuotaControlConfig.DEFAULT,
+    operatorCommissionPercent: Int = com.example.model.PrintCommissionPolicy.DEFAULT_COMMISSION_PERCENT,
     onWatchRewardedAdForBonus: () -> Unit = {},
     onOpenUpgradeSheet: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -789,6 +790,17 @@ fun ProStudioAndPrintCard(
                             Text("RIP PDF शेयर", maxLines = 1)
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OperatorProStudioSuite(
+                        draft = draft,
+                        language = language,
+                        printSpec = printSpec,
+                        aiBackgroundUri = aiBackgroundUri,
+                        layers = layers,
+                        commissionPercent = operatorCommissionPercent,
+                        onShowMessage = onShowMessage
+                    )
                 } else {
                     Button(
                         onClick = onOpenPrintMarketplace,

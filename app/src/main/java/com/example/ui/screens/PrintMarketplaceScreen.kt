@@ -104,6 +104,7 @@ fun PrintMarketplaceScreen(
     currentUserEmail: String = "",
     currentRole: com.example.model.UserAccountRole = com.example.model.UserAccountRole.CUSTOMER,
     currentDeviceSeats: Int = 1,
+    operatorStudioFreeForAll: Boolean = false,
     onRoleAndSeatsSaved: (com.example.model.UserAccountRole, Int) -> Unit = { _, _ -> },
     onSignInClick: () -> Unit,
     onShowMessage: (String) -> Unit,
@@ -124,7 +125,9 @@ fun PrintMarketplaceScreen(
     val myCustomerOrders by repo.observeCustomerOrders(currentUid).collectAsState(initial = emptyList())
     val myOperatorOrders by repo.observeOperatorOrders(currentUid).collectAsState(initial = emptyList())
 
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by remember(currentRole) {
+        mutableIntStateOf(if (currentRole == com.example.model.UserAccountRole.PRINT_OPERATOR) 2 else 0)
+    }
     var selectedCategory by remember { mutableStateOf<PrintPartnerCategory?>(null) }
     var cityQuery by remember { mutableStateOf("") }
     var operatorToOrderFrom by remember { mutableStateOf<MatchedPrintOperator?>(null) }
@@ -403,12 +406,16 @@ fun PrintMarketplaceScreen(
             }
 
             else -> {
+                val myEffectiveCommission = myOperatorProfile?.effectiveCommissionPercent(commissionPercent) ?: commissionPercent
+                val myPayoutSummary = remember(myOperatorOrders) {
+                    PrintCommissionPolicy.summarizePayouts(myOperatorOrders)
+                }
                 com.example.ui.components.OperatorPlansAndDevicesCard(
                     currentRole = currentRole,
-                    currentDeviceSeats = currentDeviceSeats,
+                    currentDeviceSeats = myOperatorProfile?.studioPlanSeats ?: currentDeviceSeats,
                     baseMonthlyInr = operatorBaseMonthlyInr,
                     extraPerDeviceInr = operatorExtraDeviceInr,
-                    commissionPercent = commissionPercent,
+                    commissionPercent = myEffectiveCommission,
                     operatorDodoProductIds = operatorDodoProductIds,
                     customerName = currentUserDisplayName,
                     customerEmail = currentUserEmail,
@@ -417,10 +424,19 @@ fun PrintMarketplaceScreen(
                     onShowMessage = onShowMessage
                 )
                 Spacer(modifier = Modifier.height(6.dp))
+                OperatorPayoutLedgerCard(
+                    summary = myPayoutSummary,
+                    effectiveCommissionPercent = myEffectiveCommission,
+                    isCustomCommission = myOperatorProfile?.customCommissionPercent != null,
+                    studioPlanActive = myOperatorProfile?.studioPlanActive == true || operatorStudioFreeForAll,
+                    studioPlanSeats = myOperatorProfile?.studioPlanSeats ?: currentDeviceSeats,
+                    isFreePromoActive = operatorStudioFreeForAll
+                )
+                Spacer(modifier = Modifier.height(6.dp))
                 OperatorPortalSection(
                     existingProfile = myOperatorProfile,
                     incomingOrders = myOperatorOrders,
-                    commissionPercent = commissionPercent,
+                    commissionPercent = myEffectiveCommission,
                     defaultCountry = userCountry,
                     onShowMessage = onShowMessage,
                     onSaveProfile = { bName, oName, phone, city, state, pin, services, rate, turn, machines ->
@@ -473,6 +489,7 @@ fun PrintMarketplaceScreen(
 
     // Place Print Order Dialog with Self-Pickup / Local Delivery & Commission Split Preview
     operatorToOrderFrom?.let { matched ->
+        val operatorEffectiveCommission = matched.operator.effectiveCommissionPercent(commissionPercent)
         PlaceOrderDialog(
             matched = matched,
             defaultName = currentUserDisplayName,
@@ -481,7 +498,7 @@ fun PrintMarketplaceScreen(
             defaultPostalCode = userPostalCode,
             designTitle = activeDraft.title.ifBlank { "Custom Poster" },
             sizeSpec = activePrintSpec.sizeLabel,
-            commissionPercent = commissionPercent,
+            commissionPercent = operatorEffectiveCommission,
             onDismiss = { operatorToOrderFrom = null },
             onSubmit = { name, phone, city, address, catId, qty, estTotal, notes ->
                 scope.launch {
@@ -496,7 +513,7 @@ fun PrintMarketplaceScreen(
                         sizeSpec = activePrintSpec.slugSummary(),
                         quantity = qty,
                         estimatedTotalInr = estTotal,
-                        commissionPercent = commissionPercent,
+                        commissionPercent = operatorEffectiveCommission,
                         notes = notes
                     ).onSuccess {
                         operatorToOrderFrom = null
@@ -661,7 +678,7 @@ private fun OperatorPortalSection(
     val context = androidx.compose.ui.platform.LocalContext.current
     val initialStateCountry = remember(existingProfile?.state, defaultCountry) {
         if (!existingProfile?.state.isNullOrBlank()) {
-            PrintLocationMatcher.parseStateAndCountry(existingProfile?.state.orEmpty())
+            PrintLocationMatcher.parseStateAndCountry(existingProfile.state)
         } else {
             "" to defaultCountry
         }
@@ -908,6 +925,94 @@ private fun OperatorPortalSection(
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("डिलीवर / पूर्ण")
                         }
+                    }
+                    if (order.status == PrintOrderStatus.COMPLETED) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = if (order.settlementStatus == com.example.model.PrintSettlementStatus.PAID) {
+                                Color(0xFFECFDF5)
+                            } else {
+                                Color(0xFFFFFBEB)
+                            }
+                        ) {
+                            Text(
+                                text = "सेटलमेंट: ${order.settlementStatus.labelHindi}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (order.settlementStatus == com.example.model.PrintSettlementStatus.PAID) {
+                                    Color(0xFF065F46)
+                                } else {
+                                    Color(0xFF92400E)
+                                },
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OperatorPayoutLedgerCard(
+    summary: com.example.model.OperatorPayoutSummary,
+    effectiveCommissionPercent: Int,
+    isCustomCommission: Boolean,
+    studioPlanActive: Boolean,
+    studioPlanSeats: Int,
+    isFreePromoActive: Boolean = false
+) {
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("operator_payout_ledger_card")
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("आपकी कमाई व पेआउट खाता", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = if (studioPlanActive) Color(0xFFECFDF5) else MaterialTheme.colorScheme.surface
+                ) {
+                    Text(
+                        text = when {
+                            isFreePromoActive -> "Admin Offer: Studio FREE ✓"
+                            studioPlanActive -> "Studio Pro ($studioPlanSeats डिवाइस) ✓"
+                            else -> "फ्री ऑर्डर मोड"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (studioPlanActive) Color(0xFF065F46) else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+            Text(
+                text = "लागू प्लेटफ़ॉर्म कमीशन: $effectiveCommissionPercent%${if (isCustomCommission) " (कस्टम Admin दर)" else " (स्टैंडर्ड दर)"} • कुल ऑर्डर: ${summary.totalOrders} (पूर्ण: ${summary.completedOrders})",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.padding(8.dp)) {
+                        Text("नेट कमाई", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("₹${summary.netPayoutCompletedInr}", fontWeight = FontWeight.ExtraBold, color = Color(0xFF15803D))
+                    }
+                }
+                Surface(shape = RoundedCornerShape(10.dp), color = Color(0xFFFFFBEB), modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.padding(8.dp)) {
+                        Text("पेआउट बाकी", style = MaterialTheme.typography.labelSmall, color = Color(0xFF92400E))
+                        Text("₹${summary.pendingSettlementInr}", fontWeight = FontWeight.ExtraBold, color = Color(0xFFB45309))
+                    }
+                }
+                Surface(shape = RoundedCornerShape(10.dp), color = Color(0xFFECFDF5), modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.padding(8.dp)) {
+                        Text("प्राप्त पेआउट", style = MaterialTheme.typography.labelSmall, color = Color(0xFF065F46))
+                        Text("₹${summary.paidSettlementInr}", fontWeight = FontWeight.ExtraBold, color = Color(0xFF15803D))
                     }
                 }
             }

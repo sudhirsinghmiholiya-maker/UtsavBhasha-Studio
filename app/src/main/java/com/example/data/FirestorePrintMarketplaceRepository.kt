@@ -7,6 +7,7 @@ import com.example.model.PrintOperatorProfile
 import com.example.model.PrintOperatorStatus
 import com.example.model.PrintOrderRecord
 import com.example.model.PrintOrderStatus
+import com.example.model.PrintSettlementStatus
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.auth
@@ -187,6 +188,61 @@ class FirestorePrintMarketplaceRepository(
             .await()
     }
 
+    suspend fun adminUpdateOperatorCommission(
+        operatorId: String,
+        customPercent: Int?
+    ): Result<Unit> = runCatching {
+        val col = operatorsCol ?: error("Firebase डेटाबेस उपलब्ध नहीं है।")
+        val value = if (customPercent == null || customPercent < 0) {
+            -1
+        } else {
+            PrintCommissionPolicy.clampPercent(customPercent)
+        }
+        col.document(operatorId)
+            .update(
+                mapOf(
+                    "customCommissionPercent" to value,
+                    "updatedAt" to Timestamp.now()
+                )
+            )
+            .await()
+    }
+
+    suspend fun adminSetOperatorStudioPlan(
+        operatorId: String,
+        active: Boolean,
+        seats: Int
+    ): Result<Unit> = runCatching {
+        val col = operatorsCol ?: error("Firebase डेटाबेस उपलब्ध नहीं है।")
+        val safeSeats = com.example.model.OperatorPricingPolicy.clampDevices(seats)
+        col.document(operatorId)
+            .update(
+                mapOf(
+                    "studioPlanActive" to active,
+                    "studioPlanSeats" to safeSeats,
+                    "updatedAt" to Timestamp.now()
+                )
+            )
+            .await()
+    }
+
+    suspend fun adminSetOrderSettlement(
+        orderId: String,
+        status: PrintSettlementStatus
+    ): Result<Unit> = runCatching {
+        val col = ordersCol ?: error("Firebase डेटाबेस उपलब्ध नहीं है।")
+        val settledAt = if (status == PrintSettlementStatus.PAID) System.currentTimeMillis() else 0L
+        col.document(orderId)
+            .update(
+                mapOf(
+                    "settlementStatus" to status.id,
+                    "settledAtMillis" to settledAt,
+                    "updatedAt" to Timestamp.now()
+                )
+            )
+            .await()
+    }
+
     fun observeCustomerOrders(uid: String): Flow<List<PrintOrderRecord>> = flow {
         val col = ordersCol
         if (uid.isBlank() || col == null) {
@@ -332,6 +388,9 @@ class FirestorePrintMarketplaceRepository(
             status = PrintOperatorStatus.fromId(getString("status")),
             completedOrders = (getLong("completedOrders") ?: 0L).toInt(),
             ratingTenths = (getLong("ratingTenths") ?: 50L).toInt(),
+            customCommissionPercent = getLong("customCommissionPercent")?.toInt()?.takeIf { it >= 0 },
+            studioPlanActive = getBoolean("studioPlanActive") ?: false,
+            studioPlanSeats = com.example.model.OperatorPricingPolicy.clampDevices((getLong("studioPlanSeats") ?: 1L).toInt()),
             updatedAtMillis = getTimestamp("updatedAt")?.toDate()?.time ?: 0L
         )
     }.getOrNull()
@@ -351,11 +410,13 @@ class FirestorePrintMarketplaceRepository(
             sizeSpec = getString("sizeSpec").orEmpty(),
             quantity = (getLong("quantity") ?: 1L).toInt(),
             estimatedTotalInr = (getLong("estimatedTotalInr") ?: 0L).toInt(),
-            commissionPercent = (getLong("commissionPercent") ?: 10L).toInt(),
+            commissionPercent = (getLong("commissionPercent") ?: PrintCommissionPolicy.DEFAULT_COMMISSION_PERCENT.toLong()).toInt(),
             commissionAmountInr = (getLong("commissionAmountInr") ?: 0L).toInt(),
             operatorPayoutInr = (getLong("operatorPayoutInr") ?: 0L).toInt(),
             notes = getString("notes").orEmpty(),
             status = PrintOrderStatus.fromId(getString("status")),
+            settlementStatus = PrintSettlementStatus.fromId(getString("settlementStatus")),
+            settledAtMillis = getLong("settledAtMillis") ?: 0L,
             createdAtMillis = getTimestamp("createdAt")?.toDate()?.time ?: 0L,
             updatedAtMillis = getTimestamp("updatedAt")?.toDate()?.time ?: 0L
         )

@@ -1845,14 +1845,14 @@ class ExampleUnitTest {
         assertTrue(flexSpec.pdfTrimWidthPoints() <= 1440.5f)
         assertTrue(flexSpec.slugSummary().contains("10.0×4.0 ft"))
 
-        // 3. Default commission is set to maximum (35%) & bounds clamping works
-        assertEquals(35, com.example.model.PrintCommissionPolicy.DEFAULT_COMMISSION_PERCENT)
-        val maxSplit = com.example.model.PrintCommissionPolicy.calculateOrderSplit(
+        // 3. Default commission is set to 15% (free-to-join operator model) & bounds clamping works
+        assertEquals(15, com.example.model.PrintCommissionPolicy.DEFAULT_COMMISSION_PERCENT)
+        val defaultSplit = com.example.model.PrintCommissionPolicy.calculateOrderSplit(
             grossAmountInr = 1000,
             commissionPercent = com.example.model.PrintCommissionPolicy.DEFAULT_COMMISSION_PERCENT
         )
-        assertEquals(350, maxSplit.commissionAmountInr)
-        assertEquals(650, maxSplit.operatorPayoutInr)
+        assertEquals(150, defaultSplit.commissionAmountInr)
+        assertEquals(850, defaultSplit.operatorPayoutInr)
 
         val split = com.example.model.PrintCommissionPolicy.calculateOrderSplit(grossAmountInr = 2500, commissionPercent = 12)
         assertEquals(2500, split.grossAmountInr)
@@ -1864,6 +1864,49 @@ class ExampleUnitTest {
         assertEquals(com.example.model.PrintCommissionPolicy.MAX_COMMISSION_PERCENT, clampedSplit.commissionPercent)
         assertEquals(350, clampedSplit.commissionAmountInr)
         assertEquals(650, clampedSplit.operatorPayoutInr)
+
+        // 3b. Per-operator custom commission override & payout ledger math
+        val stdOp = com.example.model.PrintOperatorProfile(operatorId = "op_std", customCommissionPercent = null)
+        val vipOp = com.example.model.PrintOperatorProfile(operatorId = "op_vip", customCommissionPercent = 10)
+        assertEquals(15, stdOp.effectiveCommissionPercent(15))
+        assertEquals(10, vipOp.effectiveCommissionPercent(15))
+        val payoutSummary = com.example.model.PrintCommissionPolicy.summarizePayouts(
+            listOf(
+                com.example.model.PrintOrderRecord(
+                    orderId = "o1",
+                    status = com.example.model.PrintOrderStatus.COMPLETED,
+                    settlementStatus = com.example.model.PrintSettlementStatus.PENDING,
+                    estimatedTotalInr = 1000,
+                    commissionPercent = 15,
+                    commissionAmountInr = 150,
+                    operatorPayoutInr = 850
+                ),
+                com.example.model.PrintOrderRecord(
+                    orderId = "o2",
+                    status = com.example.model.PrintOrderStatus.COMPLETED,
+                    settlementStatus = com.example.model.PrintSettlementStatus.PAID,
+                    estimatedTotalInr = 2000,
+                    commissionPercent = 10,
+                    commissionAmountInr = 200,
+                    operatorPayoutInr = 1800
+                ),
+                com.example.model.PrintOrderRecord(
+                    orderId = "o3",
+                    status = com.example.model.PrintOrderStatus.PENDING,
+                    estimatedTotalInr = 500,
+                    commissionPercent = 15,
+                    commissionAmountInr = 75,
+                    operatorPayoutInr = 425
+                )
+            )
+        )
+        assertEquals(3, payoutSummary.totalOrders)
+        assertEquals(2, payoutSummary.completedOrders)
+        assertEquals(3000, payoutSummary.grossCompletedInr)
+        assertEquals(350, payoutSummary.commissionCompletedInr)
+        assertEquals(2650, payoutSummary.netPayoutCompletedInr)
+        assertEquals(850, payoutSummary.pendingSettlementInr)
+        assertEquals(1800, payoutSummary.paidSettlementInr)
 
         // 4. Operator Multi-Device Pricing Slab (1=₹100, 2=₹150, 3=₹200, 4=₹250, 5=₹300)
         assertEquals(100, com.example.model.OperatorPricingPolicy.calculateMonthlyInr(1))
@@ -1877,9 +1920,9 @@ class ExampleUnitTest {
         val cfg = com.example.model.AdminGlobalConfigState()
             .withAppOperatingMode(com.example.model.GlobalAppOperatingMode.NORMAL)
             .withDodoVerifyEndpointUrl("https://verify.example.com/hook")
-            .withPrintCommissionPercent(15)
+            .withPrintCommissionPercent(22)
             .withOperatorPricing(baseMonthlyInr = 120, extraPerDeviceInr = 60)
-        assertEquals(15, cfg.printCommissionPercent())
+        assertEquals(22, cfg.printCommissionPercent())
         assertEquals(120, cfg.operatorBaseMonthlyInr())
         assertEquals(60, cfg.operatorExtraDeviceInr())
         assertEquals("https://verify.example.com/hook", cfg.dodoVerifyEndpointUrl())
@@ -2182,6 +2225,114 @@ class ExampleUnitTest {
         )
         assertTrue(localPayload.startsWith("LOCAL DELIVERY: "))
         assertTrue(localPayload.length <= 220)
+    }
+
+    @Test
+    fun `AdminOperatorStudioFreeToggleAndProPrintMathWorkAccurately`() {
+        // 1. Admin free-for-all operator Studio toggle round-trip inside extraFlagsJson
+        val baseCfg = com.example.model.AdminGlobalConfigState()
+        assertFalse(baseCfg.operatorStudioFreeForAll())
+
+        val freeCfg = baseCfg
+            .withPrintCommissionPercent(18)
+            .withOperatorStudioFreeForAll(true)
+        assertTrue(freeCfg.operatorStudioFreeForAll())
+        assertEquals(18, freeCfg.printCommissionPercent())
+        assertTrue(freeCfg.extraFlagsJson.contains("\"opFree\":\"1\""))
+
+        val paidAgainCfg = freeCfg.withOperatorStudioFreeForAll(false)
+        assertFalse(paidAgainCfg.operatorStudioFreeForAll())
+        assertEquals(18, paidAgainCfg.printCommissionPercent())
+        assertFalse(paidAgainCfg.extraFlagsJson.contains("opFree"))
+
+        // 2. Optimal N-Up Imposition (3.5 x 2 in visiting card on 12 x 18 in press sheet)
+        val imposition = com.example.model.PrintOperatorProMath.calculateImposition(
+            jobWidthInches = 3.5f,
+            jobHeightInches = 2f,
+            sheet = com.example.model.PressSheetSize.SHEET_12X18,
+            gapMm = 2f,
+            bleedMm = 2f,
+            quantity = 100
+        )
+        assertTrue(imposition.copiesPerSheet >= 18)
+        assertEquals(
+            kotlin.math.ceil(100.0 / imposition.copiesPerSheet.toDouble()).toInt(),
+            imposition.totalSheetsNeeded
+        )
+        assertTrue(imposition.wastePercent in 0..99)
+        assertEquals(imposition.columns * imposition.rows, imposition.copiesPerSheet)
+
+        // 3. Commercial Quote / GST / Commission calculator (Art Card 300 GSM + Matte Lamination)
+        val quote = com.example.model.PrintOperatorProMath.calculateQuote(
+            media = com.example.model.PrintMediaPreset.ART_CARD_300,
+            finishing = com.example.model.FinishingOption.MATTE_LAMINATION,
+            areaSqFt = 0.05f,
+            quantity = 100,
+            customRateInr = 5f,
+            wastagePercent = 10,
+            gstPercent = 18,
+            commissionPercent = 15
+        )
+        // base=500, finishing=300, wastage=80 (10% of 800), subtotal=880, gst=158 (18% of 880), total=1038
+        assertEquals(500, quote.baseMaterialInr)
+        assertEquals(300, quote.finishingInr)
+        assertEquals(80, quote.wastageInr)
+        assertEquals(880, quote.subtotalInr)
+        assertEquals(158, quote.gstInr)
+        assertEquals(1038, quote.customerQuoteInr)
+        assertEquals(15, quote.commissionPercent)
+        assertEquals(155, quote.platformFeeInr)
+        assertEquals(883, quote.shopNetInr)
+        assertEquals(10.38f, quote.perPieceQuoteInr, 0.01f)
+
+        // 4. Preflight audit checks (passing vs warning)
+        val passingDraft = PosterDraft(
+            templateId = "t_pass",
+            category = TemplateCategory.FESTIVALS,
+            badge = "ऑफ़र",
+            title = "शुभ दीपावली ऑफ़र",
+            message = "सभी उत्पादों पर विशेष छूट",
+            ownerOrShopName = "श्री गणेश प्रिंटर्स",
+            phone = "9876543210",
+            addressOrTagline = "मुख्य बाज़ार, जयपुर",
+            aspectRatio = PosterAspectRatio.SQUARE
+        )
+        val goodSpec = com.example.model.PrintJobSpec(
+            widthInches = 12f,
+            heightInches = 12f,
+            dpiPreset = com.example.model.PrintDpiPreset.PRINT_300,
+            bleedMm = 3f,
+            includeCropMarks = true
+        )
+        val passAudit = com.example.model.PrintOperatorProMath.runPreflightAudit(passingDraft, goodSpec)
+        assertEquals(100, passAudit.scorePercent)
+        assertEquals(5, passAudit.checks.size)
+        assertEquals(3600, passAudit.targetWidthPx)
+        assertEquals(3600, passAudit.targetHeightPx)
+        assertEquals(1f, passAudit.areaSqFt, 0.01f)
+
+        val weakDraft = PosterDraft(
+            templateId = "t_weak",
+            category = TemplateCategory.FESTIVALS,
+            badge = "",
+            title = "",
+            message = "",
+            ownerOrShopName = "",
+            phone = "",
+            addressOrTagline = "",
+            qrContent = "",
+            aspectRatio = PosterAspectRatio.SQUARE
+        )
+        val weakSpec = com.example.model.PrintJobSpec(
+            widthInches = 12f,
+            heightInches = 24f,
+            dpiPreset = com.example.model.PrintDpiPreset.DRAFT_150,
+            bleedMm = 0f,
+            includeCropMarks = false
+        )
+        val weakAudit = com.example.model.PrintOperatorProMath.runPreflightAudit(weakDraft, weakSpec)
+        assertEquals(0, weakAudit.scorePercent)
+        assertTrue(weakAudit.checks.none { it.passed })
     }
 }
 

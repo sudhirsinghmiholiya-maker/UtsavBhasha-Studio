@@ -2229,21 +2229,90 @@ class ExampleUnitTest {
 
     @Test
     fun `AdminOperatorStudioFreeToggleAndProPrintMathWorkAccurately`() {
-        // 1. Admin free-for-all operator Studio toggle round-trip inside extraFlagsJson
+        // 1. Admin independent Customer & Printer FREE/PAID controls inside extraFlagsJson
         val baseCfg = com.example.model.AdminGlobalConfigState()
-        assertFalse(baseCfg.operatorStudioFreeForAll())
+        assertFalse(baseCfg.effectiveCustomerFreeForAll())
+        assertFalse(baseCfg.effectiveOperatorFreeForAll())
+        assertEquals(com.example.model.AudienceFreeMode.BOTH_PAID, baseCfg.resolvedAudienceFreeMode())
 
-        val freeCfg = baseCfg
+        val customerOnlyCfg = baseCfg
             .withPrintCommissionPercent(18)
-            .withOperatorStudioFreeForAll(true)
-        assertTrue(freeCfg.operatorStudioFreeForAll())
-        assertEquals(18, freeCfg.printCommissionPercent())
-        assertTrue(freeCfg.extraFlagsJson.contains("\"opFree\":\"1\""))
+            .withAudienceFreeMode(com.example.model.AudienceFreeMode.CUSTOMER_ONLY_FREE)
+        assertTrue(customerOnlyCfg.effectiveCustomerFreeForAll())
+        assertFalse(customerOnlyCfg.effectiveOperatorFreeForAll())
+        assertEquals(com.example.model.AudienceFreeMode.CUSTOMER_ONLY_FREE, customerOnlyCfg.resolvedAudienceFreeMode())
+        assertEquals(com.example.model.GlobalAppOperatingMode.NORMAL, customerOnlyCfg.resolvedAppOperatingMode())
+        assertEquals(18, customerOnlyCfg.printCommissionPercent())
 
-        val paidAgainCfg = freeCfg.withOperatorStudioFreeForAll(false)
-        assertFalse(paidAgainCfg.operatorStudioFreeForAll())
+        val printerOnlyCfg = customerOnlyCfg
+            .withAudienceFreeMode(com.example.model.AudienceFreeMode.OPERATOR_ONLY_FREE)
+        assertFalse(printerOnlyCfg.effectiveCustomerFreeForAll())
+        assertTrue(printerOnlyCfg.effectiveOperatorFreeForAll())
+        assertEquals(com.example.model.AudienceFreeMode.OPERATOR_ONLY_FREE, printerOnlyCfg.resolvedAudienceFreeMode())
+        assertEquals(com.example.model.GlobalAppOperatingMode.NORMAL, printerOnlyCfg.resolvedAppOperatingMode())
+        assertTrue(printerOnlyCfg.extraFlagsJson.contains("\"opFree\":\"1\""))
+
+        val bothFreeCfg = printerOnlyCfg.withCustomerFreeForAll(true)
+        assertTrue(bothFreeCfg.effectiveCustomerFreeForAll())
+        assertTrue(bothFreeCfg.effectiveOperatorFreeForAll())
+        assertEquals(com.example.model.AudienceFreeMode.BOTH_FREE, bothFreeCfg.resolvedAudienceFreeMode())
+        assertEquals(com.example.model.GlobalAppOperatingMode.PROMO_FREE_ALL, bothFreeCfg.resolvedAppOperatingMode())
+
+        val paidAgainCfg = bothFreeCfg.withAudienceFreeMode(com.example.model.AudienceFreeMode.BOTH_PAID)
+        assertFalse(paidAgainCfg.effectiveCustomerFreeForAll())
+        assertFalse(paidAgainCfg.effectiveOperatorFreeForAll())
+        assertEquals(com.example.model.AudienceFreeMode.BOTH_PAID, paidAgainCfg.resolvedAudienceFreeMode())
         assertEquals(18, paidAgainCfg.printCommissionPercent())
         assertFalse(paidAgainCfg.extraFlagsJson.contains("opFree"))
+        assertFalse(paidAgainCfg.extraFlagsJson.contains("custFree"))
+
+        // Legacy PROMO_FREE_ALL docs resolve as BOTH_FREE; Maintenance preserves independent role toggle
+        val legacyPromo = baseCfg.copy(extraFlagsJson = """{"appMode":"free_all"}""")
+        assertEquals(com.example.model.AudienceFreeMode.BOTH_FREE, legacyPromo.resolvedAudienceFreeMode())
+        val maintPlusPrinterFree = baseCfg
+            .withAppOperatingMode(com.example.model.GlobalAppOperatingMode.MAINTENANCE)
+            .withAudienceFreeMode(com.example.model.AudienceFreeMode.OPERATOR_ONLY_FREE)
+        assertEquals(com.example.model.GlobalAppOperatingMode.MAINTENANCE, maintPlusPrinterFree.resolvedAppOperatingMode())
+        assertEquals(com.example.model.AudienceFreeMode.OPERATOR_ONLY_FREE, maintPlusPrinterFree.resolvedAudienceFreeMode())
+
+        // 1b. Live Rollout Audience Mode (Customer Only / Printer Only / Both Live)
+        assertEquals(com.example.model.AppRolloutAudienceMode.BOTH_LIVE, baseCfg.resolvedAppRolloutMode())
+        val custOnlyLive = baseCfg.withAppRolloutMode(com.example.model.AppRolloutAudienceMode.CUSTOMER_ONLY)
+        assertEquals(com.example.model.AppRolloutAudienceMode.CUSTOMER_ONLY, custOnlyLive.resolvedAppRolloutMode())
+        assertTrue(custOnlyLive.resolvedAppRolloutMode().allowCustomerPublic)
+        assertFalse(custOnlyLive.resolvedAppRolloutMode().allowPrinterPublic)
+        val opOnlyLive = custOnlyLive.withAppRolloutMode(com.example.model.AppRolloutAudienceMode.PRINTER_ONLY)
+        assertFalse(opOnlyLive.resolvedAppRolloutMode().allowCustomerPublic)
+        assertTrue(opOnlyLive.resolvedAppRolloutMode().allowPrinterPublic)
+        val backBothLive = opOnlyLive.withAppRolloutMode(com.example.model.AppRolloutAudienceMode.BOTH_LIVE)
+        assertFalse(backBothLive.extraFlagsJson.contains("liveM"))
+
+        // 1c. Per-Plan Feature Matrix preserves all existing decided defaults & round-trips compactly
+        val defaultMatrix = baseCfg.parsedPlanFeatureMatrix()
+        assertTrue(defaultMatrix.isDefault())
+        assertEquals("", defaultMatrix.encodeCompact())
+        assertEquals(0, defaultMatrix.enabledCount(SubscriptionPlanTier.FREE))
+        assertEquals(8, defaultMatrix.enabledCount(SubscriptionPlanTier.TRIAL_297))
+        assertEquals(2, defaultMatrix.enabledCount(SubscriptionPlanTier.STARTER))
+        assertTrue(defaultMatrix.isFeatureEnabled(SubscriptionPlanTier.STARTER, com.example.model.PlanFeatureFlag.WATERMARK_FREE))
+        assertTrue(defaultMatrix.isFeatureEnabled(SubscriptionPlanTier.STARTER, com.example.model.PlanFeatureFlag.AI_UNLIMITED))
+        assertFalse(defaultMatrix.isFeatureEnabled(SubscriptionPlanTier.STARTER, com.example.model.PlanFeatureFlag.AD_FREE))
+        assertEquals(5, defaultMatrix.enabledCount(SubscriptionPlanTier.STANDARD))
+        assertFalse(defaultMatrix.isFeatureEnabled(SubscriptionPlanTier.STANDARD, com.example.model.PlanFeatureFlag.BULK_CREATE))
+        assertEquals(8, defaultMatrix.enabledCount(SubscriptionPlanTier.PRO_BUNDLE))
+
+        val customMatrix = defaultMatrix
+            .withFeatureEnabled(SubscriptionPlanTier.STARTER, com.example.model.PlanFeatureFlag.BULK_CREATE, true)
+            .withFeatureEnabled(SubscriptionPlanTier.FREE, com.example.model.PlanFeatureFlag.AD_FREE, true)
+            .withFeatureEnabled(SubscriptionPlanTier.PRO_BUNDLE, com.example.model.PlanFeatureFlag.PRINT_STUDIO, false)
+        val cfgWithMatrix = custOnlyLive.withPlanFeatureMatrix(customMatrix)
+        assertTrue(cfgWithMatrix.extraFlagsJson.length < 120)
+        val decodedMatrix = cfgWithMatrix.parsedPlanFeatureMatrix()
+        assertTrue(decodedMatrix.isFeatureEnabled(SubscriptionPlanTier.STARTER, com.example.model.PlanFeatureFlag.BULK_CREATE))
+        assertTrue(decodedMatrix.isFeatureEnabled(SubscriptionPlanTier.FREE, com.example.model.PlanFeatureFlag.AD_FREE))
+        assertFalse(decodedMatrix.isFeatureEnabled(SubscriptionPlanTier.PRO_BUNDLE, com.example.model.PlanFeatureFlag.PRINT_STUDIO))
+        assertEquals(com.example.model.AppRolloutAudienceMode.CUSTOMER_ONLY, cfgWithMatrix.resolvedAppRolloutMode())
+        assertFalse(cfgWithMatrix.withPlanFeatureMatrix(com.example.model.PlanFeatureMatrix.DEFAULT).extraFlagsJson.contains("pfm"))
 
         // 2. Optimal N-Up Imposition (3.5 x 2 in visiting card on 12 x 18 in press sheet)
         val imposition = com.example.model.PrintOperatorProMath.calculateImposition(

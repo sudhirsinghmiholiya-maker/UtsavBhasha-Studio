@@ -51,6 +51,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.FirestorePrintMarketplaceRepository
 import com.example.model.AdminGlobalConfigState
+import com.example.model.AppRolloutAudienceMode
+import com.example.model.AudienceFreeMode
 import com.example.model.OperatorPricingPolicy
 import com.example.model.PrintCommissionPolicy
 import com.example.model.PrintLocationMatcher
@@ -85,8 +87,11 @@ fun AdminMarketplacePanel(
     var draftOpDodoIds by remember(globalConfig.extraFlagsJson) {
         mutableStateOf(globalConfig.operatorDodoProductIds())
     }
-    var draftStudioFreeForAll by remember(globalConfig.extraFlagsJson) {
-        mutableStateOf(globalConfig.operatorStudioFreeForAll())
+    var draftAudienceMode by remember(globalConfig.extraFlagsJson, globalConfig.maintenanceBannerEnabled) {
+        mutableStateOf(globalConfig.resolvedAudienceFreeMode())
+    }
+    var draftRolloutMode by remember(globalConfig.extraFlagsJson) {
+        mutableStateOf(globalConfig.resolvedAppRolloutMode())
     }
     var adminFeedback by remember { mutableStateOf<String?>(null) }
 
@@ -101,70 +106,40 @@ fun AdminMarketplacePanel(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 0. Instant Admin Toggle: Make 5x Pro Print Studio FREE for ALL Print Operators
-        Card(
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = if (draftStudioFreeForAll) Color(0xFFECFDF5) else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
-            ),
-            border = BorderStroke(
-                width = 1.5.dp,
-                color = if (draftStudioFreeForAll) Color(0xFF10B981) else MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("admin_operator_studio_free_card")
-        ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.LockOpen,
-                        contentDescription = null,
-                        tint = if (draftStudioFreeForAll) Color(0xFF15803D) else MaterialTheme.colorScheme.secondary
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "सभी प्रिंटर्स के लिए Studio FREE मोड",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = if (draftStudioFreeForAll) Color(0xFF065F46) else MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = if (draftStudioFreeForAll) {
-                                "चालू है ✓ — सभी प्रिंट ऑपरेटर 5× Pro स्टूडियो व AI टूल्स फ्री में चला सकेंगे"
-                            } else {
-                                "बंद है — अभी प्रिंटर्स के लिए ऑर्डर लेना फ्री है, लेकिन स्टूडियो के लिए पेड प्लान लगेगा"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (draftStudioFreeForAll) Color(0xFF047857) else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = draftStudioFreeForAll,
-                        onCheckedChange = { enabled ->
-                            draftStudioFreeForAll = enabled
-                            onSaveGlobalConfig(
-                                globalConfig
-                                    .withOperatorStudioFreeForAll(enabled)
-                                    .withPrintCommissionPercent(draftCommission)
-                                    .withOperatorPricing(draftOpBase, draftOpExtra)
-                                    .withOperatorDodoProductIds(draftOpDodoIds)
-                            )
-                            adminFeedback = if (enabled) {
-                                "5× Pro Studio अब सभी प्रिंटर्स के लिए LIVE FREE हो गया ✓"
-                            } else {
-                                "5× Pro Studio अब वापस पेड प्लान पर लॉक कर दिया गया।"
-                            }
-                        },
-                        modifier = Modifier.testTag("admin_operator_studio_free_toggle")
-                    )
-                }
+        // 0a. Live Rollout Control (Customer Only LIVE vs Both LIVE vs Printer Only LIVE)
+        AdminLiveRolloutCard(
+            currentMode = draftRolloutMode,
+            onSelectMode = { nextRollout ->
+                draftRolloutMode = nextRollout
+                onSaveGlobalConfig(
+                    globalConfig
+                        .withAppRolloutMode(nextRollout)
+                        .withAudienceFreeMode(draftAudienceMode)
+                        .withPrintCommissionPercent(draftCommission)
+                        .withOperatorPricing(draftOpBase, draftOpExtra)
+                        .withOperatorDodoProductIds(draftOpDodoIds)
+                )
+                adminFeedback = "रोलआउट अपडेट हुआ: ${nextRollout.shortLabel} ✓"
             }
-        }
+        )
+
+        // 0b. Optional Promo FREE/PAID switches for Customers & Print Operators
+        AdminAudienceModeControlCard(
+            currentMode = draftAudienceMode,
+            isMaintenanceActive = globalConfig.maintenanceBannerEnabled,
+            onSelectMode = { nextMode ->
+                draftAudienceMode = nextMode
+                onSaveGlobalConfig(
+                    globalConfig
+                        .withAppRolloutMode(draftRolloutMode)
+                        .withAudienceFreeMode(nextMode)
+                        .withPrintCommissionPercent(draftCommission)
+                        .withOperatorPricing(draftOpBase, draftOpExtra)
+                        .withOperatorDodoProductIds(draftOpDodoIds)
+                )
+                adminFeedback = "मोड अपडेट हुआ: ${nextMode.shortLabel} ✓"
+            }
+        )
 
         // 1. Live Global Commission & Operator Studio Multi-Device Pricing Control
         Card(
@@ -250,7 +225,8 @@ fun AdminMarketplacePanel(
                     onClick = {
                         onSaveGlobalConfig(
                             globalConfig
-                                .withOperatorStudioFreeForAll(draftStudioFreeForAll)
+                                .withAppRolloutMode(draftRolloutMode)
+                                .withAudienceFreeMode(draftAudienceMode)
                                 .withPrintCommissionPercent(draftCommission)
                                 .withOperatorPricing(draftOpBase, draftOpExtra)
                                 .withOperatorDodoProductIds(draftOpDodoIds)

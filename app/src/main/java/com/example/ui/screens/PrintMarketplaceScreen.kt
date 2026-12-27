@@ -105,6 +105,7 @@ fun PrintMarketplaceScreen(
     currentRole: com.example.model.UserAccountRole = com.example.model.UserAccountRole.CUSTOMER,
     currentDeviceSeats: Int = 1,
     operatorStudioFreeForAll: Boolean = false,
+    showOperatorTab: Boolean = true,
     onRoleAndSeatsSaved: (com.example.model.UserAccountRole, Int) -> Unit = { _, _ -> },
     onSignInClick: () -> Unit,
     onShowMessage: (String) -> Unit,
@@ -125,8 +126,10 @@ fun PrintMarketplaceScreen(
     val myCustomerOrders by repo.observeCustomerOrders(currentUid).collectAsState(initial = emptyList())
     val myOperatorOrders by repo.observeOperatorOrders(currentUid).collectAsState(initial = emptyList())
 
-    var selectedTab by remember(currentRole) {
-        mutableIntStateOf(if (currentRole == com.example.model.UserAccountRole.PRINT_OPERATOR) 2 else 0)
+    var selectedTab by remember(currentRole, showOperatorTab) {
+        mutableIntStateOf(
+            if (showOperatorTab && currentRole == com.example.model.UserAccountRole.PRINT_OPERATOR) 2 else 0
+        )
     }
     var selectedCategory by remember { mutableStateOf<PrintPartnerCategory?>(null) }
     var cityQuery by remember { mutableStateOf("") }
@@ -245,13 +248,15 @@ fun PrintMarketplaceScreen(
                 icon = { Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = null) },
                 modifier = Modifier.testTag("print_hub_tab_orders")
             )
-            Tab(
-                selected = selectedTab == 2,
-                onClick = { selectedTab = 2 },
-                text = { Text("ऑपरेटर", maxLines = 1) },
-                icon = { Icon(Icons.Default.AddBusiness, contentDescription = null) },
-                modifier = Modifier.testTag("print_hub_tab_operator")
-            )
+            if (showOperatorTab) {
+                Tab(
+                    selected = selectedTab == 2,
+                    onClick = { selectedTab = 2 },
+                    text = { Text("ऑपरेटर", maxLines = 1) },
+                    icon = { Icon(Icons.Default.AddBusiness, contentDescription = null) },
+                    modifier = Modifier.testTag("print_hub_tab_operator")
+                )
+            }
         }
 
         when (selectedTab) {

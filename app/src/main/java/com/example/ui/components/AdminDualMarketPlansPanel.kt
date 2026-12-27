@@ -57,9 +57,12 @@ import androidx.compose.ui.unit.dp
 import com.example.model.ActiveSubscriptionState
 import com.example.model.AdminGlobalConfigState
 import com.example.model.AdminPricingOverrides
+import com.example.model.AppRolloutAudienceMode
+import com.example.model.AudienceFreeMode
 import com.example.model.BillingCycle
 import com.example.model.GlobalAppOperatingMode
 import com.example.model.GlobalMarketMode
+import com.example.model.PlanFeatureMatrix
 import com.example.model.PricingRegion
 import com.example.model.SubscriptionCatalog
 import com.example.model.SubscriptionPlanTier
@@ -89,6 +92,15 @@ fun AdminDualMarketPlansPanel(
     var selectedAppMode by remember(globalConfig.extraFlagsJson, globalConfig.maintenanceBannerEnabled) {
         mutableStateOf(globalConfig.resolvedAppOperatingMode())
     }
+    var selectedAudienceMode by remember(globalConfig.extraFlagsJson, globalConfig.maintenanceBannerEnabled) {
+        mutableStateOf(globalConfig.resolvedAudienceFreeMode())
+    }
+    var selectedRolloutMode by remember(globalConfig.extraFlagsJson) {
+        mutableStateOf(globalConfig.resolvedAppRolloutMode())
+    }
+    val savedFeatureMatrix = remember(globalConfig.extraFlagsJson) {
+        globalConfig.parsedPlanFeatureMatrix()
+    }
     var inrDodoId by remember(globalConfig.merchantUpiId) { mutableStateOf(globalConfig.merchantUpiId) }
     var usdDodoId by remember(globalConfig.dodoUsdPaymentId) { mutableStateOf(globalConfig.dodoUsdPaymentId) }
     var inrCycleDodoIds by remember(globalConfig.extraFlagsJson) {
@@ -117,6 +129,9 @@ fun AdminDualMarketPlansPanel(
             .withDodoUsdCycleIds(usdCycleDodoIds)
             .withDodoVerifyEndpointUrl(trimmedVerifyUrl)
             .withAppOperatingMode(selectedAppMode)
+            .withAudienceFreeMode(selectedAudienceMode)
+            .withAppRolloutMode(selectedRolloutMode)
+            .withPlanFeatureMatrix(savedFeatureMatrix)
         when {
             encoded.length > 2000 ->
                 validationMessage = "प्राइसिंग कॉन्फ़िगरेशन बहुत बड़ा है। कृपया कुछ बदलाव रीसेट करें।"
@@ -135,6 +150,57 @@ fun AdminDualMarketPlansPanel(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // 00. Live Rollout Control (Customer Only LIVE vs Both LIVE vs Printer Only LIVE)
+        AdminLiveRolloutCard(
+            currentMode = selectedRolloutMode,
+            onSelectMode = { nextRollout ->
+                selectedRolloutMode = nextRollout
+                val nextCfg = globalConfig
+                    .copy(
+                        marketMode = selectedMarketMode.id,
+                        merchantUpiId = inrDodoId.trim(),
+                        dodoUsdPaymentId = usdDodoId.trim(),
+                        planPricingJson = draftOverrides.encodeCompact()
+                    )
+                    .withDodoInrCycleIds(inrCycleDodoIds)
+                    .withDodoUsdCycleIds(usdCycleDodoIds)
+                    .withDodoVerifyEndpointUrl(verifyEndpointUrl.trim())
+                    .withAppOperatingMode(selectedAppMode)
+                    .withAudienceFreeMode(selectedAudienceMode)
+                    .withAppRolloutMode(nextRollout)
+                if (nextCfg.extraFlagsJson.length < 1980) {
+                    onSaveGlobalConfig(nextCfg)
+                }
+            }
+        )
+
+        // 01. Per-Plan Feature Matrix (Admin picks which feature belongs in which plan; defaults match decided setup)
+        AdminPlanFeatureMatrixCard(
+            savedMatrix = savedFeatureMatrix,
+            isSaving = isSaving,
+            onSaveMatrix = { nextMatrix ->
+                val nextCfg = globalConfig
+                    .copy(
+                        marketMode = selectedMarketMode.id,
+                        merchantUpiId = inrDodoId.trim(),
+                        dodoUsdPaymentId = usdDodoId.trim(),
+                        planPricingJson = draftOverrides.encodeCompact()
+                    )
+                    .withDodoInrCycleIds(inrCycleDodoIds)
+                    .withDodoUsdCycleIds(usdCycleDodoIds)
+                    .withDodoVerifyEndpointUrl(verifyEndpointUrl.trim())
+                    .withAppOperatingMode(selectedAppMode)
+                    .withAudienceFreeMode(selectedAudienceMode)
+                    .withAppRolloutMode(selectedRolloutMode)
+                    .withPlanFeatureMatrix(nextMatrix)
+                if (nextCfg.extraFlagsJson.length < 1980) {
+                    onSaveGlobalConfig(nextCfg)
+                } else {
+                    validationMessage = "कॉन्फ़िगरेशन सीमा (2000 अक्षर) भर गई है — कृपया कुछ अनावश्यक Dodo IDs छोटी करें।"
+                }
+            }
+        )
+
         // 0. Global Server Market Mode (Applies to ALL users once saved — no rule edits ever needed)
         Card(
             shape = RoundedCornerShape(18.dp),
@@ -207,8 +273,38 @@ fun AdminDualMarketPlansPanel(
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
 
+                AdminAudienceModeControlCard(
+                    currentMode = selectedAudienceMode,
+                    isMaintenanceActive = selectedAppMode == GlobalAppOperatingMode.MAINTENANCE,
+                    onSelectMode = { nextMode ->
+                        selectedAudienceMode = nextMode
+                        if (selectedAppMode != GlobalAppOperatingMode.MAINTENANCE) {
+                            selectedAppMode = if (nextMode == AudienceFreeMode.BOTH_FREE) {
+                                GlobalAppOperatingMode.PROMO_FREE_ALL
+                            } else {
+                                GlobalAppOperatingMode.NORMAL
+                            }
+                        }
+                        val nextCfg = globalConfig
+                            .copy(
+                                marketMode = selectedMarketMode.id,
+                                merchantUpiId = inrDodoId.trim(),
+                                dodoUsdPaymentId = usdDodoId.trim(),
+                                planPricingJson = draftOverrides.encodeCompact()
+                            )
+                            .withDodoInrCycleIds(inrCycleDodoIds)
+                            .withDodoUsdCycleIds(usdCycleDodoIds)
+                            .withDodoVerifyEndpointUrl(verifyEndpointUrl.trim())
+                            .withAppOperatingMode(selectedAppMode)
+                            .withAudienceFreeMode(nextMode)
+                        if (nextCfg.extraFlagsJson.length < 1980) {
+                            onSaveGlobalConfig(nextCfg)
+                        }
+                    }
+                )
+
                 Text(
-                    text = "Global App Operating Mode (सभी यूज़र्स के लिए):",
+                    text = "Global App Operating Mode (Maintenance / Promo):",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold
                 )
@@ -219,7 +315,18 @@ fun AdminDualMarketPlansPanel(
                     GlobalAppOperatingMode.entries.forEach { appMode ->
                         FilterChip(
                             selected = selectedAppMode == appMode,
-                            onClick = { selectedAppMode = appMode },
+                            onClick = {
+                                selectedAppMode = appMode
+                                when (appMode) {
+                                    GlobalAppOperatingMode.PROMO_FREE_ALL -> selectedAudienceMode = AudienceFreeMode.BOTH_FREE
+                                    GlobalAppOperatingMode.NORMAL -> {
+                                        if (selectedAudienceMode == AudienceFreeMode.BOTH_FREE) {
+                                            selectedAudienceMode = AudienceFreeMode.BOTH_PAID
+                                        }
+                                    }
+                                    GlobalAppOperatingMode.MAINTENANCE -> Unit
+                                }
+                            },
                             label = { Text(appMode.shortLabel) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = if (appMode == GlobalAppOperatingMode.PROMO_FREE_ALL) {
@@ -241,7 +348,8 @@ fun AdminDualMarketPlansPanel(
 
                 val hasPendingGlobalChange =
                     selectedMarketMode != globalConfig.resolvedMarketMode() ||
-                        selectedAppMode != globalConfig.resolvedAppOperatingMode()
+                        selectedAppMode != globalConfig.resolvedAppOperatingMode() ||
+                        selectedAudienceMode != globalConfig.resolvedAudienceFreeMode()
 
                 Button(
                     onClick = saveCurrentDualMarketConfig,

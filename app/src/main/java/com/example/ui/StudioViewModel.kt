@@ -386,9 +386,13 @@ class StudioViewModel @JvmOverloads constructor(
                 }
                 .collect { cloudProfiles ->
                     if (cloudProfiles.isNotEmpty() && _uiState.value.savedBrandProfiles.isEmpty()) {
-                        val maxProfiles = _uiState.value.preferences.activeSubscription
-                            .maxBrandProfilesAllowed()
-                            .coerceIn(1, 4)
+                        val sub = _uiState.value.preferences.activeSubscription
+                        val matrixMulti = _uiState.value.globalAppConfig.parsedPlanFeatureMatrix()
+                            .isFeatureEnabled(
+                                if (sub.isProAccessActive()) sub.activeTier else SubscriptionPlanTier.FREE,
+                                com.example.model.PlanFeatureFlag.MULTI_BRAND
+                            )
+                        val maxProfiles = if (matrixMulti) 4 else 1
                         cloudProfiles.take(maxProfiles).reversed().forEach { profile ->
                             prefsRepo.saveBrandKit(profile, maxProfiles = maxProfiles)
                         }
@@ -729,7 +733,17 @@ class StudioViewModel @JvmOverloads constructor(
 
     fun saveCurrentDraft() {
         val state = _uiState.value
-        val maxDrafts = state.preferences.activeSubscription.maxSavedDraftsAllowed()
+        val sub = state.preferences.activeSubscription
+        val matrixMulti = state.globalAppConfig.parsedPlanFeatureMatrix()
+            .isFeatureEnabled(
+                if (sub.isProAccessActive()) sub.activeTier else SubscriptionPlanTier.FREE,
+                com.example.model.PlanFeatureFlag.MULTI_BRAND
+            )
+        val maxDrafts = when {
+            matrixMulti -> Int.MAX_VALUE
+            sub.activeTier == SubscriptionPlanTier.STARTER && sub.isProAccessActive() -> 10
+            else -> 3
+        }
         if (state.activeSavedDraftId == null && state.savedDrafts.size >= maxDrafts) {
             _uiState.update {
                 it.copy(
@@ -1296,7 +1310,14 @@ class StudioViewModel @JvmOverloads constructor(
     }
 
     fun saveBrandKit(profile: BrandKitProfile, applyNow: Boolean = false) {
-        val maxProfiles = _uiState.value.preferences.activeSubscription.maxBrandProfilesAllowed()
+        val curState = _uiState.value
+        val sub = curState.preferences.activeSubscription
+        val matrixMulti = curState.globalAppConfig.parsedPlanFeatureMatrix()
+            .isFeatureEnabled(
+                if (sub.isProAccessActive()) sub.activeTier else SubscriptionPlanTier.FREE,
+                com.example.model.PlanFeatureFlag.MULTI_BRAND
+            )
+        val maxProfiles = if (matrixMulti) 4 else 1
         viewModelScope.launch {
             prefsRepo.saveBrandKit(profile, maxProfiles = maxProfiles)
             val syncRes = firestoreSyncRepo?.upsertBrandProfile(profile)
@@ -1383,7 +1404,13 @@ class StudioViewModel @JvmOverloads constructor(
 
     fun switchBrandProfile(profile: BrandKitProfile) {
         val currentState = _uiState.value
-        val maxProfiles = currentState.preferences.activeSubscription.maxBrandProfilesAllowed()
+        val sub = currentState.preferences.activeSubscription
+        val matrixMulti = currentState.globalAppConfig.parsedPlanFeatureMatrix()
+            .isFeatureEnabled(
+                if (sub.isProAccessActive()) sub.activeTier else SubscriptionPlanTier.FREE,
+                com.example.model.PlanFeatureFlag.MULTI_BRAND
+            )
+        val maxProfiles = if (matrixMulti) 4 else 1
         val isPrimary = currentState.savedBrandProfiles.firstOrNull()?.brandName
             ?.equals(profile.brandName, ignoreCase = true) == true
         if (maxProfiles <= 1 && !isPrimary) {
@@ -1718,9 +1745,14 @@ class StudioViewModel @JvmOverloads constructor(
                     phone = mergedPhone,
                     addressOrTagline = mergedAddress
                 )
+                val matrixMulti = _uiState.value.globalAppConfig.parsedPlanFeatureMatrix()
+                    .isFeatureEnabled(
+                        if (prefs.activeSubscription.isProAccessActive()) prefs.activeSubscription.activeTier else SubscriptionPlanTier.FREE,
+                        com.example.model.PlanFeatureFlag.MULTI_BRAND
+                    )
                 prefsRepo.saveBrandKit(
                     starterKit,
-                    maxProfiles = prefs.activeSubscription.maxBrandProfilesAllowed()
+                    maxProfiles = if (matrixMulti) 4 else 1
                 )
                 firestoreSyncRepo?.upsertBrandProfile(starterKit)
             }

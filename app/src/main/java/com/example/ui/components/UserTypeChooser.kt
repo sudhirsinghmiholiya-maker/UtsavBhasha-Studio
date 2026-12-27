@@ -49,6 +49,8 @@ fun UserTypeSelectionCards(
     selectedRole: UserAccountRole?,
     onSelectRole: (UserAccountRole) -> Unit,
     isForAuthStep: Boolean = false,
+    showCustomerOption: Boolean = true,
+    showOperatorOption: Boolean = true,
     customerTestTag: String = "role_chooser_customer_card",
     operatorTestTag: String = "role_chooser_operator_card",
     modifier: Modifier = Modifier
@@ -57,37 +59,41 @@ fun UserTypeSelectionCards(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        UserTypeChoiceCard(
-            icon = Icons.Default.Person,
-            title = "ग्राहक / यूज़र (Customer)",
-            subtitle = if (isForAuthStep) {
-                "पोस्टर, वीडियो रील व कार्ड बनाएँ और नज़दीकी प्रिंटर से छपवाएँ"
-            } else {
-                "पोस्टर व रील बनाएँ, पिनकोड से नज़दीकी प्रिंटर खोजें व ऑर्डर दें"
-            },
-            actionHint = if (isForAuthStep) "ग्राहक के रूप में लॉगिन / रजिस्टर →" else "ग्राहक के रूप में चुनें",
-            accentColor = BrandMaroon,
-            accentBg = BrandMaroon.copy(alpha = 0.08f),
-            isSelected = selectedRole == UserAccountRole.CUSTOMER,
-            testTag = customerTestTag,
-            onClick = { onSelectRole(UserAccountRole.CUSTOMER) }
-        )
+        if (showCustomerOption) {
+            UserTypeChoiceCard(
+                icon = Icons.Default.Person,
+                title = "ग्राहक / यूज़र (Customer)",
+                subtitle = if (isForAuthStep) {
+                    "पोस्टर, वीडियो रील व कार्ड बनाएँ और नज़दीकी प्रिंटर से छपवाएँ"
+                } else {
+                    "पोस्टर व रील बनाएँ, पिनकोड से नज़दीकी प्रिंटर खोजें व ऑर्डर दें"
+                },
+                actionHint = if (isForAuthStep) "ग्राहक के रूप में लॉगिन / रजिस्टर →" else "ग्राहक के रूप में चुनें",
+                accentColor = BrandMaroon,
+                accentBg = BrandMaroon.copy(alpha = 0.08f),
+                isSelected = selectedRole == UserAccountRole.CUSTOMER,
+                testTag = customerTestTag,
+                onClick = { onSelectRole(UserAccountRole.CUSTOMER) }
+            )
+        }
 
-        UserTypeChoiceCard(
-            icon = Icons.Default.Print,
-            title = "प्रिंट ऑपरेटर / पार्टनर (Print Operator)",
-            subtitle = if (isForAuthStep) {
-                "ऑर्डर लेना 100% फ्री (15% कमीशन)। बैनर स्टूडियो व AI टूल्स के लिए पेड प्लान"
-            } else {
-                "फ्री में शॉप जोड़कर ऑर्डर पाएँ (15% कमीशन) • स्टूडियो के लिए पेड प्लान"
-            },
-            actionHint = if (isForAuthStep) "ऑपरेटर / पार्टनर लॉगिन / रजिस्टर →" else "प्रिंट ऑपरेटर के रूप में चुनें",
-            accentColor = BrandGoldAccent,
-            accentBg = BrandGoldBg.copy(alpha = 0.65f),
-            isSelected = selectedRole == UserAccountRole.PRINT_OPERATOR,
-            testTag = operatorTestTag,
-            onClick = { onSelectRole(UserAccountRole.PRINT_OPERATOR) }
-        )
+        if (showOperatorOption) {
+            UserTypeChoiceCard(
+                icon = Icons.Default.Print,
+                title = "प्रिंट ऑपरेटर / पार्टनर (Print Operator)",
+                subtitle = if (isForAuthStep) {
+                    "ऑर्डर लेना 100% फ्री (15% कमीशन)। बैनर स्टूडियो व AI टूल्स के लिए पेड प्लान"
+                } else {
+                    "फ्री में शॉप जोड़कर ऑर्डर पाएँ (15% कमीशन) • स्टूडियो के लिए पेड प्लान"
+                },
+                actionHint = if (isForAuthStep) "ऑपरेटर / पार्टनर लॉगिन / रजिस्टर →" else "प्रिंट ऑपरेटर के रूप में चुनें",
+                accentColor = BrandGoldAccent,
+                accentBg = BrandGoldBg.copy(alpha = 0.65f),
+                isSelected = selectedRole == UserAccountRole.PRINT_OPERATOR,
+                testTag = operatorTestTag,
+                onClick = { onSelectRole(UserAccountRole.PRINT_OPERATOR) }
+            )
+        }
     }
 }
 
@@ -191,6 +197,8 @@ private fun UserTypeChoiceCard(
 fun UserTypeSelectionDialog(
     currentRole: UserAccountRole?,
     dismissible: Boolean,
+    showCustomerOption: Boolean = true,
+    showOperatorOption: Boolean = true,
     onSelectRole: (UserAccountRole) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -224,7 +232,13 @@ fun UserTypeSelectionDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "कृपया अपना यूज़र टाइप चुनें — आप इसे कभी भी ऊपर अकाउंट प्रोफ़ाइल से बदल सकते हैं।",
+                    text = if (showCustomerOption && showOperatorOption) {
+                        "कृपया अपना यूज़र टाइप चुनें — आप इसे कभी भी ऊपर अकाउंट प्रोफ़ाइल से बदल सकते हैं।"
+                    } else if (showCustomerOption) {
+                        "अभी ऐप केवल Customer (ग्राहक) मोड में लाइव है।"
+                    } else {
+                        "अभी ऐप केवल Print Operator (पार्टनर) मोड में लाइव है।"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
@@ -233,6 +247,8 @@ fun UserTypeSelectionDialog(
                     selectedRole = currentRole,
                     onSelectRole = onSelectRole,
                     isForAuthStep = false,
+                    showCustomerOption = showCustomerOption,
+                    showOperatorOption = showOperatorOption,
                     customerTestTag = "dialog_role_chooser_customer",
                     operatorTestTag = "dialog_role_chooser_operator"
                 )

@@ -157,6 +157,7 @@ private enum class RegistrationOtpMode {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AuthScreen(
+    rolloutMode: com.example.model.AppRolloutAudienceMode = com.example.model.AppRolloutAudienceMode.BOTH_LIVE,
     onRegistrationFlowActiveChange: (Boolean) -> Unit = {},
     onRegistrationProfileDraft: (RegistrationProfileDraft) -> Unit = {},
     onContinueWithoutLogin: (() -> Unit)? = null,
@@ -409,6 +410,8 @@ fun AuthScreen(
                             Spacer(modifier = Modifier.height(2.dp))
                             UserTypeSelectionCards(
                                 selectedRole = null,
+                                showCustomerOption = rolloutMode.allowCustomerPublic,
+                                showOperatorOption = rolloutMode.allowPrinterPublic,
                                 onSelectRole = { pickedRole ->
                                     selectedAccountRoleId = pickedRole.id
                                     hasPickedRoleStep = true

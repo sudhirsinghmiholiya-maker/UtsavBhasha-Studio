@@ -1,6 +1,7 @@
 package com.example
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -193,9 +194,15 @@ class MainActivity : ComponentActivity() {
                 var localSignedInEmail by rememberSaveable { mutableStateOf("") }
                 var localSignedInName by rememberSaveable { mutableStateOf("") }
                 if (showFallbackAuthScreen) {
+                    val cachedRolloutMode = remember(context) {
+                        val raw = context.getSharedPreferences("utsav_rollout_prefs", Context.MODE_PRIVATE)
+                            .getString("last_rollout_mode", null)
+                        com.example.model.AppRolloutAudienceMode.fromId(raw)
+                    }
                     BackHandler { showFallbackAuthScreen = false }
                     UtsavBhashaTheme(language = StudioLanguage.HINDI) {
                         AuthScreen(
+                            rolloutMode = cachedRolloutMode,
                             onContinueWithoutLogin = { showFallbackAuthScreen = false },
                             onAuthSuccess = { draft ->
                                 if (draft.email.isNotBlank()) {
@@ -277,8 +284,14 @@ class MainActivity : ComponentActivity() {
                     user != null && isUserEmailVerifiedOrGoogle(user)
                 }
                 if (user == null || holdAuthScreenForRegistrationOtp) {
+                    val cachedRolloutMode = remember(context) {
+                        val raw = context.getSharedPreferences("utsav_rollout_prefs", Context.MODE_PRIVATE)
+                            .getString("last_rollout_mode", null)
+                        com.example.model.AppRolloutAudienceMode.fromId(raw)
+                    }
                     UtsavBhashaTheme(language = StudioLanguage.HINDI) {
                         AuthScreen(
+                            rolloutMode = cachedRolloutMode,
                             onRegistrationFlowActiveChange = { active ->
                                 holdAuthScreenForRegistrationOtp = active
                             },
@@ -431,17 +444,58 @@ fun UtsavBhashaApp(
     val appOperatingMode = remember(globalConfig.extraFlagsJson, globalConfig.maintenanceBannerEnabled) {
         globalConfig.resolvedAppOperatingMode()
     }
-    val isPromoFreeAll = appOperatingMode == com.example.model.GlobalAppOperatingMode.PROMO_FREE_ALL
+    val isCustomerFreeGlobal = remember(globalConfig.extraFlagsJson, globalConfig.maintenanceBannerEnabled) {
+        globalConfig.effectiveCustomerFreeForAll()
+    }
+    val isOperatorStudioFreeGlobal = remember(globalConfig.extraFlagsJson, globalConfig.maintenanceBannerEnabled) {
+        globalConfig.effectiveOperatorFreeForAll()
+    }
+    val isPromoFreeAll = isCustomerFreeGlobal && isOperatorStudioFreeGlobal
     val isMaintenanceMode = appOperatingMode == com.example.model.GlobalAppOperatingMode.MAINTENANCE
+    val rolloutMode = remember(globalConfig.extraFlagsJson) {
+        globalConfig.resolvedAppRolloutMode()
+    }
+    LaunchedEffect(rolloutMode) {
+        context.getSharedPreferences("utsav_rollout_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putString("last_rollout_mode", rolloutMode.id)
+            .apply()
+    }
+    val featureMatrix = remember(globalConfig.extraFlagsJson) {
+        globalConfig.parsedPlanFeatureMatrix()
+    }
+    val effectiveTierForMatrix = if (activeSub.isProAccessActive()) {
+        activeSub.activeTier
+    } else {
+        SubscriptionPlanTier.FREE
+    }
+    val matrixWatermarkFree = featureMatrix.isFeatureEnabled(effectiveTierForMatrix, com.example.model.PlanFeatureFlag.WATERMARK_FREE)
+    val matrixAdFree = featureMatrix.isFeatureEnabled(effectiveTierForMatrix, com.example.model.PlanFeatureFlag.AD_FREE)
+    val matrixMultiBrand = featureMatrix.isFeatureEnabled(effectiveTierForMatrix, com.example.model.PlanFeatureFlag.MULTI_BRAND)
+    val matrixAiUnlimited = featureMatrix.isFeatureEnabled(effectiveTierForMatrix, com.example.model.PlanFeatureFlag.AI_UNLIMITED)
+    val matrixBulkCreate = featureMatrix.isFeatureEnabled(effectiveTierForMatrix, com.example.model.PlanFeatureFlag.BULK_CREATE)
+    val matrixUltraHd = featureMatrix.isFeatureEnabled(effectiveTierForMatrix, com.example.model.PlanFeatureFlag.ULTRA_HD)
+    val matrixPrintStudio = featureMatrix.isFeatureEnabled(effectiveTierForMatrix, com.example.model.PlanFeatureFlag.PRINT_STUDIO)
     val pricingOverrides = remember(globalConfig.planPricingJson) {
         globalConfig.parsedPricingOverrides()
     }
     val adConfig = remember(globalConfig.extraFlagsJson, globalConfig.bannerAdsEnabled) {
         globalConfig.parsedAdControl()
     }
+    val deviceSessionMgr = remember(context) {
+        com.example.data.FirestoreDeviceSessionManager(context.applicationContext)
+    }
+    var currentAccountRole by remember(roleSyncNonce, isSignedIn, accountEmail) {
+        mutableStateOf(deviceSessionMgr.getLocalRole(context))
+    }
+    val isRoleProPromoForAds = if (currentAccountRole == com.example.model.UserAccountRole.PRINT_OPERATOR) {
+        isOperatorStudioFreeGlobal
+    } else {
+        isCustomerFreeGlobal
+    }
     val effectiveAdTier = when {
-        isPromoFreeAll -> SubscriptionPlanTier.PRO_BUNDLE
-        activeSub.isProAccessActive() -> activeSub.activeTier
+        isRoleProPromoForAds || matrixAdFree -> SubscriptionPlanTier.PRO_BUNDLE
+        activeSub.isProAccessActive() && activeSub.activeTier == SubscriptionPlanTier.STARTER -> SubscriptionPlanTier.STARTER
         else -> SubscriptionPlanTier.FREE
     }
     val tierAllowedAds = adConfig.allowedAdsFor(effectiveAdTier)
@@ -576,12 +630,6 @@ fun UtsavBhashaApp(
     val isAdminVerified = isSignedIn &&
         AdminAccessPolicy.isVerifiedAdmin(resolvedTopEmail, isEmailVerified) &&
         adminIntegrityReport.isTrusted
-    val deviceSessionMgr = remember(context) {
-        com.example.data.FirestoreDeviceSessionManager(context.applicationContext)
-    }
-    var currentAccountRole by remember(roleSyncNonce, isSignedIn, accountEmail) {
-        mutableStateOf(deviceSessionMgr.getLocalRole(context))
-    }
     var hasConfirmedAccountRole by remember(roleSyncNonce, isSignedIn, accountEmail) {
         mutableStateOf(deviceSessionMgr.hasConfirmedRole(context))
     }
@@ -599,13 +647,17 @@ fun UtsavBhashaApp(
     val myOperatorProfile by remember(marketplaceRepo, signedInUidForRole) {
         marketplaceRepo.observeMyOperatorProfile(signedInUidForRole)
     }.collectAsStateWithLifecycle(initialValue = null)
-    val isOperatorRole = currentAccountRole == com.example.model.UserAccountRole.PRINT_OPERATOR
-    val isOperatorStudioFreeGlobal = globalConfig.operatorStudioFreeForAll()
+    val allowCustomerRolePublic = isAdminVerified || rolloutMode.allowCustomerPublic
+    val allowOperatorRolePublic = isAdminVerified || rolloutMode.allowPrinterPublic
+    val isOperatorRole = allowOperatorRolePublic && (currentAccountRole == com.example.model.UserAccountRole.PRINT_OPERATOR)
+    val isRoleProPromoUnlocked = if (isOperatorRole) isOperatorStudioFreeGlobal else isCustomerFreeGlobal
+    val effectiveIsProUnlocked = state.preferences.isProUnlocked || isRoleProPromoUnlocked || matrixWatermarkFree
+    val effectiveHasBulkCreate = isRoleProPromoUnlocked || matrixBulkCreate
+    val effectiveHasUltraHd = isRoleProPromoUnlocked || matrixUltraHd
     val isOperatorStudioUnlocked = isAdminVerified ||
-        isPromoFreeAll ||
-        (isOperatorRole && (isOperatorStudioFreeGlobal || myOperatorProfile?.studioPlanActive == true || activeSub.isProAccessActive()))
+        (isOperatorRole && (isOperatorStudioFreeGlobal || myOperatorProfile?.studioPlanActive == true || matrixPrintStudio))
     val isOperatorLockedOutOfStudio = isOperatorRole && !isOperatorStudioUnlocked
-    val isPrintOperatorUnlocked = isAdminVerified || isOperatorStudioUnlocked
+    val isPrintOperatorUnlocked = isAdminVerified || isOperatorStudioUnlocked || matrixPrintStudio
     val operatorEffectiveCommission = myOperatorProfile?.effectiveCommissionPercent(globalConfig.printCommissionPercent())
         ?: globalConfig.printCommissionPercent()
     val aiQuotaConfig = globalConfig.parsedAiQuotaConfig()
@@ -995,9 +1047,10 @@ fun UtsavBhashaApp(
                 }
 
                 Column(modifier = Modifier.weight(1f).fillMaxSize()) {
-                    if (currentRoute != ROUTE_ADMIN && (isPromoFreeAll || isMaintenanceMode)) {
+                    val showFreeOfferBanner = isRoleProPromoUnlocked
+                    if (currentRoute != ROUTE_ADMIN && (showFreeOfferBanner || isMaintenanceMode)) {
                         Surface(
-                            color = if (isPromoFreeAll) {
+                            color = if (showFreeOfferBanner) {
                                 MaterialTheme.colorScheme.primaryContainer
                             } else {
                                 MaterialTheme.colorScheme.errorContainer
@@ -1007,16 +1060,21 @@ fun UtsavBhashaApp(
                                 .testTag("global_app_mode_banner")
                         ) {
                             Text(
-                                text = if (isPromoFreeAll) {
-                                    "🎉 ऑफ़र मोड चालू: सभी यूज़र्स के लिए Pro, AI और Ad-Free अनलॉक हैं।"
-                                } else {
-                                    globalConfig.announcementBannerText.ifBlank {
-                                        "रखरखाव सूचना: ऐप में अपडेट प्रक्रिया चल रही है — कृपया थोड़ी देर प्रतीक्षा करें।"
-                                    }
+                                text = when {
+                                    isPromoFreeAll ->
+                                        "🎉 ऑफ़र मोड चालू: Customer और Printer दोनों के लिए Pro, AI और 5× Studio फ्री हैं।"
+                                    isOperatorRole && isOperatorStudioFreeGlobal ->
+                                        "🎉 प्रिंटर ऑफ़र चालू: Admin ने सभी प्रिंटर्स के लिए 5× Pro Studio फ्री कर दिया है।"
+                                    !isOperatorRole && isCustomerFreeGlobal ->
+                                        "🎉 ग्राहक ऑफ़र चालू: सभी Customers के लिए Pro, AI और Ad-Free अनलॉक हैं।"
+                                    else ->
+                                        globalConfig.announcementBannerText.ifBlank {
+                                            "रखरखाव सूचना: ऐप में अपडेट प्रक्रिया चल रही है — कृपया थोड़ी देर प्रतीक्षा करें।"
+                                        }
                                 },
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (isPromoFreeAll) {
+                                color = if (showFreeOfferBanner) {
                                     MaterialTheme.colorScheme.onPrimaryContainer
                                 } else {
                                     MaterialTheme.colorScheme.onErrorContainer
@@ -1045,7 +1103,7 @@ fun UtsavBhashaApp(
                                     selectedGalleryFilter = state.selectedGalleryFilter,
                                     searchQuery = state.searchQuery,
                                     activeTemplateId = state.draft.templateId,
-                                    isProUnlocked = state.preferences.isProUnlocked,
+                                    isProUnlocked = effectiveIsProUnlocked,
                                     activeSubscription = activeSub,
                                     isWideScreen = isWideScreen,
                                     brandKit = state.brandKit,
@@ -1186,8 +1244,8 @@ fun UtsavBhashaApp(
                                 EditorScreen(
                                     draft = state.draft,
                                     language = state.selectedLanguage,
-                                    isProUnlocked = state.preferences.isProUnlocked,
-                                    hasCustomUltraHdAccess = activeSub.hasCustomUltraHdAccess(),
+                                    isProUnlocked = effectiveIsProUnlocked,
+                                    hasCustomUltraHdAccess = effectiveHasUltraHd,
                                     brandKit = state.brandKit,
                                     selectedExportFormat = state.selectedExportFormat,
                                     aiTopic = state.aiTopic,
@@ -1298,7 +1356,7 @@ fun UtsavBhashaApp(
                                 BrandKitScreen(
                                     initialProfile = state.brandKit,
                                     isBrandKitAppliedInEditor = state.draft.isBrandKitApplied,
-                                    hasMultiBrandAccess = activeSub.hasMultiBrandSwitcherAccess(),
+                                    hasMultiBrandAccess = matrixMultiBrand || isRoleProPromoUnlocked,
                                     onOpenProUpgrade = { viewModel.setProUnlockSheetVisible(true) },
                                     savedProfiles = state.savedBrandProfiles,
                                     onSelectSavedProfile = viewModel::switchBrandProfile,
@@ -1451,6 +1509,7 @@ fun UtsavBhashaApp(
                                     currentRole = currentAccountRole,
                                     currentDeviceSeats = currentDeviceSeats,
                                     operatorStudioFreeForAll = isOperatorStudioFreeGlobal,
+                                    showOperatorTab = allowOperatorRolePublic,
                                     onRoleAndSeatsSaved = { role, seats ->
                                         currentAccountRole = role
                                         currentDeviceSeats = seats
@@ -1492,7 +1551,7 @@ fun UtsavBhashaApp(
                                     }
                                 )
                                 val aiDesignerState by aiDesignerViewModel.state.collectAsStateWithLifecycle()
-                                val isPaidForAi = activeSub.isProAccessActive() || isPromoFreeAll || isPrintOperatorUnlocked
+                                val isPaidForAi = matrixAiUnlimited || isRoleProPromoUnlocked || (isOperatorRole && isOperatorStudioUnlocked)
 
                                 AiDesignerScreen(
                                     uiState = aiDesignerState,
@@ -1622,8 +1681,8 @@ fun UtsavBhashaApp(
             savedPhone = state.preferences.savedPhone,
             savedAddress = state.preferences.savedAddress,
             savedLogoUri = state.preferences.savedLogoUri,
-            isProUnlocked = state.preferences.isProUnlocked,
-            hasBulkCreateAccess = activeSub.hasBulkCreateAccess(),
+            isProUnlocked = effectiveIsProUnlocked,
+            hasBulkCreateAccess = effectiveHasBulkCreate,
             isBulkExporting = state.isBulkExporting,
             initialPresetIds = state.bulkCreatePresetOverride,
             onExportSingle = { bulkDraft, format ->
@@ -1967,6 +2026,8 @@ fun UtsavBhashaApp(
         com.example.ui.components.UserTypeSelectionDialog(
             currentRole = if (hasConfirmedAccountRole) currentAccountRole else null,
             dismissible = !mustPromptRoleSelection,
+            showCustomerOption = allowCustomerRolePublic,
+            showOperatorOption = allowOperatorRolePublic,
             onSelectRole = { pickedRole ->
                 deviceSessionMgr.setLocalRole(context, pickedRole, markConfirmed = true)
                 currentAccountRole = pickedRole

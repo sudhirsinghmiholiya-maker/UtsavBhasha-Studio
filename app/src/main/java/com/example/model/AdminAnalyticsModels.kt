@@ -63,6 +63,52 @@ enum class GlobalAppOperatingMode(
     }
 }
 
+enum class AudienceFreeMode(
+    val id: String,
+    val shortLabel: String,
+    val descriptionHindi: String,
+    val customerFree: Boolean,
+    val operatorFree: Boolean
+) {
+    BOTH_PAID(
+        id = "both_paid",
+        shortLabel = "दोनों पेड",
+        descriptionHindi = "ग्राहक और प्रिंटर — दोनों के लिए सामान्य पेड प्लान व नियम लागू रहेंगे।",
+        customerFree = false,
+        operatorFree = false
+    ),
+    CUSTOMER_ONLY_FREE(
+        id = "customer_free",
+        shortLabel = "केवल Customer फ्री",
+        descriptionHindi = "केवल ग्राहकों के लिए Pro, AI और Ad-Free चालू — प्रिंटर्स के लिए स्टूडियो पेड रहेगा।",
+        customerFree = true,
+        operatorFree = false
+    ),
+    OPERATOR_ONLY_FREE(
+        id = "operator_free",
+        shortLabel = "केवल Printer फ्री",
+        descriptionHindi = "केवल प्रिंटर्स के लिए 5× Pro Studio फ्री — ग्राहकों के लिए पेड प्लान लागू रहेंगे।",
+        customerFree = false,
+        operatorFree = true
+    ),
+    BOTH_FREE(
+        id = "both_free",
+        shortLabel = "दोनों फ्री",
+        descriptionHindi = "ग्राहक और प्रिंटर — दोनों के लिए सभी Pro फीचर्स, AI और 5× Studio पूरी तरह फ्री।",
+        customerFree = true,
+        operatorFree = true
+    );
+
+    companion object {
+        fun fromFlags(customerFree: Boolean, operatorFree: Boolean): AudienceFreeMode = when {
+            customerFree && operatorFree -> BOTH_FREE
+            customerFree -> CUSTOMER_ONLY_FREE
+            operatorFree -> OPERATOR_ONLY_FREE
+            else -> BOTH_PAID
+        }
+    }
+}
+
 data class AdminGlobalConfigState(
     val bannerAdsEnabled: Boolean = true,
     val aiGeneratorEnabled: Boolean = true,
@@ -144,10 +190,23 @@ data class AdminGlobalConfigState(
 
     fun withAppOperatingMode(mode: GlobalAppOperatingMode): AdminGlobalConfigState {
         val map = parseFlatStringJson(extraFlagsJson).toMutableMap()
-        if (mode == GlobalAppOperatingMode.NORMAL) {
-            map.remove("appMode")
-        } else {
-            map["appMode"] = mode.id
+        when (mode) {
+            GlobalAppOperatingMode.NORMAL -> {
+                val wasPromoFreeAll = map["appMode"] == GlobalAppOperatingMode.PROMO_FREE_ALL.id
+                map.remove("appMode")
+                if (wasPromoFreeAll) {
+                    map.remove("custFree")
+                    map.remove("opFree")
+                }
+            }
+            GlobalAppOperatingMode.PROMO_FREE_ALL -> {
+                map["appMode"] = mode.id
+                map["custFree"] = "1"
+                map["opFree"] = "1"
+            }
+            GlobalAppOperatingMode.MAINTENANCE -> {
+                map["appMode"] = mode.id
+            }
         }
         return copy(
             maintenanceBannerEnabled = mode == GlobalAppOperatingMode.MAINTENANCE,
@@ -193,17 +252,95 @@ data class AdminGlobalConfigState(
         return copy(extraFlagsJson = encodeFlatStringJson(map).take(2000))
     }
 
+    fun customerFreeForAll(): Boolean {
+        val raw = parseFlatStringJson(extraFlagsJson)["custFree"].orEmpty().trim()
+        return raw == "1" || raw.equals("true", ignoreCase = true)
+    }
+
     fun operatorStudioFreeForAll(): Boolean {
         val raw = parseFlatStringJson(extraFlagsJson)["opFree"].orEmpty().trim()
         return raw == "1" || raw.equals("true", ignoreCase = true)
     }
 
-    fun withOperatorStudioFreeForAll(freeForAll: Boolean): AdminGlobalConfigState {
+    /**
+     * Effective free-access state for Customers (supports legacy PROMO_FREE_ALL docs).
+     */
+    fun effectiveCustomerFreeForAll(): Boolean =
+        customerFreeForAll() || resolvedAppOperatingMode() == GlobalAppOperatingMode.PROMO_FREE_ALL
+
+    /**
+     * Effective free-access state for Print Operators (supports legacy PROMO_FREE_ALL docs).
+     */
+    fun effectiveOperatorFreeForAll(): Boolean =
+        operatorStudioFreeForAll() || resolvedAppOperatingMode() == GlobalAppOperatingMode.PROMO_FREE_ALL
+
+    fun resolvedAudienceFreeMode(): AudienceFreeMode =
+        AudienceFreeMode.fromFlags(
+            customerFree = effectiveCustomerFreeForAll(),
+            operatorFree = effectiveOperatorFreeForAll()
+        )
+
+    fun withAudienceFreeMode(mode: AudienceFreeMode): AdminGlobalConfigState {
         val map = parseFlatStringJson(extraFlagsJson).toMutableMap()
-        if (freeForAll) {
-            map["opFree"] = "1"
+        if (mode.customerFree) map["custFree"] = "1" else map.remove("custFree")
+        if (mode.operatorFree) map["opFree"] = "1" else map.remove("opFree")
+
+        val currentAppMode = resolvedAppOperatingMode()
+        val nextAppMode = when {
+            currentAppMode == GlobalAppOperatingMode.MAINTENANCE -> GlobalAppOperatingMode.MAINTENANCE
+            mode == AudienceFreeMode.BOTH_FREE -> GlobalAppOperatingMode.PROMO_FREE_ALL
+            else -> GlobalAppOperatingMode.NORMAL
+        }
+        if (nextAppMode == GlobalAppOperatingMode.NORMAL) {
+            map.remove("appMode")
         } else {
-            map.remove("opFree")
+            map["appMode"] = nextAppMode.id
+        }
+        return copy(
+            maintenanceBannerEnabled = nextAppMode == GlobalAppOperatingMode.MAINTENANCE,
+            extraFlagsJson = encodeFlatStringJson(map).take(2000)
+        )
+    }
+
+    fun withCustomerFreeForAll(freeForAll: Boolean): AdminGlobalConfigState =
+        withAudienceFreeMode(
+            AudienceFreeMode.fromFlags(
+                customerFree = freeForAll,
+                operatorFree = effectiveOperatorFreeForAll()
+            )
+        )
+
+    fun withOperatorStudioFreeForAll(freeForAll: Boolean): AdminGlobalConfigState =
+        withAudienceFreeMode(
+            AudienceFreeMode.fromFlags(
+                customerFree = effectiveCustomerFreeForAll(),
+                operatorFree = freeForAll
+            )
+        )
+
+    fun resolvedAppRolloutMode(): AppRolloutAudienceMode =
+        AppRolloutAudienceMode.fromId(parseFlatStringJson(extraFlagsJson)["liveM"])
+
+    fun withAppRolloutMode(mode: AppRolloutAudienceMode): AdminGlobalConfigState {
+        val map = parseFlatStringJson(extraFlagsJson).toMutableMap()
+        if (mode == AppRolloutAudienceMode.BOTH_LIVE) {
+            map.remove("liveM")
+        } else {
+            map["liveM"] = mode.id
+        }
+        return copy(extraFlagsJson = encodeFlatStringJson(map).take(2000))
+    }
+
+    fun parsedPlanFeatureMatrix(): PlanFeatureMatrix =
+        PlanFeatureMatrix.decodeCompact(parseFlatStringJson(extraFlagsJson)["pfm"])
+
+    fun withPlanFeatureMatrix(matrix: PlanFeatureMatrix): AdminGlobalConfigState {
+        val map = parseFlatStringJson(extraFlagsJson).toMutableMap()
+        val encoded = matrix.encodeCompact()
+        if (encoded.isBlank()) {
+            map.remove("pfm")
+        } else {
+            map["pfm"] = encoded
         }
         return copy(extraFlagsJson = encodeFlatStringJson(map).take(2000))
     }

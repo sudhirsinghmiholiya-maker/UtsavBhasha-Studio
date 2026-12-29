@@ -85,7 +85,11 @@ jobs:
               printf '%s' "${{ secrets.GOOGLE_SERVICES_JSON }}" > app/google-services.json
               echo "Restored app/google-services.json from GitHub Secret GOOGLE_SERVICES_JSON."
             else
-              echo "WARNING: app/google-services.json not found! Firebase Auth/Register will be disabled in this APK unless app/google-services.json or GitHub secret GOOGLE_SERVICES_JSON is provided."
+              echo "::warning::app/google-services.json not found! Firebase Auth/Register will be disabled in this APK unless app/google-services.json or GitHub secret GOOGLE_SERVICES_JSON / GOOGLE_SERVICES_JSON_BASE64 is provided."
+              {
+                echo "### ⚠️ Firebase Config Missing (`app/google-services.json`)"
+                echo "Add repository secret `GOOGLE_SERVICES_JSON` (contents of `app/google-services.json`) or install the APK from AI Studio **Version** (`apk/UtsavBhasha-debug.apk`)."
+              } >> "$GITHUB_STEP_SUMMARY"
             fi
           fi
 

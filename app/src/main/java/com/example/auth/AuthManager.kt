@@ -32,6 +32,7 @@ import com.google.firebase.auth.PhoneAuthOptions
 import com.google.firebase.auth.PhoneAuthProvider
 import com.google.firebase.auth.UserProfileChangeRequest
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -189,6 +190,8 @@ fun attemptAutoSignIn(
             } else {
                 onUnauthenticated()
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             onUnauthenticated()
         }
@@ -238,8 +241,8 @@ fun onGoogleSignInClicked(
                 credentialManager.getCredential(activity, primaryRequest)
             } catch (primaryErr: GetCredentialException) {
                 val elapsed = System.currentTimeMillis() - startMs
-                // If user actually opened the chooser and manually dismissed it, respect cancellation.
-                if (primaryErr is GetCredentialCancellationException && elapsed >= 1200L) {
+                // Only skip the fallback picker if the sheet had enough time to open and the user cleanly dismissed it.
+                if (primaryErr is GetCredentialCancellationException && elapsed >= 2500L) {
                     throw primaryErr
                 }
                 Log.w(
@@ -280,20 +283,31 @@ fun onGoogleSignInClicked(
         } catch (e: GetCredentialCancellationException) {
             Log.w(AUTH_TAG, "Google Sign-In cancelled or aborted: ${e.message}", e)
             val detail = e.localizedMessage.orEmpty()
+            val appCtx = activity.applicationContext ?: activity
+            val hasFirebase = isFirebaseAuthAvailable(appCtx)
             val installedSha1 = getAppSigningSha1(activity)
             val shaMismatch = installedSha1 != null &&
                 !installedSha1.equals(EXPECTED_DEBUG_SHA1, ignoreCase = true)
-            val instantAbort = fallbackStartMs > 0L && (System.currentTimeMillis() - fallbackStartMs) < 1200L
+            val instantAbort = fallbackStartMs > 0L && (System.currentTimeMillis() - fallbackStartMs) < 1500L
             val isTechnicalFailure = instantAbort ||
                 detail.contains("sync", ignoreCase = true) ||
                 detail.contains("developer", ignoreCase = true) ||
-                detail.contains("reauth", ignoreCase = true)
+                detail.contains("reauth", ignoreCase = true) ||
+                detail.contains("whitelisted", ignoreCase = true) ||
+                detail.contains("16:", ignoreCase = true) ||
+                detail.contains("28444", ignoreCase = true)
             when {
-                isTechnicalFailure && shaMismatch -> {
+                shaMismatch -> {
                     onAuthError(
-                        "इस APK की Keystore SHA-1 अलग है!\n" +
-                            "इस APK का SHA-1: $installedSha1\n" +
-                            "कृपया Firebase Console → Project Settings → Your apps में यह SHA-1 जोड़ें या GitHub में debug.keystore.base64 अपलोड करें।"
+                        "इस APK की Keystore SHA-1 Firebase से मैच नहीं है!\n" +
+                            "APK SHA-1: $installedSha1\n" +
+                            "सही SHA-1: $EXPECTED_DEBUG_SHA1\n" +
+                            "कृपया AI Studio Version के apk फ़ोल्डर से आधिकारिक APK इंस्टॉल करें (या Firebase Console में यह SHA-1 जोड़ें)।"
+                    )
+                }
+                !hasFirebase -> {
+                    onAuthError(
+                        "इस APK में Firebase (google-services.json) मौजूद नहीं है, इसलिए Google Sign-In/रजिस्टर पूरा नहीं हो सका। कृपया पुराना ऐप अनइंस्टॉल करके AI Studio Version के apk फ़ोल्डर से नया APK इंस्टॉल करें।"
                     )
                 }
                 isTechnicalFailure -> {
@@ -315,6 +329,8 @@ fun onGoogleSignInClicked(
             onAuthError(
                 "इस डिवाइस में कोई सक्रिय Google अकाउंट नहीं मिला या 'Sign in with Google' प्रॉम्प्ट्स बंद हैं। कृपया फोन Settings → Google → Sign in with Google प्रॉम्प्ट्स चालू करें।$shaHint"
             )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Throwable) {
             Log.e(AUTH_TAG, "Google Sign-In failed", e)
             val rawMsg = e.localizedMessage.orEmpty()
@@ -420,12 +436,19 @@ fun sendRegistrationPhoneOtp(
                 code == "ERROR_APP_NOT_AUTHORIZED" ||
                 code == "ERROR_MISSING_CLIENT_IDENTIFIER" ||
                 code == "ERROR_INVALID_APP_CREDENTIAL" ||
+                code == "ERROR_CAPTCHA_CHECK_FAILED" ||
+                code == "ERROR_WEB_CONTEXT_CANCELED" ||
                 msg.contains("OPERATION_NOT_ALLOWED", ignoreCase = true) ||
                 msg.contains("not enabled", ignoreCase = true) ||
                 msg.contains("BILLING_NOT_ENABLED", ignoreCase = true) ||
                 msg.contains("missing-client-identifier", ignoreCase = true) ||
                 msg.contains("app-not-authorized", ignoreCase = true) ||
-                msg.contains("reCAPTCHA", ignoreCase = true)
+                msg.contains("reCAPTCHA", ignoreCase = true) ||
+                msg.contains("captcha", ignoreCase = true) ||
+                msg.contains("PlayIntegrity", ignoreCase = true) ||
+                msg.contains("play integrity", ignoreCase = true) ||
+                msg.contains("region", ignoreCase = true) ||
+                msg.contains("SMS unable", ignoreCase = true)
             Log.w(AUTH_TAG, "Phone OTP verification failed (unavailable=$unavailable, code=$code): ${e.message}", e)
             onFailed(e, unavailable)
         }
@@ -594,7 +617,7 @@ fun mapFirebaseAuthErrorMessage(error: Throwable, fallback: String): String {
         code == "ERROR_OPERATION_NOT_ALLOWED" ||
             msg.contains("OPERATION_NOT_ALLOWED", ignoreCase = true) ||
             msg.contains("not enabled", ignoreCase = true) ->
-            "ईमेल/पासवर्ड सेवा सर्वर पर सक्रिय नहीं है। कृपया नीचे 'Login with Google' बटन का उपयोग करें।"
+            "Firebase Console में Email/Password लॉगिन चालू नहीं है (Authentication → Sign-in method → Email/Password चालू करें), या अभी तुरंत नीचे 'Google से लॉगिन / रजिस्टर' बटन का उपयोग करें।"
         code == "ERROR_INVALID_EMAIL" || msg.contains("badly formatted", ignoreCase = true) ->
             "ईमेल ID का फ़ॉर्मेट सही नहीं है। कृपया सही ईमेल दर्ज करें।"
         code == "ERROR_USER_NOT_FOUND" || msg.contains("user-not-found", ignoreCase = true) ->

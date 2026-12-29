@@ -128,12 +128,12 @@ class ExampleRobolectricTest {
         }
 
         // Step 1: Must explicitly prompt Customer vs Print Operator first
-        composeRule.onNodeWithText("पहले अपना यूज़र टाइप चुनें").assertIsDisplayed()
-        composeRule.onNodeWithTag("auth_step_pick_customer").assertIsDisplayed()
-        composeRule.onNodeWithTag("auth_step_pick_operator").assertIsDisplayed()
+        composeRule.onNodeWithText("पहले अपना यूज़र टाइप चुनें").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("auth_step_pick_customer").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("auth_step_pick_operator").performScrollTo().assertIsDisplayed()
 
         // Selecting Print Operator reveals Step 2 with Login mode & BOTH login buttons
-        composeRule.onNodeWithTag("auth_step_pick_operator").performClick()
+        composeRule.onNodeWithTag("auth_step_pick_operator").performScrollTo().performClick()
         composeRule.onNodeWithTag("auth_change_role_button").assertIsDisplayed()
         composeRule.onNodeWithTag("auth_login_as_customer_button").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("auth_login_as_operator_button").performScrollTo().assertIsDisplayed()
@@ -186,5 +186,15 @@ class ExampleRobolectricTest {
             .start()
             .resume()
         assertNotNull(controller.get())
+    }
+
+    @Test
+    fun `Firebase google-services resources and Web Client ID resolve cleanly`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        assertTrue(com.example.auth.isFirebaseAuthAvailable(context))
+        assertEquals(
+            "924953161886-2lqu5l77on93r95dbgm3ok3014to2nqn.apps.googleusercontent.com",
+            com.example.auth.resolveWebClientId(context)
+        )
     }
 }

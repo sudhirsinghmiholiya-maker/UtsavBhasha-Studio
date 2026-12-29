@@ -372,6 +372,29 @@ fun AuthScreen(
                 textAlign = TextAlign.Center
             )
 
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Surface(
+                color = if (isFirebaseReady) Color(0xFF065F46).copy(alpha = 0.85f) else Color(0xFF92400E).copy(alpha = 0.9f),
+                shape = RoundedCornerShape(999.dp),
+                border = BorderStroke(
+                    1.dp,
+                    if (isFirebaseReady) Color(0xFF6EE7B7).copy(alpha = 0.65f) else Color(0xFFFCD34D).copy(alpha = 0.75f)
+                )
+            ) {
+                Text(
+                    text = if (isFirebaseReady) {
+                        "v${com.example.BuildConfig.VERSION_NAME} (${com.example.BuildConfig.VERSION_CODE}) • Firebase ✓"
+                    } else {
+                        "v${com.example.BuildConfig.VERSION_NAME} (${com.example.BuildConfig.VERSION_CODE}) • Firebase ✗ (google-services.json missing)"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+            }
+
             Spacer(modifier = Modifier.height(10.dp))
 
             BackHandler(enabled = hasPickedRoleStep && otpMode == RegistrationOtpMode.NONE && !showForgotPasswordDialog && !showCountryPicker) {
@@ -601,7 +624,7 @@ fun AuthScreen(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = "इस APK में Firebase (google-services.json) कॉन्फ़िगर नहीं है, इसलिए ईमेल/पासवर्ड रजिस्ट्रेशन अभी उपलब्ध नहीं है। आप नीचे 'Login with Google' आज़मा सकते हैं या बिना लॉगिन के स्टूडियो इस्तेमाल कर सकते हैं।",
+                                    text = "इस APK में Firebase (google-services.json) शामिल नहीं है — ऐसा तब होता है जब APK बिना google-services.json वाले GitHub/पुराने बिल्ड से इंस्टॉल किया गया हो। ईमेल/Google लॉगिन के लिए पुराना ऐप अनइंस्टॉल करके AI Studio Version के apk फ़ोल्डर वाला नया v${com.example.BuildConfig.VERSION_NAME} APK इंस्टॉल करें।",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color(0xFF92400E)
                                 )
@@ -1319,7 +1342,7 @@ fun AuthScreen(
                                 com.example.data.FirestoreDeviceSessionManager.clearRoleConfirmationSync(context)
                                 isGoogleSigningIn = false
                                 activeGoogleRoleId = null
-                                errorMessage = "Google साइन-इन रद्द हुआ या पूरा नहीं हो सका। यदि आपने बैक नहीं दबाया, तो फोन की Settings → Google → Sign in with Google प्रॉम्प्ट्स चालू करें और सुनिश्चित करें कि APK का SHA-1 मैच है।"
+                                errorMessage = "Google साइन-इन रद्द हुआ या पूरा नहीं हो सका। यदि आपने बैक नहीं दबाया, तो फोन की Settings → Google → All services → Credentials / Sign in with Google प्रॉम्प्ट्स चालू करें और सुनिश्चित करें कि आपने Version के apk फ़ोल्डर से v${com.example.BuildConfig.VERSION_NAME} APK ही इंस्टॉल किया है।"
                             }
                         )
                     }
